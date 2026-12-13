@@ -6,6 +6,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Added
 
+- Spotify is located natively — persisted picker choice, then LaunchServices by bundle identifier, then known install paths — with the native Finder picker only as a last resort, instead of the name lookup that makes macOS ask where the app is.
 - System Now Playing source: every app that publishes to the macOS Now Playing session works, including Plexamp, IINA, VLC, QuickTime and browsers. It runs through a bundled BSD 3-Clause helper (ungive/mediaremote-adapter, vendored under `Vendor/mediaremote-adapter`) executed by `/usr/bin/perl`, delivers inline cover art, and supports transport commands and seeking.
 
 ### Fixed

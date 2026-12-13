@@ -47,6 +47,9 @@ to reach Settings while it is hidden.
   session (Plexamp, IINA, VLC, QuickTime, browsers, Apple Music and more),
   read live through a bundled helper (see below).
 - **Spotify** and **Apple Music** via AppleScript (polled every 2 seconds).
+  Spotify is located natively by bundle identifier or known install paths;
+  a Finder picker appears only if that fails, and the choice is remembered
+  (or pick it any time with “Choose Spotify.app…” in Settings).
 - **MPD** over TCP (polls every 2 seconds, keeps one connection and
   reconnects automatically). Set host and port in Settings; default is
   `127.0.0.1:6600`.

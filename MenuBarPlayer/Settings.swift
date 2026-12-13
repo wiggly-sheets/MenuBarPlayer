@@ -16,6 +16,7 @@ final class AppSettings: ObservableObject {
         static let mpdHost = "mpdHost"
         static let mpdPort = "mpdPort"
         static let mediaRemoteEnabled = "mediaRemoteEnabled"
+        static let spotifyAppPath = "spotifyAppPath"
     }
 
     private let defaults = UserDefaults.standard
@@ -33,6 +34,7 @@ final class AppSettings: ObservableObject {
     @Published var mpdHost: String { didSet { defaults.set(mpdHost, forKey: Key.mpdHost) } }
     @Published var mpdPort: Int { didSet { defaults.set(mpdPort, forKey: Key.mpdPort) } }
     @Published var mediaRemoteEnabled: Bool { didSet { defaults.set(mediaRemoteEnabled, forKey: Key.mediaRemoteEnabled) } }
+    @Published var spotifyAppPath: String { didSet { defaults.set(spotifyAppPath, forKey: Key.spotifyAppPath) } }
 
     init() {
         defaults.register(defaults: [
@@ -49,6 +51,7 @@ final class AppSettings: ObservableObject {
             Key.mpdHost: "127.0.0.1",
             Key.mpdPort: 6600,
             Key.mediaRemoteEnabled: true,
+            Key.spotifyAppPath: "",
         ])
 
         showArtwork = defaults.bool(forKey: Key.showArtwork)
@@ -64,5 +67,6 @@ final class AppSettings: ObservableObject {
         mpdHost = defaults.string(forKey: Key.mpdHost) ?? "127.0.0.1"
         mpdPort = defaults.integer(forKey: Key.mpdPort)
         mediaRemoteEnabled = defaults.bool(forKey: Key.mediaRemoteEnabled)
+        spotifyAppPath = defaults.string(forKey: Key.spotifyAppPath) ?? ""
     }
 }

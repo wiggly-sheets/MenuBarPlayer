@@ -1,7 +1,16 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 /// Reads and drives Spotify or Apple Music through AppleScript.
+///
+/// The app is located natively, in order: the path the user picked once in
+/// the Finder picker (Spotify only), LaunchServices by bundle identifier,
+/// then the known install paths. Only when every native route fails does a
+/// native `NSOpenPanel` ask the user to pick the `.app` bundle; the choice
+/// persists, so the picker appears at most once. Looking the app up by
+/// name alone is avoided because macOS answers a miss with its own
+/// "Where is Spotify?" dialog.
 ///
 /// The first poll asks macOS for permission to control the app, which the
 /// user grants once in the automation prompt.
@@ -10,15 +19,35 @@ final class AppleScriptSource: PlaybackSource {
     let id: SourceID
     var onUpdate: ((PlaybackState?) -> Void)?
 
-    private let appName: String
     private let queue = DispatchQueue(label: "com.zm.menubarplayer.applescript")
     private var timer: Timer?
     private var polling = false
+    private var panelAttempted = false
     private var lastState = PlaybackState.idle
 
-    init(id: SourceID, appName: String) {
+    private var bundleID: String {
+        switch id {
+        case .spotify: "com.spotify.client"
+        case .appleMusic: "com.apple.Music"
+        default: ""
+        }
+    }
+
+    private var knownPaths: [String] {
+        switch id {
+        case .spotify: ["/Applications/Spotify.app", "\(NSHomeDirectory())/Applications/Spotify.app"]
+        case .appleMusic: ["/System/Applications/Music.app", "/Applications/Music.app"]
+        default: []
+        }
+    }
+
+    /// Only Spotify gets the picker fallback: Music ships with macOS, so
+    /// the native routes cannot miss it.
+    private var allowsPanel: Bool { id == .spotify }
+    private var storedPathKey: String? { id == .spotify ? "spotifyAppPath" : nil }
+
+    init(id: SourceID) {
         self.id = id
-        self.appName = appName
     }
 
     func start() {
@@ -34,20 +63,21 @@ final class AppleScriptSource: PlaybackSource {
     }
 
     func send(_ command: PlaybackCommand) {
+        guard let target = resolveTarget(allowPrompt: false) else { return }
         let script: String
         switch command {
         case .playPause:
-            script = "tell application \"\(appName)\" to playpause"
+            script = "tell application \(target) to playpause"
         case .play:
-            script = "tell application \"\(appName)\" to play"
+            script = "tell application \(target) to play"
         case .pause:
-            script = "tell application \"\(appName)\" to pause"
+            script = "tell application \(target) to pause"
         case .next:
-            script = "tell application \"\(appName)\" to next track"
+            script = "tell application \(target) to next track"
         case .previous:
-            script = "tell application \"\(appName)\" to previous track"
+            script = "tell application \(target) to previous track"
         case .seek(let seconds):
-            script = "tell application \"\(appName)\" to set player position to \(max(0, seconds))"
+            script = "tell application \(target) to set player position to \(max(0, seconds))"
         }
         run(script) { _ in }
         Task { @MainActor in
@@ -56,12 +86,67 @@ final class AppleScriptSource: PlaybackSource {
         }
     }
 
+    // MARK: - Locating the app
+
+    /// The AppleScript fragment that names the app bundle, or nil when no
+    /// native route (and, if allowed, the picker) found it.
+    private func resolveTarget(allowPrompt: Bool) -> String? {
+        let files = FileManager.default
+        if let key = storedPathKey,
+           let stored = UserDefaults.standard.string(forKey: key),
+           files.fileExists(atPath: stored) {
+            return Self.targetExpression(forPath: stored)
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            return Self.targetExpression(forPath: url.path)
+        }
+        for path in knownPaths where files.fileExists(atPath: path) {
+            return Self.targetExpression(forPath: path)
+        }
+        if allowPrompt, allowsPanel, !panelAttempted {
+            panelAttempted = true
+            if let chosen = Self.chooseSpotifyApp(), let key = storedPathKey {
+                UserDefaults.standard.set(chosen, forKey: key)
+                return Self.targetExpression(forPath: chosen)
+            }
+        }
+        return nil
+    }
+
+    nonisolated static func targetExpression(forPath path: String) -> String {
+        let escaped = path
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "POSIX file \"\(escaped)\""
+    }
+
+    /// The native Finder picker, shown only as the last resort (and from
+    /// Settings). Returns the chosen `.app` path.
+    static func chooseSpotifyApp() -> String? {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.title = "Where is Spotify?"
+        panel.message = "MenuBarPlayer could not find Spotify by itself. Select Spotify.app."
+        panel.prompt = "Select"
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.applicationBundle]
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return url.path
+    }
+
     // MARK: - Reading
 
     private func poll() {
         guard !polling else { return }
+        guard let target = resolveTarget(allowPrompt: true) else {
+            publish(nil)
+            return
+        }
         polling = true
-        let script = readScript
+        let script = readScript(for: target)
         queue.async { [weak self] in
             let output = AppleScriptSource.execute(script)
             Task { @MainActor in
@@ -87,12 +172,12 @@ final class AppleScriptSource: PlaybackSource {
         return result.stringValue
     }
 
-    private var readScript: String {
+    private func readScript(for target: String) -> String {
         switch id {
         case .spotify:
             return """
-            if application "Spotify" is running then
-                tell application "Spotify"
+            if application \(target) is running then
+                tell application \(target)
                     set s to (player state as text)
                     if s is "stopped" then return "state:stopped"
                     set t to current track
@@ -103,8 +188,8 @@ final class AppleScriptSource: PlaybackSource {
             """
         case .appleMusic:
             return """
-            if application "Music" is running then
-                tell application "Music"
+            if application \(target) is running then
+                tell application \(target)
                     set s to (player state as text)
                     if s is "stopped" then return "state:stopped"
                     set t to current track

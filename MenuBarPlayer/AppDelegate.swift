@@ -213,8 +213,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func reconcileSources() {
         setMediaRemoteSource()
-        setAppleSource(.spotify, enabled: settings.spotifyEnabled, appName: "Spotify")
-        setAppleSource(.appleMusic, enabled: settings.musicEnabled, appName: "Music")
+        setAppleSource(.spotify, enabled: settings.spotifyEnabled)
+        setAppleSource(.appleMusic, enabled: settings.musicEnabled)
 
         let desiredConfig = "\(settings.mpdHost):\(settings.mpdPort)"
         if settings.mpdEnabled {
@@ -240,9 +240,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func setAppleSource(_ id: SourceID, enabled: Bool, appName: String) {
+    private func setAppleSource(_ id: SourceID, enabled: Bool) {
         if enabled && !coordinator.isAttached(id) {
-            coordinator.attach(AppleScriptSource(id: id, appName: appName))
+            coordinator.attach(AppleScriptSource(id: id))
         } else if !enabled && coordinator.isAttached(id) {
             coordinator.detach(id)
         }

@@ -34,6 +34,13 @@ struct SettingsView: View {
             Section("Sources") {
                 Toggle("System Now Playing (Plexamp, IINA, VLC, QuickTime, browsers)", isOn: $settings.mediaRemoteEnabled)
                 Toggle("Spotify (AppleScript)", isOn: $settings.spotifyEnabled)
+                if settings.spotifyEnabled {
+                    Button("Choose Spotify.app…") {
+                        if let path = AppleScriptSource.chooseSpotifyApp() {
+                            settings.spotifyAppPath = path
+                        }
+                    }
+                }
                 Toggle("Apple Music (AppleScript)", isOn: $settings.musicEnabled)
                 Toggle("MPD server (TCP)", isOn: $settings.mpdEnabled)
                 if settings.mpdEnabled {
@@ -44,7 +51,7 @@ struct SettingsView: View {
                             .frame(width: 70)
                     }
                 }
-                Text("Now Playing reads the system session through a bundled helper based on mediaremote-adapter (BSD 3-Clause, see Vendor/mediaremote-adapter/LICENSE), so every app that publishes to it works, including Plexamp, IINA, VLC and QuickTime. The first control request to Spotify or Music asks macOS for automation permission; approve it once.")
+                Text("Now Playing reads the system session through a bundled helper based on mediaremote-adapter (BSD 3-Clause, see Vendor/mediaremote-adapter/LICENSE), so every app that publishes to it works, including Plexamp, IINA, VLC and QuickTime. Spotify is located automatically by bundle identifier or known install paths; the Finder picker appears only if that fails, and the choice is remembered. The first control request to Spotify or Music asks macOS for automation permission; approve it once.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
