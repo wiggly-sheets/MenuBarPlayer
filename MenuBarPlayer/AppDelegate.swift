@@ -195,6 +195,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
+        settings.$mediaRemoteEnabled
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
         settings.$mpdHost.combineLatest(settings.$mpdPort)
             .dropFirst()
             .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
@@ -205,6 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func reconcileSources() {
+        setMediaRemoteSource()
         setAppleSource(.spotify, enabled: settings.spotifyEnabled, appName: "Spotify")
         setAppleSource(.appleMusic, enabled: settings.musicEnabled, appName: "Music")
 
@@ -221,6 +229,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if coordinator.isAttached(.mpd) {
             coordinator.detach(.mpd)
             currentMPDConfig = ""
+        }
+    }
+
+    private func setMediaRemoteSource() {
+        if settings.mediaRemoteEnabled && !coordinator.isAttached(.mediaRemote) {
+            coordinator.attach(MediaRemoteSource())
+        } else if !settings.mediaRemoteEnabled && coordinator.isAttached(.mediaRemote) {
+            coordinator.detach(.mediaRemote)
         }
     }
 

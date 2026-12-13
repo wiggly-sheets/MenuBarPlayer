@@ -1,7 +1,9 @@
 # MenuBarPlayer
 
-A native macOS menu bar player. It shows what is playing in Spotify, Apple
-Music or any MPD server right in the menu bar, with cover art, a scrolling
+A native macOS menu bar player. It shows what is playing in any app that
+publishes to the system Now Playing session (Plexamp, IINA, VLC, QuickTime,
+browsers, Apple Music), in Spotify, or on an MPD server, right in the menu
+bar, with cover art, a scrolling
 title, transport controls and a live audio visualizer. Click the item for a
 popover with artwork, a spectrum and a seek bar.
 
@@ -10,7 +12,8 @@ popover with artwork, a spectrum and a seek bar.
 With the wiggly-sheets tap:
 
 ```sh
-brew tap wiggly-sheets/tap
+brew tap wiggly-sheets/homebrew-tap
+brew trust wiggly-sheets/homebrew-tap
 brew install --cask menubarplayer
 ```
 
@@ -40,6 +43,9 @@ to reach Settings while it is hidden.
 
 ## Sources
 
+- **System Now Playing**: every app that publishes to the macOS Now Playing
+  session (Plexamp, IINA, VLC, QuickTime, browsers, Apple Music and more),
+  read live through a bundled helper (see below).
 - **Spotify** and **Apple Music** via AppleScript (polled every 2 seconds).
 - **MPD** over TCP (polls every 2 seconds, keeps one connection and
   reconnects automatically). Set host and port in Settings; default is
@@ -49,11 +55,15 @@ A playback coordinator picks the active session: a playing source wins over a
 paused one, a paused one over a stopped one, and the newest update wins a
 tie. Transport controls always talk to the active source.
 
-MediaRemote is deliberately not a source. Apple gated read access to it in
-macOS 15.4 (`com.apple.mediaremote.now-playing-read-access`), and the daemon
-no longer answers third-party requests; verified non-functional on macOS
-27.2.1. The coordinator is source-agnostic, so a working MediaRemote route
-can slot in later without UI changes.
+Apple gated direct MediaRemote reads in macOS 15.4
+(`com.apple.mediaremote.now-playing-read-access`). The Now Playing source
+works around that gate with the bundled
+[mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) helper
+(BSD 3-Clause, vendored under `Vendor/mediaremote-adapter`, built by cmake
+into the app bundle): `/usr/bin/perl` carries the entitlement the daemon
+still honours, and the helper streams now-playing information back as JSON
+and sends transport commands. Verified live on macOS 27.2.1 against Plexamp;
+IINA, VLC, QuickTime and browsers publish to the same session.
 
 MPD cover art and volume, queue browsing and lyrics are out of scope for now.
 
@@ -75,6 +85,8 @@ locally; pushing the tag publishes the GitHub release.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The menu-bar composition ideas (resizable status
+MIT. See [LICENSE](LICENSE). The vendored Now Playing helper
+(`Vendor/mediaremote-adapter`) is BSD 3-Clause by Jonas van den Berg and
+contributors; see `Vendor/mediaremote-adapter/LICENSE`. The menu-bar composition ideas (resizable status
 item, marquee title, appearance settings) follow
 [Tuneful-mac](https://github.com/bubudrc/Tuneful-mac) by bubudrc (MIT).

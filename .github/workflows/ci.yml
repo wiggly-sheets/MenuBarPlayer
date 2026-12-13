@@ -35,6 +35,8 @@ jobs:
             27.*) ;;
             *) echo "::error::the macOS 27 SDK is required, found $sdk"; exit 1 ;;
           esac
+      - name: Install build tools
+        run: brew install cmake
       - run: make test
       - run: make build
       - run: make app

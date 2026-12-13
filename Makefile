@@ -36,6 +36,10 @@ define make_bundle
 	@if [ -f Resources/AppIcon.icns ]; then cp Resources/AppIcon.icns "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/AppIcon.icns"; /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Info.plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile AppIcon" "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Info.plist"; fi
 	@/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION)" "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Info.plist"
 	@digits=$$(printf '%s' '$(VERSION)' | tr -cd '0-9'); /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $${digits}0" "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Info.plist"
+	@if [ ! -d $(BUILD_DIR)/mediaremote-adapter/MediaRemoteAdapter.framework ]; then cmake -S Vendor/mediaremote-adapter -B $(BUILD_DIR)/mediaremote-adapter -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build $(BUILD_DIR)/mediaremote-adapter -j >/dev/null; fi
+	@cp -R $(BUILD_DIR)/mediaremote-adapter/MediaRemoteAdapter.framework "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/"
+	@cp Vendor/mediaremote-adapter/bin/mediaremote-adapter.pl "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/"
+	@cp $(BUILD_DIR)/mediaremote-adapter/MediaRemoteAdapterTestClient "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/"
 	@codesign --force --sign - --identifier $(BUNDLE_ID) "$(DIST_DIR)/$(APP_NAME)-$(1).app"
 	@echo "Built $(DIST_DIR)/$(APP_NAME)-$(1).app"
 endef
@@ -49,7 +53,7 @@ define create_dmg
 	create-dmg --no-internet-enable --volname "MenuBarPlayer" \
 		--window-pos 200 120 --window-size 660 400 --icon-size 100 \
 		--icon "$(APP_NAME).app" 180 200 --app-drop-link 480 200 \
-		"$(2)" "$(1)/$(APP_NAME).app"
+		"$(2)" "$(1)/$(APP_NAME).app" || { echo "create-dmg failed; falling back to diskutil image create."; rm -f "$(2)"; diskutil image create from "$(1)" "$(2)" --format UDZO --volumeName "MenuBarPlayer"; }
 	@rm -rf "$(1)"
 	@echo "Created $(2)"
 endef
@@ -94,7 +98,8 @@ help:
 		'  `make release VERSION=1.2.3` moves [Unreleased] to the version, writes' \
 		'  VERSION, runs the tests, builds and verifies the disk images, commits the' \
 		'  bump, tags v1.2.3 locally and prints the push commands. It never pushes.' \
-		'  create-dmg is required for the dmg targets: brew install create-dmg.'
+		'  create-dmg is required for the dmg targets: brew install create-dmg.' \
+		'  cmake is required for the app targets (builds the bundled Now Playing helper): brew install cmake.'
 
 build:
 	swift build
@@ -112,6 +117,9 @@ verify:
 		got="$$(lipo -archs "$$path/Contents/MacOS/$(APP_NAME)" | tr ' ' '\n' | sort | tr '\n' ' ' | xargs)"; \
 		test "$$got" = "$$arch" || { echo "error: $$path holds [$$got], expected [$$arch]."; exit 1; }; \
 		test -f "$$path/Contents/Resources/AppIcon.icns" || { echo "error: $$path has no app icon; run make icon."; exit 1; }; \
+		test -d "$$path/Contents/Resources/MediaRemoteAdapter.framework" || { echo "error: $$path is missing MediaRemoteAdapter.framework."; exit 1; }; \
+		test -f "$$path/Contents/Resources/mediaremote-adapter.pl" || { echo "error: $$path is missing mediaremote-adapter.pl."; exit 1; }; \
+		test -x "$$path/Contents/Resources/MediaRemoteAdapterTestClient" || { echo "error: $$path is missing MediaRemoteAdapterTestClient."; exit 1; }; \
 		agent="$$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$$path/Contents/Info.plist" 2>/dev/null || true)"; \
 		test "$$agent" = "true" || { echo "error: $$path is not an LSUIElement app."; exit 1; }; \
 		codesign --verify --strict "$$path"; \

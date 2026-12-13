@@ -15,6 +15,7 @@ final class AppSettings: ObservableObject {
         static let mpdEnabled = "mpdEnabled"
         static let mpdHost = "mpdHost"
         static let mpdPort = "mpdPort"
+        static let mediaRemoteEnabled = "mediaRemoteEnabled"
     }
 
     private let defaults = UserDefaults.standard
@@ -31,6 +32,7 @@ final class AppSettings: ObservableObject {
     @Published var mpdEnabled: Bool { didSet { defaults.set(mpdEnabled, forKey: Key.mpdEnabled) } }
     @Published var mpdHost: String { didSet { defaults.set(mpdHost, forKey: Key.mpdHost) } }
     @Published var mpdPort: Int { didSet { defaults.set(mpdPort, forKey: Key.mpdPort) } }
+    @Published var mediaRemoteEnabled: Bool { didSet { defaults.set(mediaRemoteEnabled, forKey: Key.mediaRemoteEnabled) } }
 
     init() {
         defaults.register(defaults: [
@@ -46,6 +48,7 @@ final class AppSettings: ObservableObject {
             Key.mpdEnabled: false,
             Key.mpdHost: "127.0.0.1",
             Key.mpdPort: 6600,
+            Key.mediaRemoteEnabled: true,
         ])
 
         showArtwork = defaults.bool(forKey: Key.showArtwork)
@@ -60,5 +63,6 @@ final class AppSettings: ObservableObject {
         mpdEnabled = defaults.bool(forKey: Key.mpdEnabled)
         mpdHost = defaults.string(forKey: Key.mpdHost) ?? "127.0.0.1"
         mpdPort = defaults.integer(forKey: Key.mpdPort)
+        mediaRemoteEnabled = defaults.bool(forKey: Key.mediaRemoteEnabled)
     }
 }

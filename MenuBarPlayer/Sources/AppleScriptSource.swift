@@ -113,7 +113,7 @@ final class AppleScriptSource: PlaybackSource {
             end if
             return ""
             """
-        case .mpd:
+        case .mpd, .mediaRemote:
             return ""
         }
     }

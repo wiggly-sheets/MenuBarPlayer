@@ -32,6 +32,7 @@ struct SettingsView: View {
             }
 
             Section("Sources") {
+                Toggle("System Now Playing (Plexamp, IINA, VLC, QuickTime, browsers)", isOn: $settings.mediaRemoteEnabled)
                 Toggle("Spotify (AppleScript)", isOn: $settings.spotifyEnabled)
                 Toggle("Apple Music (AppleScript)", isOn: $settings.musicEnabled)
                 Toggle("MPD server (TCP)", isOn: $settings.mpdEnabled)
@@ -43,7 +44,7 @@ struct SettingsView: View {
                             .frame(width: 70)
                     }
                 }
-                Text("The first control request to Spotify or Music asks macOS for automation permission; approve it once. MediaRemote is not used: Apple gated read access in macOS 15.4 and the daemon no longer answers third-party requests.")
+                Text("Now Playing reads the system session through a bundled helper based on mediaremote-adapter (BSD 3-Clause, see Vendor/mediaremote-adapter/LICENSE), so every app that publishes to it works, including Plexamp, IINA, VLC and QuickTime. The first control request to Spotify or Music asks macOS for automation permission; approve it once.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

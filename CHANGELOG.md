@@ -4,6 +4,14 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- System Now Playing source: every app that publishes to the macOS Now Playing session works, including Plexamp, IINA, VLC, QuickTime and browsers. It runs through a bundled BSD 3-Clause helper (ungive/mediaremote-adapter, vendored under `Vendor/mediaremote-adapter`) executed by `/usr/bin/perl`, delivers inline cover art, and supports transport commands and seeking.
+
+### Fixed
+
+- DMG creation falls back to `diskutil image create` when create-dmg fails (its `hdiutil create` call is broken on current xcode-27 GitHub runners).
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

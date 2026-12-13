@@ -8,6 +8,10 @@ final class ArtworkStore {
     private var cache: [URL: NSImage] = [:]
     private var pending: [URL: Task<NSImage?, Never>] = [:]
 
+    func seed(_ image: NSImage, for url: URL) {
+        cache[url] = image
+    }
+
     func image(for url: URL?) async -> NSImage? {
         guard let url else { return nil }
         if let cached = cache[url] { return cached }

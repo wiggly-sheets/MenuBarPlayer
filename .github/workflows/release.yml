@@ -44,7 +44,7 @@ jobs:
           fi
 
       - name: Install build tools
-        run: brew install create-dmg
+        run: brew install create-dmg cmake
 
       - name: Validate release version
         id: version
