@@ -4,6 +4,8 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-13
+
 ### Fixed
 
 - Spotify picker no longer blocks the app or repeats every launch: it shows once via a modal panel that keeps the run loop alive, respects a one-time dismissal, and only accepts a bundle whose identifier really is Spotify.
