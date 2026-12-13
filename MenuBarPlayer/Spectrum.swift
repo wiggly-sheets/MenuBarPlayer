@@ -31,10 +31,16 @@ enum SpectrumBands {
     }
 }
 
-/// Lock-protected sample buffer shared with the realtime IO proc.
+/// Lock-protected ring buffer shared with the realtime IO proc.
+///
+/// Fixed storage, no allocation and no shifting on the audio thread:
+/// collect() writes frames straight into the ring under a short lock.
+/// take() (main queue, every 50 ms) copies out the valid range in order.
 private final class SampleBox {
-    let lock = NSLock()
-    var samples: [Float] = []
+    private let lock = NSLock()
+    private var storage = [Float](repeating: 0, count: 16384)
+    private var head = 0
+    private var count = 0
 
     func collect(_ bufferList: UnsafePointer<AudioBufferList>) {
         let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer<AudioBufferList>(mutating: bufferList))
@@ -43,20 +49,21 @@ private final class SampleBox {
         let frameCount = Int(first.mDataByteSize) / MemoryLayout<Float>.size
         guard frameCount > 0, frameCount <= 8192 else { return }
 
-        var mono = [Float](repeating: 0, count: frameCount)
-        for buffer in buffers {
-            guard let data = buffer.mData else { continue }
-            let channel = data.assumingMemoryBound(to: Float.self)
-            let count = min(frameCount, Int(buffer.mDataByteSize) / MemoryLayout<Float>.size)
-            for index in 0..<count {
-                mono[index] += channel[index] / Float(buffers.count)
-            }
-        }
-
         lock.lock()
-        samples.append(contentsOf: mono)
-        if samples.count > 16384 {
-            samples.removeFirst(samples.count - 16384)
+        for frame in 0..<frameCount {
+            var value: Float = 0
+            for buffer in buffers {
+                guard let data = buffer.mData else { continue }
+                let channel = data.assumingMemoryBound(to: Float.self)
+                if frame < Int(buffer.mDataByteSize) / MemoryLayout<Float>.size {
+                    value += channel[frame] / Float(buffers.count)
+                }
+            }
+            storage[head] = value
+            head = (head + 1) % storage.count
+            if count < storage.count {
+                count += 1
+            }
         }
         lock.unlock()
     }
@@ -64,9 +71,17 @@ private final class SampleBox {
     func take() -> [Float] {
         lock.lock()
         defer { lock.unlock() }
-        let taken = samples
-        samples.removeAll(keepingCapacity: true)
-        return taken
+        guard count > 0 else { return [] }
+        var result = [Float]()
+        result.reserveCapacity(count)
+        var index = (head - count + storage.count) % storage.count
+        for _ in 0..<count {
+            result.append(storage[index])
+            index = (index + 1) % storage.count
+        }
+        head = 0
+        count = 0
+        return result
     }
 
     func clear() {
@@ -109,7 +124,20 @@ final class SpectrumAnalyzer: ObservableObject {
     func stop() {
         drainTimer?.invalidate()
         drainTimer = nil
-        if let ioProcID {
+        Self.teardown(tapID: &tapID, aggregateID: &aggregateID, ioProcID: &ioProcID)
+        box.clear()
+        isRunning = false
+        bands = Array(repeating: 0, count: bands.count)
+    }
+
+    /// Destroys every HAL object still held and resets the ids, so a
+    /// partial makeTap() failure leaks nothing and a retry starts clean.
+    nonisolated static func teardown(
+        tapID: inout AudioObjectID,
+        aggregateID: inout AudioObjectID,
+        ioProcID: inout AudioDeviceIOProcID?
+    ) {
+        if let ioProcID, aggregateID != kAudioObjectUnknown {
             AudioDeviceStop(aggregateID, ioProcID)
             AudioDeviceDestroyIOProcID(aggregateID, ioProcID)
         }
@@ -122,9 +150,6 @@ final class SpectrumAnalyzer: ObservableObject {
             AudioHardwareDestroyProcessTap(tapID)
             tapID = kAudioObjectUnknown
         }
-        box.clear()
-        isRunning = false
-        bands = Array(repeating: 0, count: bands.count)
     }
 
     // MARK: - Tap setup
@@ -146,6 +171,13 @@ final class SpectrumAnalyzer: ObservableObject {
         var newTapID = AudioObjectID(kAudioObjectUnknown)
         guard AudioHardwareCreateProcessTap(description, &newTapID) == noErr else { return false }
         tapID = newTapID
+        // Every failure past this point must destroy the tap again.
+        var succeeded = false
+        defer {
+            if !succeeded {
+                Self.teardown(tapID: &tapID, aggregateID: &aggregateID, ioProcID: &ioProcID)
+            }
+        }
 
         let composition: [String: Any] = [
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
@@ -181,7 +213,9 @@ final class SpectrumAnalyzer: ObservableObject {
         guard status == noErr, let procID else { return false }
         ioProcID = procID
 
-        return AudioDeviceStart(aggregateID, procID) == noErr
+        guard AudioDeviceStart(aggregateID, procID) == noErr else { return false }
+        succeeded = true
+        return true
     }
 
     // MARK: - Analysis
@@ -323,5 +357,6 @@ final class SpectrumAnalyzer: ObservableObject {
 
     deinit {
         drainTimer?.invalidate()
+        Self.teardown(tapID: &tapID, aggregateID: &aggregateID, ioProcID: &ioProcID)
     }
 }

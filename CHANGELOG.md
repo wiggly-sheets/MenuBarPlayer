@@ -4,6 +4,14 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Spotify picker no longer blocks the app or repeats every launch: it shows once via a modal panel that keeps the run loop alive, respects a one-time dismissal, and only accepts a bundle whose identifier really is Spotify.
+- Source failures are visible in Settings and the popover (automation denied, Now Playing helper down, MPD unreachable) instead of failing silently.
+- Hung connections no longer wedge a source: AppleScript polls, the Now Playing helper test and MPD requests all carry timeouts and back off.
+- MPD polling no longer steals the session every two seconds with a fresh timestamp, and the incumbent source keeps control at equal rank.
+- Audio tap creation cleans up after partial failures instead of leaking HAL objects, cover art cache is bounded, and extreme seek or duration values can no longer crash the app.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

@@ -36,7 +36,7 @@ define make_bundle
 	@if [ -f Resources/AppIcon.icns ]; then cp Resources/AppIcon.icns "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/AppIcon.icns"; /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Info.plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile AppIcon" "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Info.plist"; fi
 	@/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION)" "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Info.plist"
 	@digits=$$(printf '%s' '$(VERSION)' | tr -cd '0-9'); /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $${digits}0" "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Info.plist"
-	@if [ ! -d $(BUILD_DIR)/mediaremote-adapter/MediaRemoteAdapter.framework ]; then cmake -S Vendor/mediaremote-adapter -B $(BUILD_DIR)/mediaremote-adapter -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build $(BUILD_DIR)/mediaremote-adapter -j >/dev/null; fi
+	@cmake -S Vendor/mediaremote-adapter -B $(BUILD_DIR)/mediaremote-adapter -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build $(BUILD_DIR)/mediaremote-adapter -j >/dev/null
 	@cp -R $(BUILD_DIR)/mediaremote-adapter/MediaRemoteAdapter.framework "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/"
 	@cp Vendor/mediaremote-adapter/bin/mediaremote-adapter.pl "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/"
 	@cp $(BUILD_DIR)/mediaremote-adapter/MediaRemoteAdapterTestClient "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/"
@@ -125,6 +125,16 @@ verify:
 		codesign --verify --strict "$$path"; \
 		codesign -dv "$$path" 2>&1 | grep -q 'Signature=adhoc' || { echo "error: $$path is not ad-hoc signed."; exit 1; }; \
 		echo "Verified $$path ($$arch)."; \
+	done
+	@for pair in "arm64:$(APP_ARM_PATH):$(DMG_ARM)" "x86_64:$(APP_INTEL_PATH):$(DMG_INTEL)"; do \
+		arch="$${pair%%:*}"; rest="$${pair#*:}"; path="$${rest%%:*}"; dmg="$${rest#*:}"; \
+		if [ -f "$$dmg" ]; then \
+			mnt="$$(mktemp -d)"; \
+			hdiutil attach -readonly -nobrowse -mountpoint "$$mnt" "$$dmg" >/dev/null || { echo "error: $$dmg does not mount."; exit 1; }; \
+			test -d "$$mnt/$(APP_NAME).app/Contents/MacOS" || { hdiutil detach "$$mnt" >/dev/null; echo "error: $$dmg holds no $(APP_NAME).app."; exit 1; }; \
+			hdiutil detach "$$mnt" >/dev/null; \
+			echo "Verified $$dmg holds the app ($$arch)."; \
+		fi; \
 	done
 
 app: app-arm app-intel

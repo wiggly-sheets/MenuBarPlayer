@@ -45,6 +45,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateVisibility()
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openSettings()
         return true
@@ -86,6 +93,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         guard let button = statusItem.button else { return }
         let popover = getPopover()
+        // Refit at every show: artwork and error lines change the height.
+        if let controller = popover.contentViewController {
+            popover.contentSize = controller.view.fittingSize
+        }
         if popover.isShown {
             popover.performClose(sender)
         } else {

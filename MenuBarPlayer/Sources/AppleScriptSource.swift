@@ -5,24 +5,31 @@ import UniformTypeIdentifiers
 /// Reads and drives Spotify or Apple Music through AppleScript.
 ///
 /// The app is located natively, in order: the path the user picked once in
-/// the Finder picker (Spotify only), LaunchServices by bundle identifier,
-/// then the known install paths. Only when every native route fails does a
-/// native `NSOpenPanel` ask the user to pick the `.app` bundle; the choice
-/// persists, so the picker appears at most once. Looking the app up by
-/// name alone is avoided because macOS answers a miss with its own
-/// "Where is Spotify?" dialog.
+/// the Finder picker (Spotify only, and only when its bundle identifier is
+/// verified), LaunchServices by bundle identifier, then the known install
+/// paths. Only when every native route fails does a native NSOpenPanel ask
+/// the user to pick the .app bundle; cancelling it once dismisses the
+/// automatic prompt for good (the Settings button always works). The panel
+/// is shown with beginModal, never runModal, so polling never blocks the
+/// main actor. Looking the app up by name alone is avoided because macOS
+/// answers a miss with its own "Where is Spotify?" dialog.
 ///
 /// The first poll asks macOS for permission to control the app, which the
-/// user grants once in the automation prompt.
+/// user grants once in the automation prompt. Denial is reported through
+/// onError instead of failing silently.
 @MainActor
 final class AppleScriptSource: PlaybackSource {
     let id: SourceID
     var onUpdate: ((PlaybackState?) -> Void)?
+    var onError: ((String?) -> Void)?
 
     private let queue = DispatchQueue(label: "com.zm.menubarplayer.applescript")
     private var timer: Timer?
+    private var watchdog: Timer?
     private var polling = false
-    private var panelAttempted = false
+    private var running = false
+    private var panelShowing = false
+    private var generation = 0
     private var lastState = PlaybackState.idle
 
     private var bundleID: String {
@@ -45,12 +52,14 @@ final class AppleScriptSource: PlaybackSource {
     /// the native routes cannot miss it.
     private var allowsPanel: Bool { id == .spotify }
     private var storedPathKey: String? { id == .spotify ? "spotifyAppPath" : nil }
+    private var pickerDismissedKey: String? { id == .spotify ? "spotifyPickerDismissed" : nil }
 
     init(id: SourceID) {
         self.id = id
     }
 
     func start() {
+        running = true
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
@@ -58,12 +67,17 @@ final class AppleScriptSource: PlaybackSource {
     }
 
     func stop() {
+        running = false
+        generation += 1
         timer?.invalidate()
         timer = nil
+        watchdog?.invalidate()
+        watchdog = nil
+        polling = false
     }
 
     func send(_ command: PlaybackCommand) {
-        guard let target = resolveTarget(allowPrompt: false) else { return }
+        guard running, let target = resolveTarget(allowPrompt: false) else { return }
         let script: String
         switch command {
         case .playPause:
@@ -77,40 +91,58 @@ final class AppleScriptSource: PlaybackSource {
         case .previous:
             script = "tell application \(target) to previous track"
         case .seek(let seconds):
-            script = "tell application \(target) to set player position to \(max(0, seconds))"
+            let clamped = min(max(0, seconds), 86_400_000)
+            script = "tell application \(target) to set player position to \(clamped)"
         }
-        run(script) { _ in }
+        let gen = generation
+        run(script) { [weak self] output, errorCode in
+            guard let self, self.running, self.generation == gen else { return }
+            self.report(errorCode: errorCode)
+            _ = output
+        }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(400))
-            self.poll()
+            guard running, generation == gen else { return }
+            poll()
         }
     }
 
     // MARK: - Locating the app
 
     /// The AppleScript fragment that names the app bundle, or nil when no
-    /// native route (and, if allowed, the picker) found it.
+    /// native route found it. Never prompts by itself beyond the one-shot
+    /// automatic picker described above.
     private func resolveTarget(allowPrompt: Bool) -> String? {
-        let files = FileManager.default
         if let key = storedPathKey,
            let stored = UserDefaults.standard.string(forKey: key),
-           files.fileExists(atPath: stored) {
+           Self.isVerifiedSpotifyPath(stored) {
             return Self.targetExpression(forPath: stored)
         }
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             return Self.targetExpression(forPath: url.path)
         }
+        let files = FileManager.default
         for path in knownPaths where files.fileExists(atPath: path) {
             return Self.targetExpression(forPath: path)
         }
-        if allowPrompt, allowsPanel, !panelAttempted {
-            panelAttempted = true
-            if let chosen = Self.chooseSpotifyApp(), let key = storedPathKey {
-                UserDefaults.standard.set(chosen, forKey: key)
-                return Self.targetExpression(forPath: chosen)
-            }
+        if allowPrompt, allowsPanel, !panelShowing, !pickerDismissed {
+            showPicker(auto: true)
         }
         return nil
+    }
+
+    private var pickerDismissed: Bool {
+        guard let key = pickerDismissedKey else { return true }
+        return UserDefaults.standard.bool(forKey: key)
+    }
+
+    /// A stored/picked path counts only when it really is Spotify: wrong
+    /// bundle, missing file, or control characters in the path all fall
+    /// through to the native routes instead of shadowing them forever.
+    nonisolated static func isVerifiedSpotifyPath(_ path: String) -> Bool {
+        guard !path.contains("\n"), !path.contains("\r") else { return false }
+        guard FileManager.default.fileExists(atPath: path) else { return false }
+        return Bundle(url: URL(fileURLWithPath: path))?.bundleIdentifier == "com.spotify.client"
     }
 
     nonisolated static func targetExpression(forPath path: String) -> String {
@@ -120,9 +152,16 @@ final class AppleScriptSource: PlaybackSource {
         return "POSIX file \"\(escaped)\""
     }
 
-    /// The native Finder picker, shown only as the last resort (and from
-    /// Settings). Returns the chosen `.app` path.
-    static func chooseSpotifyApp() -> String? {
+    /// The native Finder picker via beginModal: the run loop keeps running,
+    /// so at launch it never freezes the menu bar item. The completion
+    /// receives the chosen path only when its bundle identifier really
+    /// is Spotify. panel.begin runs the panel modally without blocking the
+    /// run loop the way runModal does.
+    static func chooseSpotifyApp(completion: @escaping (String?) -> Void) {
+        presentSpotifyPanel { path in completion(path) }
+    }
+
+    private static func presentSpotifyPanel(completion: @escaping (String?) -> Void) {
         NSApp.activate(ignoringOtherApps: true)
         let panel = NSOpenPanel()
         panel.title = "Where is Spotify?"
@@ -133,43 +172,104 @@ final class AppleScriptSource: PlaybackSource {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.applicationBundle]
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        return url.path
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else {
+                completion(nil)
+                return
+            }
+            completion(isVerifiedSpotifyPath(url.path) ? url.path : nil)
+        }
+    }
+
+    private func showPicker(auto: Bool) {
+        panelShowing = true
+        Self.presentSpotifyPanel { [weak self] path in
+            Task { @MainActor in
+                guard let self else { return }
+                self.panelShowing = false
+                if let path, let key = self.storedPathKey {
+                    UserDefaults.standard.set(path, forKey: key)
+                    if let dismissed = self.pickerDismissedKey {
+                        UserDefaults.standard.set(false, forKey: dismissed)
+                    }
+                    self.poll()
+                } else if auto, let dismissed = self.pickerDismissedKey {
+                    // Cancelled (or wrong app picked): never nag again;
+                    // the Settings button stays available.
+                    UserDefaults.standard.set(true, forKey: dismissed)
+                }
+            }
+        }
     }
 
     // MARK: - Reading
 
     private func poll() {
-        guard !polling else { return }
+        guard running, !polling else { return }
         guard let target = resolveTarget(allowPrompt: true) else {
             publish(nil)
             return
         }
         polling = true
+        generation += 1
+        let gen = generation
         let script = readScript(for: target)
         queue.async { [weak self] in
-            let output = AppleScriptSource.execute(script)
+            let (output, errorCode) = AppleScriptSource.executeDetailed(script)
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.running, self.generation == gen else { return }
                 self.polling = false
-                self.consume(output)
+                self.watchdog?.invalidate()
+                self.watchdog = nil
+                self.report(errorCode: errorCode)
+                if errorCode == nil {
+                    self.consume(output)
+                }
+            }
+        }
+        // A hung target app must not wedge polling forever: after 8s the
+        // generation moves on and the late completion is ignored.
+        watchdog?.invalidate()
+        watchdog = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.generation == gen else { return }
+                self.polling = false
+                self.generation += 1
             }
         }
     }
 
-    private func run(_ script: String, then completion: @escaping (String?) -> Void) {
+    private func run(_ script: String, then completion: @escaping (String?, Int?) -> Void) {
         queue.async {
-            let output = AppleScriptSource.execute(script)
-            Task { @MainActor in completion(output) }
+            let (output, errorCode) = AppleScriptSource.executeDetailed(script)
+            Task { @MainActor in completion(output, errorCode) }
         }
     }
 
-    private nonisolated static func execute(_ source: String) -> String? {
-        guard let script = NSAppleScript(source: source) else { return nil }
+    private func report(errorCode: Int?) {
+        guard let errorCode else {
+            onError?(nil)
+            return
+        }
+        if errorCode == -1743 {
+            onError?("Automation permission denied. Allow MenuBarPlayer in System Settings > Privacy & Security > Automation.")
+        } else {
+            onError?("\(displayNameForError) isn't responding (error \(errorCode)).")
+        }
+    }
+
+    private var displayNameForError: String {
+        id == .spotify ? "Spotify" : "Apple Music"
+    }
+
+    private nonisolated static func executeDetailed(_ source: String) -> (String?, Int?) {
+        guard let script = NSAppleScript(source: source) else { return (nil, -1) }
         var error: NSDictionary?
         let result = script.executeAndReturnError(&error)
-        if error != nil { return nil }
-        return result.stringValue
+        if let errorCode = error?[NSAppleScript.errorNumber] as? Int {
+            return (nil, errorCode)
+        }
+        return (result.stringValue, nil)
     }
 
     private func readScript(for target: String) -> String {
@@ -193,7 +293,7 @@ final class AppleScriptSource: PlaybackSource {
                     set s to (player state as text)
                     if s is "stopped" then return "state:stopped"
                     set t to current track
-                    return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text)
+                    return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text)
                 end tell
             end if
             return ""
@@ -209,12 +309,15 @@ final class AppleScriptSource: PlaybackSource {
             return
         }
 
+        // First occurrence wins: a newline inside track metadata cannot
+        // forge later fields such as a fake "state:playing" line.
         var fields: [String: String] = [:]
         for line in output.split(separator: "\n", omittingEmptySubsequences: true) {
             guard let colon = line.firstIndex(of: ":") else { continue }
             let key = String(line[line.startIndex..<colon])
-            let value = String(line[line.index(after: colon)...])
-            fields[key] = value
+            if fields[key] == nil {
+                fields[key] = String(line[line.index(after: colon)...])
+            }
         }
 
         let statusWord = fields["state"] ?? "stopped"

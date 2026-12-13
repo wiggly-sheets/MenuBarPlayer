@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
 
-/// Builds a `PlaybackState` from one now-playing dictionary as emitted by
-/// the bundled MediaRemote helper (`mediaremote-adapter.pl get|stream`).
+/// Builds a PlaybackState from one now-playing dictionary as emitted by
+/// the bundled MediaRemote helper (mediaremote-adapter.pl get|stream).
 ///
 /// Pure and synchronous so it can be unit-tested without a live session.
 enum MediaRemoteWire {
@@ -36,8 +36,8 @@ enum MediaRemoteWire {
         )
     }
 
-    /// `stream` wraps each update in a `{type, diff, payload}` envelope
-    /// (empty payload means no session); `get` emits the payload bare.
+    /// stream wraps each update in a {type, diff, payload} envelope
+    /// (empty payload means no session); get emits the payload bare.
     static func unwrapped(_ object: [String: Any]) -> [String: Any] {
         if let payload = object["payload"] as? [String: Any] {
             return payload
@@ -78,21 +78,27 @@ enum MediaRemoteWire {
 /// through the same helper.
 ///
 /// The helper is the BSD-licensed ungive/mediaremote-adapter, vendored in
-/// `Vendor/mediaremote-adapter`. Apple gated direct MediaRemote reads in
-/// macOS 15.4; the helper works because `/usr/bin/perl` carries the
+/// Vendor/mediaremote-adapter. Apple gated direct MediaRemote reads in
+/// macOS 15.4; the helper works because /usr/bin/perl carries the
 /// entitlement the daemon still honours. Verified live on macOS 27.2.1.
+///
+/// Every async completion carries a generation token: toggling the source
+/// off and on can never resurrect a stale test run, stream, or restart.
 @MainActor
 final class MediaRemoteSource: PlaybackSource {
     let id: SourceID = .mediaRemote
     var onUpdate: ((PlaybackState?) -> Void)?
+    var onError: ((String?) -> Void)?
 
     private let queue = DispatchQueue(label: "com.zm.menubarplayer.mediaremote")
     private var streamProcess: Process?
     private var restartTimer: Timer?
     private var tickTimer: Timer?
     private var started = false
-    private var stopping = false
+    private var generation = 0
+    private var restartAttempts = 0
     private var buffer = Data()
+    private var discardingOversizedLine = false
     private var lastRaw: [String: Any]?
     private var lastState = PlaybackState.idle
     private var lastArtworkKey: String?
@@ -106,28 +112,25 @@ final class MediaRemoteSource: PlaybackSource {
     private var testClient: URL? {
         Bundle.main.url(forResource: "MediaRemoteAdapterTestClient", withExtension: nil)
     }
+    /// Resources must really be present, including the framework binary
+    /// itself, not just a constructed path.
     private var helperAvailable: Bool {
-        helperScript != nil && frameworkPath != nil && testClient != nil
+        guard let helperScript, let frameworkPath, testClient != nil else { return false }
+        let binary = frameworkPath.appendingPathComponent("MediaRemoteAdapter")
+        return FileManager.default.fileExists(atPath: helperScript.path)
+            && FileManager.default.fileExists(atPath: binary.path)
     }
 
     func start() {
         guard helperAvailable, !started else { return }
         started = true
-        stopping = false
-        let args = baseArguments(testClient: true) + ["test"]
-        queue.async { [weak self] in
-            let status = Self.run(args)
-            Task { @MainActor in
-                guard let self, self.started, !self.stopping, status == 0 else { return }
-                self.startStream()
-                self.startTick()
-            }
-        }
+        generation += 1
+        runTest(generation: generation)
     }
 
     func stop() {
-        stopping = true
         started = false
+        generation += 1
         restartTimer?.invalidate()
         restartTimer = nil
         tickTimer?.invalidate()
@@ -138,10 +141,14 @@ final class MediaRemoteSource: PlaybackSource {
         lastRaw = nil
         lastArtworkKey = nil
         buffer = Data()
+        discardingOversizedLine = false
+        restartAttempts = 0
+        onError?(nil)
         publish(nil)
     }
 
     func send(_ command: PlaybackCommand) {
+        guard started else { return }
         let arguments: [String]
         switch command {
         case .playPause: arguments = ["send", "2"]
@@ -150,11 +157,52 @@ final class MediaRemoteSource: PlaybackSource {
         case .next: arguments = ["send", "4"]
         case .previous: arguments = ["send", "5"]
         case .seek(let seconds):
-            let micros = Int((max(0, seconds) * 1_000_000).rounded())
+            let clamped = min(max(0, seconds), 86_400_000)
+            let micros = Int((clamped * 1_000_000).rounded())
             arguments = ["seek", String(micros)]
         }
         let args = baseArguments(testClient: false) + arguments
-        queue.async { _ = Self.run(args) }
+        let gen = generation
+        queue.async { [weak self] in
+            Task { @MainActor in
+                guard let self, self.started, self.generation == gen else { return }
+                self.queue.async { _ = Self.run(args, timeout: 10) }
+            }
+        }
+    }
+
+    // MARK: - Test gate
+
+    private func runTest(generation gen: Int) {
+        let args = baseArguments(testClient: true) + ["test"]
+        queue.async { [weak self] in
+            let status = Self.run(args, timeout: 10)
+            Task { @MainActor in
+                guard let self, self.started, self.generation == gen else { return }
+                if status == 0 {
+                    self.onError?(nil)
+                    self.startStream()
+                    self.startTick()
+                } else {
+                    self.onError?("System Now Playing helper is unavailable (test failed). Toggle the source off and on to retry.")
+                    self.scheduleRetry(generation: gen)
+                }
+            }
+        }
+    }
+
+    /// Backoff restart shared by test failure and stream death:
+    /// 5s, 10s, 20s ... capped at 60s, reset once data flows again.
+    private func scheduleRetry(generation gen: Int) {
+        restartTimer?.invalidate()
+        let delay = min(60.0, 5.0 * pow(2.0, Double(min(restartAttempts, 4))))
+        restartAttempts += 1
+        restartTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.started, self.generation == gen else { return }
+                self.runTest(generation: gen)
+            }
+        }
     }
 
     // MARK: - Stream
@@ -167,39 +215,44 @@ final class MediaRemoteSource: PlaybackSource {
     }
 
     private func startStream() {
+        // Never leak a previous stream by overwriting its reference.
+        streamProcess?.terminationHandler = nil
+        streamProcess?.terminate()
+        streamProcess = nil
+
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
         process.arguments = baseArguments(testClient: false) + ["stream", "--no-diff"]
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
+        let gen = generation
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard !data.isEmpty else { return }
-            Task { @MainActor in self?.append(data) }
+            Task { @MainActor in
+                guard let self, self.started, self.generation == gen else { return }
+                self.append(data)
+            }
         }
         process.terminationHandler = { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.started, !self.stopping else { return }
+                guard let self, self.started, self.generation == gen else { return }
+                // Only the live process may clear state and schedule a
+                // restart; a superseded process is ignored entirely.
+                guard self.streamProcess === process else { return }
                 self.streamProcess = nil
-                self.scheduleRestart()
+                self.lastRaw = nil
+                self.publish(nil)
+                self.scheduleRetry(generation: gen)
             }
         }
         streamProcess = process
         do {
             try process.run()
         } catch {
-            scheduleRestart()
-        }
-    }
-
-    private func scheduleRestart() {
-        restartTimer?.invalidate()
-        restartTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.started, !self.stopping else { return }
-                self.startStream()
-            }
+            streamProcess = nil
+            scheduleRetry(generation: gen)
         }
     }
 
@@ -211,7 +264,8 @@ final class MediaRemoteSource: PlaybackSource {
     }
 
     private func tick() {
-        guard let lastRaw else { return }
+        // Never extrapolate from a dead stream: no ghost tracks.
+        guard streamProcess != nil, let lastRaw else { return }
         guard let state = MediaRemoteWire.state(from: lastRaw, artworkURL: artworkURL(from: lastRaw, decode: false)) else {
             publish(nil)
             return
@@ -222,18 +276,31 @@ final class MediaRemoteSource: PlaybackSource {
     // MARK: - Consuming
 
     private func append(_ data: Data) {
+        if discardingOversizedLine {
+            if let newline = data.firstIndex(of: 0x0A) {
+                discardingOversizedLine = false
+                append(Data(data[data.index(after: newline)...]))
+            }
+            return
+        }
         buffer.append(data)
         while let newline = buffer.firstIndex(of: 0x0A) {
             let line = Data(buffer[buffer.startIndex..<newline])
             buffer.removeSubrange(buffer.startIndex...newline)
             consumeLine(line)
         }
-        if buffer.count > 8 * 1024 * 1024 { buffer.removeAll() }
+        // An oversized line (huge artwork) is dropped up to its newline
+        // instead of corrupting the rest of the stream.
+        if buffer.count > 32 * 1024 * 1024 {
+            buffer.removeAll()
+            discardingOversizedLine = true
+        }
     }
 
     private func consumeLine(_ line: Data) {
         let text = String(data: line, encoding: .utf8)?.trimmingCharacters(in: .whitespaces) ?? ""
         guard !text.isEmpty else { return }
+        restartAttempts = 0
         if text == "null" {
             lastRaw = nil
             publish(nil)
@@ -251,7 +318,9 @@ final class MediaRemoteSource: PlaybackSource {
     }
 
     /// Decodes inline artwork once per item and seeds the shared cache, so
-    /// the views can use the synthetic URL like any other source.
+    /// the views can use the synthetic URL like any other source. Each key
+    /// component is percent-encoded separately (with "|" itself encoded),
+    /// so crafted fields cannot collide with the separator.
     private func artworkURL(from info: [String: Any], decode: Bool) -> URL? {
         let key = [
             MediaRemoteWire.string(info["bundleIdentifier"]) ?? "",
@@ -259,7 +328,12 @@ final class MediaRemoteSource: PlaybackSource {
             MediaRemoteWire.string(info["title"]) ?? "",
             MediaRemoteWire.string(info["artist"]) ?? "",
         ].joined(separator: "|")
-        let encoded = key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "item"
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove("|")
+        let encoded = key
+            .split(separator: "|", omittingEmptySubsequences: false)
+            .map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
+            .joined(separator: "|")
         guard let url = URL(string: "menubarplayer-artwork://\(encoded)") else { return nil }
         guard decode else {
             return lastArtworkKey == key ? url : nil
@@ -292,7 +366,9 @@ final class MediaRemoteSource: PlaybackSource {
         if changed { onUpdate?(next) }
     }
 
-    private nonisolated static func run(_ arguments: [String]) -> Int32 {
+    /// Runs a one-shot helper invocation with a hard timeout so a hung
+    /// helper cannot wedge the queue forever.
+    private nonisolated static func run(_ arguments: [String], timeout: TimeInterval) -> Int32 {
         guard !arguments.isEmpty else { return 1 }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
@@ -301,10 +377,18 @@ final class MediaRemoteSource: PlaybackSource {
         process.standardError = FileHandle.nullDevice
         do {
             try process.run()
-            process.waitUntilExit()
-            return process.terminationStatus
         } catch {
             return 1
         }
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning {
+            if Date() >= deadline {
+                process.terminate()
+                process.waitUntilExit()
+                return -1
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return process.terminationStatus
     }
 }

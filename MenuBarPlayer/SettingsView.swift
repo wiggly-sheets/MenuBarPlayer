@@ -3,6 +3,7 @@ import SwiftUI
 /// Settings window: menu bar composition, behavior and playback sources.
 struct SettingsView: View {
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var coordinator: Coordinator
 
     var body: some View {
         Form {
@@ -33,15 +34,33 @@ struct SettingsView: View {
 
             Section("Sources") {
                 Toggle("System Now Playing (Plexamp, IINA, VLC, QuickTime, browsers)", isOn: $settings.mediaRemoteEnabled)
+                sourceError(.mediaRemote)
                 Toggle("Spotify (AppleScript)", isOn: $settings.spotifyEnabled)
                 if settings.spotifyEnabled {
-                    Button("Choose Spotify.app…") {
-                        if let path = AppleScriptSource.chooseSpotifyApp() {
-                            settings.spotifyAppPath = path
+                    HStack {
+                        Button("Choose Spotify.app…") {
+                            AppleScriptSource.chooseSpotifyApp { path in
+                                if let path {
+                                    settings.spotifyAppPath = path
+                                }
+                            }
+                        }
+                        if !settings.spotifyAppPath.isEmpty {
+                            Text(settings.spotifyAppPath)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Button("Clear") {
+                                settings.spotifyAppPath = ""
+                            }
+                            .buttonStyle(.link)
                         }
                     }
                 }
+                sourceError(.spotify)
                 Toggle("Apple Music (AppleScript)", isOn: $settings.musicEnabled)
+                sourceError(.appleMusic)
                 Toggle("MPD server (TCP)", isOn: $settings.mpdEnabled)
                 if settings.mpdEnabled {
                     HStack {
@@ -50,7 +69,13 @@ struct SettingsView: View {
                         TextField("Port", value: $settings.mpdPort, format: .number)
                             .frame(width: 70)
                     }
+                    if mpdConfigProblem {
+                        Text(mpdConfigProblemText)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                 }
+                sourceError(.mpd)
                 Text("Now Playing reads the system session through a bundled helper based on mediaremote-adapter (BSD 3-Clause, see Vendor/mediaremote-adapter/LICENSE), so every app that publishes to it works, including Plexamp, IINA, VLC and QuickTime. Spotify is located automatically by bundle identifier or known install paths; the Finder picker appears only if that fails, and the choice is remembered. The first control request to Spotify or Music asks macOS for automation permission; approve it once.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -59,5 +84,27 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 440)
+    }
+
+    @ViewBuilder
+    private func sourceError(_ id: SourceID) -> some View {
+        if let message = coordinator.sourceErrors[id] {
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var mpdConfigProblem: Bool {
+        settings.mpdHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !(1...65535).contains(settings.mpdPort)
+    }
+
+    private var mpdConfigProblemText: String {
+        if settings.mpdHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Host is empty: the MPD source stays idle until a host is set."
+        }
+        return "Port must be between 1 and 65535."
     }
 }

@@ -22,6 +22,8 @@
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MenuBarPlayer connects to your MPD server on your local network to show what is playing and send transport commands.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>MenuBarPlayer reads the current track from Spotify and Apple Music and sends transport commands (play, pause, next, previous) to them.</string>
 </dict>

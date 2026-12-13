@@ -7,6 +7,7 @@ import Testing
 private final class FakeSource: PlaybackSource {
     let id: SourceID
     var onUpdate: ((PlaybackState?) -> Void)?
+    var onError: ((String?) -> Void)?
     var sent: [PlaybackCommand] = []
     var started = false
 
@@ -43,13 +44,17 @@ struct CoordinatorTests {
         #expect(coordinator.activeSource == .spotify)
     }
 
-    @Test func newerUpdateWinsOnEqualStatus() {
+    @Test func incumbentDropsOutRivalTakesOver() {
         let coordinator = Coordinator()
         coordinator.attach(FakeSource(id: .mpd))
         coordinator.attach(FakeSource(id: .spotify))
 
         coordinator.ingest(state("Old", .playing, at: 10), from: .spotify)
         coordinator.ingest(state("New", .playing, at: 20), from: .mpd)
+        // Incumbent holds at equal rank despite the newer rival stamp.
+        #expect(coordinator.state.track?.title == "Old")
+
+        coordinator.ingest(state("Old", .paused, at: 30), from: .spotify)
 
         #expect(coordinator.state.track?.title == "New")
         #expect(coordinator.activeSource == .mpd)
@@ -80,6 +85,35 @@ struct CoordinatorTests {
 
         #expect(spotify.sent == [.next])
         #expect(mpd.sent.isEmpty)
+    }
+
+    @Test func incumbentKeptAtEqualRankDespiteOlderTimestamp() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .mpd))
+        coordinator.attach(FakeSource(id: .spotify))
+
+        coordinator.ingest(state("S", .playing, at: 10), from: .spotify)
+        // Rival with a newer timestamp but the same rank must not steal
+        // the session from the incumbent.
+        coordinator.ingest(state("M", .playing, at: 20), from: .mpd)
+
+        #expect(coordinator.state.track?.title == "S")
+        #expect(coordinator.activeSource == .spotify)
+    }
+
+    @Test func detachedSourceIngestIsIgnored() {
+        let coordinator = Coordinator()
+        let spotify = FakeSource(id: .spotify)
+        coordinator.attach(spotify)
+        coordinator.attach(FakeSource(id: .mpd))
+
+        coordinator.ingest(state("S", .playing, at: 10), from: .spotify)
+        coordinator.detach(.spotify)
+        // A known-bad id that is simply not attached any more.
+        coordinator.ingest(state("M", .playing, at: 30), from: .appleMusic)
+
+        #expect(coordinator.state == .idle)
+        #expect(coordinator.activeSource == nil)
     }
 
     @Test func detachFallsBackToRemainingSource() {

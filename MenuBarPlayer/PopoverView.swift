@@ -2,7 +2,7 @@ import SwiftUI
 
 func formatTime(_ interval: TimeInterval?) -> String {
     guard let interval, interval.isFinite, interval >= 0 else { return "0:00" }
-    let total = Int(interval)
+    let total = Int(min(interval, 86_400_000))
     let hours = total / 3600
     let minutes = (total % 3600) / 60
     let seconds = total % 60
@@ -86,7 +86,9 @@ struct PopoverView: View {
         .padding(16)
         .frame(width: 320)
         .task(id: coordinator.state.track?.artworkURL) {
-            artworkImage = await ArtworkStore.shared.image(for: coordinator.state.track?.artworkURL)
+            let image = await ArtworkStore.shared.image(for: coordinator.state.track?.artworkURL)
+            guard !Task.isCancelled else { return }
+            artworkImage = image
         }
     }
 
@@ -168,11 +170,20 @@ struct PopoverView: View {
                 .foregroundStyle(.secondary)
             Text("Nothing playing")
                 .font(.headline)
-            Text("Play something in Spotify, Music or your MPD server, or enable more sources in Settings.")
+            Text("Play something in any app that publishes to Now Playing (Plexamp, IINA, VLC, QuickTime, a browser), in Spotify or Music, or on your MPD server. Enable more sources in Settings.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            ForEach(SourceID.allCases, id: \.self) { sourceID in
+                if let message = coordinator.sourceErrors[sourceID] {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
         .padding(.vertical, 24)
     }
