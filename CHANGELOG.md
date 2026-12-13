@@ -4,6 +4,8 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
 ### Added
 
 - Menu bar item with freely combinable elements: cover art, track title (four layouts, optional scrolling marquee), transport controls and a live audio visualizer; with everything off it shows a waveform symbol.
