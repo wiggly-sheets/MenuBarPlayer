@@ -1,0 +1,327 @@
+import CoreAudio
+import Foundation
+import os
+
+/// Pure frequency-band mapping, so it can be unit tested without audio hardware.
+enum SpectrumBands {
+    static func map(magnitudes: [Float], sampleRate: Double, count: Int) -> [Float] {
+        guard !magnitudes.isEmpty, sampleRate > 0, count > 0 else {
+            return Array(repeating: 0, count: max(0, count))
+        }
+        let binWidth = sampleRate / Double(magnitudes.count * 2)
+        let low = 50.0
+        let high = min(12000.0, sampleRate / 2 - 100)
+        var bands: [Float] = []
+        bands.reserveCapacity(count)
+        for index in 0..<count {
+            func edge(_ fraction: Double) -> Double {
+                low * pow(high / low, fraction)
+            }
+            let startBin = max(1, Int(edge(Double(index) / Double(count)) / binWidth))
+            let endBin = min(magnitudes.count - 1, max(startBin + 1, Int(edge(Double(index + 1) / Double(count)) / binWidth)))
+            var peak: Float = 0
+            for bin in startBin..<endBin {
+                peak = max(peak, magnitudes[bin])
+            }
+            // Map roughly [-60 dB, 0 dB] to [0, 1].
+            let decibels = 20 * log10(max(peak, 1e-6))
+            bands.append(min(1, max(0, (decibels + 60) / 60)))
+        }
+        return bands
+    }
+}
+
+/// Lock-protected sample buffer shared with the realtime IO proc.
+private final class SampleBox {
+    let lock = NSLock()
+    var samples: [Float] = []
+
+    func collect(_ bufferList: UnsafePointer<AudioBufferList>) {
+        let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer<AudioBufferList>(mutating: bufferList))
+        guard let first = buffers.first else { return }
+        // The mixdown tap delivers float32 buffers.
+        let frameCount = Int(first.mDataByteSize) / MemoryLayout<Float>.size
+        guard frameCount > 0, frameCount <= 8192 else { return }
+
+        var mono = [Float](repeating: 0, count: frameCount)
+        for buffer in buffers {
+            guard let data = buffer.mData else { continue }
+            let channel = data.assumingMemoryBound(to: Float.self)
+            let count = min(frameCount, Int(buffer.mDataByteSize) / MemoryLayout<Float>.size)
+            for index in 0..<count {
+                mono[index] += channel[index] / Float(buffers.count)
+            }
+        }
+
+        lock.lock()
+        samples.append(contentsOf: mono)
+        if samples.count > 16384 {
+            samples.removeFirst(samples.count - 16384)
+        }
+        lock.unlock()
+    }
+
+    func take() -> [Float] {
+        lock.lock()
+        defer { lock.unlock() }
+        let taken = samples
+        samples.removeAll(keepingCapacity: true)
+        return taken
+    }
+
+    func clear() {
+        _ = take()
+    }
+}
+
+/// Captures the system output mix through a CoreAudio process tap and turns it
+/// into spectrum bands. The tap never alters what the user hears
+/// (CATapUnmuted). If the tap cannot be created the analyzer reports itself
+/// unavailable and the UI falls back to an animated waveform.
+@MainActor
+final class SpectrumAnalyzer: ObservableObject {
+    @Published private(set) var bands: [Float] = Array(repeating: 0, count: 16)
+    @Published private(set) var isRunning = false
+
+    private let logger = Logger(subsystem: "com.zm.menubarplayer", category: "spectrum")
+    private let box = SampleBox()
+    private var tapID = AudioObjectID(kAudioObjectUnknown)
+    private var aggregateID = AudioObjectID(kAudioObjectUnknown)
+    private var ioProcID: AudioDeviceIOProcID?
+    private var drainTimer: Timer?
+    private var sampleRate: Double = 48000
+    private let fftSize = 1024
+
+    var isAvailable: Bool { ioProcID != nil }
+
+    func start() {
+        guard ioProcID == nil else { return }
+        guard makeTap() else {
+            logger.error("could not create the audio tap")
+            return
+        }
+        drainTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.drain() }
+        }
+        isRunning = true
+    }
+
+    func stop() {
+        drainTimer?.invalidate()
+        drainTimer = nil
+        if let ioProcID {
+            AudioDeviceStop(aggregateID, ioProcID)
+            AudioDeviceDestroyIOProcID(aggregateID, ioProcID)
+        }
+        ioProcID = nil
+        if aggregateID != kAudioObjectUnknown {
+            AudioHardwareDestroyAggregateDevice(aggregateID)
+            aggregateID = kAudioObjectUnknown
+        }
+        if tapID != kAudioObjectUnknown {
+            AudioHardwareDestroyProcessTap(tapID)
+            tapID = kAudioObjectUnknown
+        }
+        box.clear()
+        isRunning = false
+        bands = Array(repeating: 0, count: bands.count)
+    }
+
+    // MARK: - Tap setup
+
+    private func makeTap() -> Bool {
+        guard let outputUID = defaultOutputDeviceUID() else { return false }
+
+        let description = CATapDescription()
+        description.name = "MenuBarPlayer Spectrum"
+        let tapUUID = UUID()
+        description.uuid = tapUUID
+        description.isMono = true
+        description.isMixdown = true
+        description.isExclusive = true
+        description.processes = []
+        description.muteBehavior = .unmuted
+        description.isPrivate = true
+
+        var newTapID = AudioObjectID(kAudioObjectUnknown)
+        guard AudioHardwareCreateProcessTap(description, &newTapID) == noErr else { return false }
+        tapID = newTapID
+
+        let composition: [String: Any] = [
+            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceNameKey: "MenuBarPlayer Spectrum",
+            kAudioAggregateDeviceSubDeviceListKey: [
+                [kAudioSubDeviceUIDKey: outputUID]
+            ],
+            kAudioAggregateDeviceMainSubDeviceKey: outputUID,
+            kAudioAggregateDeviceTapListKey: [
+                [
+                    kAudioSubTapUIDKey: tapUUID.uuidString,
+                    kAudioSubTapDriftCompensationKey: true,
+                ]
+            ],
+            kAudioAggregateDeviceIsPrivateKey: true,
+        ]
+
+        var newAggregateID = AudioObjectID(kAudioObjectUnknown)
+        guard AudioHardwareCreateAggregateDevice(composition as CFDictionary, &newAggregateID) == noErr else {
+            return false
+        }
+        aggregateID = newAggregateID
+
+        if let rate = nominalSampleRate(of: aggregateID) {
+            sampleRate = rate
+        }
+
+        var procID: AudioDeviceIOProcID?
+        let sampleBox = box
+        let status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, nil) { _, inputData, _, _, _ in
+            sampleBox.collect(inputData)
+        }
+        guard status == noErr, let procID else { return false }
+        ioProcID = procID
+
+        return AudioDeviceStart(aggregateID, procID) == noErr
+    }
+
+    // MARK: - Analysis
+
+    private func drain() {
+        let snapshot = box.take()
+        guard snapshot.count >= 256 else {
+            decay()
+            return
+        }
+
+        var input = Array(snapshot.suffix(fftSize))
+        if input.count < fftSize {
+            input += Array(repeating: 0, count: fftSize - input.count)
+        }
+        // Hann window.
+        for index in input.indices {
+            let w = 0.5 - 0.5 * cos(2 * Double.pi * Double(index) / Double(max(1, fftSize - 1)))
+            input[index] *= Float(w)
+        }
+
+        let magnitudes = Self.fftMagnitudes(input)
+        let target = SpectrumBands.map(magnitudes: magnitudes, sampleRate: sampleRate, count: bands.count)
+        smooth(toward: target)
+    }
+
+    /// Iterative radix-2 FFT magnitudes. 1024 points every 50 ms costs
+    /// nothing next to the audio stack and keeps this file free of
+    /// Accelerate signature roulette.
+    nonisolated static func fftMagnitudes(_ input: [Float]) -> [Float] {
+        let n = input.count
+        guard n > 1, (n & (n - 1)) == 0 else { return [] }
+        var re = input
+        var im = [Float](repeating: 0, count: n)
+
+        // Bit-reversal permutation.
+        var j = 0
+        for i in 1..<n {
+            var bit = n >> 1
+            while j & bit != 0 {
+                j ^= bit
+                bit >>= 1
+            }
+            j ^= bit
+            if i < j {
+                re.swapAt(i, j)
+                im.swapAt(i, j)
+            }
+        }
+
+        var length = 2
+        while length <= n {
+            let angle = -2 * Double.pi / Double(length)
+            let wlenRe = Float(cos(angle))
+            let wlenIm = Float(sin(angle))
+            for i in stride(from: 0, to: n, by: length) {
+                var wRe: Float = 1
+                var wIm: Float = 0
+                for k in 0..<(length / 2) {
+                    let uRe = re[i + k]
+                    let uIm = im[i + k]
+                    let vRe = re[i + k + length / 2] * wRe - im[i + k + length / 2] * wIm
+                    let vIm = re[i + k + length / 2] * wIm + im[i + k + length / 2] * wRe
+                    re[i + k] = uRe + vRe
+                    im[i + k] = uIm + vIm
+                    re[i + k + length / 2] = uRe - vRe
+                    im[i + k + length / 2] = uIm - vIm
+                    let nextWRe = wRe * wlenRe - wIm * wlenIm
+                    let nextWIm = wRe * wlenIm + wIm * wlenRe
+                    wRe = nextWRe
+                    wIm = nextWIm
+                }
+            }
+            length <<= 1
+        }
+
+        var magnitudes = [Float](repeating: 0, count: n / 2)
+        for index in magnitudes.indices {
+            magnitudes[index] = hypot(re[index], im[index]) / Float(n)
+        }
+        return magnitudes
+    }
+
+    private func smooth(toward target: [Float]) {
+        var next = bands
+        for index in target.indices {
+            let current = bands[index]
+            let goal = target[index]
+            next[index] = goal > current ? current + (goal - current) * 0.7 : current + (goal - current) * 0.25
+        }
+        if next != bands { bands = next }
+    }
+
+    private func decay() {
+        let next = bands.map { $0 * 0.8 }
+        if next != bands { bands = next }
+    }
+
+    // MARK: - Device helpers
+
+    private func defaultOutputDeviceUID() -> String? {
+        var deviceID = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID
+        ) == noErr else { return nil }
+        return deviceUID(of: deviceID)
+    }
+
+    private func deviceUID(of deviceID: AudioObjectID) -> String? {
+        var uid: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceUID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &uid) == noErr else { return nil }
+        guard let uid else { return nil }
+        return uid.takeRetainedValue() as String
+    }
+
+    private func nominalSampleRate(of deviceID: AudioObjectID) -> Double? {
+        var rate: Float64 = 0
+        var size = UInt32(MemoryLayout<Float64>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyNominalSampleRate,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &rate) == noErr else { return nil }
+        return rate > 0 ? rate : nil
+    }
+
+    deinit {
+        drainTimer?.invalidate()
+    }
+}

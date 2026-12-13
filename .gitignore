@@ -1,0 +1,12 @@
+.build/
+build/
+dist/
+release/
+dmgstage/
+dmgstage-arm64/
+dmgstage-x86_64/
+MenuBarPlayer-*.dmg
+MenuBarPlayer-*.dmg.sha256
+.DS_Store
+xcuserdata/
+.memory/

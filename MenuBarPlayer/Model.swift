@@ -1,0 +1,88 @@
+import Foundation
+
+enum PlaybackCommand: Equatable, Sendable {
+    case playPause
+    case play
+    case pause
+    case next
+    case previous
+    case seek(TimeInterval)
+}
+
+struct Track: Equatable, Sendable {
+    var title: String
+    var artist: String
+    var album: String = ""
+    var duration: TimeInterval?
+    var artworkURL: URL?
+}
+
+enum PlaybackStatus: String, Sendable {
+    case stopped
+    case paused
+    case playing
+}
+
+struct PlaybackState: Equatable, Sendable {
+    var track: Track?
+    var status: PlaybackStatus = .stopped
+    var position: TimeInterval = 0
+    var updatedAt: Date = .distantPast
+
+    var isPlaying: Bool { status == .playing }
+    var hasSession: Bool { track != nil }
+
+    static let idle = PlaybackState()
+}
+
+enum SourceID: String, CaseIterable, Identifiable, Sendable {
+    case mpd
+    case spotify
+    case appleMusic
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .mpd: "MPD"
+        case .spotify: "Spotify"
+        case .appleMusic: "Music"
+        }
+    }
+}
+
+enum TitleDetail: String, CaseIterable, Identifiable, Sendable {
+    case titleAndArtist
+    case artistAndTitle
+    case titleOnly
+    case artistOnly
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .titleAndArtist: "Title — Artist"
+        case .artistAndTitle: "Artist — Title"
+        case .titleOnly: "Title"
+        case .artistOnly: "Artist"
+        }
+    }
+}
+
+extension Track {
+    /// The single line the menu bar shows for the configured detail level.
+    func menuBarText(_ detail: TitleDetail) -> String {
+        let title = self.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let artist = self.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch detail {
+        case .titleAndArtist:
+            return artist.isEmpty ? title : "\(title) — \(artist)"
+        case .artistAndTitle:
+            return artist.isEmpty ? title : title.isEmpty ? artist : "\(artist) — \(title)"
+        case .titleOnly:
+            return title
+        case .artistOnly:
+            return artist
+        }
+    }
+}

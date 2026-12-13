@@ -1,0 +1,114 @@
+import Foundation
+import Testing
+
+@testable import MenuBarPlayer
+
+@MainActor
+private final class FakeSource: PlaybackSource {
+    let id: SourceID
+    var onUpdate: ((PlaybackState?) -> Void)?
+    var sent: [PlaybackCommand] = []
+    var started = false
+
+    init(id: SourceID) { self.id = id }
+
+    func start() { started = true }
+    func stop() { started = false }
+    func send(_ command: PlaybackCommand) { sent.append(command) }
+}
+
+private func state(_ title: String, _ status: PlaybackStatus, at seconds: TimeInterval = 0) -> PlaybackState {
+    PlaybackState(
+        track: Track(title: title, artist: "Artist"),
+        status: status,
+        position: 0,
+        updatedAt: Date(timeIntervalSince1970: seconds)
+    )
+}
+
+@Suite("Coordinator")
+@MainActor
+struct CoordinatorTests {
+    @Test func playingBeatsPausedAndStopped() {
+        let coordinator = Coordinator()
+        let mpd = FakeSource(id: .mpd)
+        let spotify = FakeSource(id: .spotify)
+        coordinator.attach(mpd)
+        coordinator.attach(spotify)
+
+        coordinator.ingest(state("M", .paused), from: .mpd)
+        coordinator.ingest(state("S", .playing), from: .spotify)
+
+        #expect(coordinator.state.track?.title == "S")
+        #expect(coordinator.activeSource == .spotify)
+    }
+
+    @Test func newerUpdateWinsOnEqualStatus() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .mpd))
+        coordinator.attach(FakeSource(id: .spotify))
+
+        coordinator.ingest(state("Old", .playing, at: 10), from: .spotify)
+        coordinator.ingest(state("New", .playing, at: 20), from: .mpd)
+
+        #expect(coordinator.state.track?.title == "New")
+        #expect(coordinator.activeSource == .mpd)
+    }
+
+    @Test func idleSourceDropsOut() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .mpd))
+        coordinator.attach(FakeSource(id: .spotify))
+
+        coordinator.ingest(state("S", .playing), from: .spotify)
+        coordinator.ingest(.idle, from: .spotify)
+
+        #expect(coordinator.state == .idle)
+        #expect(coordinator.activeSource == nil)
+    }
+
+    @Test func commandsReachTheActiveSourceOnly() {
+        let coordinator = Coordinator()
+        let mpd = FakeSource(id: .mpd)
+        let spotify = FakeSource(id: .spotify)
+        coordinator.attach(mpd)
+        coordinator.attach(spotify)
+
+        coordinator.ingest(state("M", .paused, at: 5), from: .mpd)
+        coordinator.ingest(state("S", .playing, at: 10), from: .spotify)
+        coordinator.send(.next)
+
+        #expect(spotify.sent == [.next])
+        #expect(mpd.sent.isEmpty)
+    }
+
+    @Test func detachFallsBackToRemainingSource() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .mpd))
+        coordinator.attach(FakeSource(id: .spotify))
+
+        coordinator.ingest(state("M", .playing, at: 10), from: .mpd)
+        coordinator.ingest(state("S", .paused, at: 20), from: .spotify)
+        coordinator.detach(.mpd)
+
+        #expect(coordinator.state.track?.title == "S")
+        #expect(coordinator.activeSource == .spotify)
+    }
+}
+
+@Suite("Menu bar text")
+struct TrackTextTests {
+    @Test func titleAndArtist() {
+        let track = Track(title: "Song", artist: "Band")
+        #expect(track.menuBarText(.titleAndArtist) == "Song — Band")
+        #expect(track.menuBarText(.artistAndTitle) == "Band — Song")
+        #expect(track.menuBarText(.titleOnly) == "Song")
+        #expect(track.menuBarText(.artistOnly) == "Band")
+    }
+
+    @Test func missingArtistDoesNotLeaveADash() {
+        let track = Track(title: "Song", artist: "  ")
+        #expect(track.menuBarText(.titleAndArtist) == "Song")
+        #expect(track.menuBarText(.artistAndTitle) == "Song")
+    }
+}

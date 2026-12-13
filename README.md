@@ -1,0 +1,80 @@
+# MenuBarPlayer
+
+A native macOS menu bar player. It shows what is playing in Spotify, Apple
+Music or any MPD server right in the menu bar, with cover art, a scrolling
+title, transport controls and a live audio visualizer. Click the item for a
+popover with artwork, a spectrum and a seek bar.
+
+## Install
+
+With the wiggly-sheets tap:
+
+```sh
+brew tap wiggly-sheets/tap
+brew install --cask menubarplayer
+```
+
+Or download the DMG for your architecture from the
+[latest release](https://github.com/wiggly-sheets/MenuBarPlayer/releases) and
+drag MenuBarPlayer.app into Applications. Builds are ad-hoc signed and not
+notarized; on first launch, right-click the app and choose Open (or approve it
+in System Settings > Privacy & Security).
+
+On first launch, macOS asks for automation permission the first time
+MenuBarPlayer controls Spotify or Music. Approve it once.
+
+## Menu bar item
+
+Every element can be switched on or off in Settings, in any combination:
+
+- cover art (Spotify provides artwork; other sources fall back to a note)
+- track title — Title — Artist, Artist — Title, title only, or artist only,
+  with optional scrolling marquee for long titles
+- transport controls (previous, play/pause, next)
+- audio visualizer — a live spectrum from the system output mix, or an
+  animated waveform (notch-player style) when the spectrum tap is unavailable
+
+With everything off the item shows a small waveform symbol. Optionally, the
+item hides itself when no track is loaded; reopen MenuBarPlayer from Finder
+to reach Settings while it is hidden.
+
+## Sources
+
+- **Spotify** and **Apple Music** via AppleScript (polled every 2 seconds).
+- **MPD** over TCP (polls every 2 seconds, keeps one connection and
+  reconnects automatically). Set host and port in Settings; default is
+  `127.0.0.1:6600`.
+
+A playback coordinator picks the active session: a playing source wins over a
+paused one, a paused one over a stopped one, and the newest update wins a
+tie. Transport controls always talk to the active source.
+
+MediaRemote is deliberately not a source. Apple gated read access to it in
+macOS 15.4 (`com.apple.mediaremote.now-playing-read-access`), and the daemon
+no longer answers third-party requests; verified non-functional on macOS
+27.2.1. The coordinator is source-agnostic, so a working MediaRemote route
+can slot in later without UI changes.
+
+MPD cover art and volume, queue browsing and lyrics are out of scope for now.
+
+## Build
+
+```sh
+make test    # changelog check + unit tests
+make run     # build and launch from ~/Applications
+make app     # arm64 + x86_64 bundles in dist/
+make dmg     # disk images in release/
+make icon    # regenerate Resources/AppIcon.icns
+make         # list every target
+```
+
+Requires Xcode 27 / the macOS 26 SDK (SwiftPM, no Xcode project). Releases
+follow the shared wiggly-sheets contract: `make release VERSION=x.y.z` bumps
+the changelog, tests, builds and verifies both DMGs, commits and tags
+locally; pushing the tag publishes the GitHub release.
+
+## License
+
+MIT. See [LICENSE](LICENSE). The menu-bar composition ideas (resizable status
+item, marquee title, appearance settings) follow
+[Tuneful-mac](https://github.com/bubudrc/Tuneful-mac) by bubudrc (MIT).
