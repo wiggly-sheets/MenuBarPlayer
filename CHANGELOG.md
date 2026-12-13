@@ -4,6 +4,8 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### Added
 
 - Spotify is located natively — persisted picker choice, then LaunchServices by bundle identifier, then known install paths — with the native Finder picker only as a last resort, instead of the name lookup that makes macOS ask where the app is.
