@@ -36,6 +36,18 @@ enum MediaRemoteWire {
         )
     }
 
+    /// Synthetic cache key for inline artwork. The whole joined key is
+    /// percent-encoded as one path component: raw "|" separators make
+    /// URL(string:) return nil, which silently dropped every cover.
+    static func artworkURL(bundleIdentifier: String, contentItemIdentifier: String, title: String, artist: String) -> URL? {
+        let key = [bundleIdentifier, contentItemIdentifier, title, artist].joined(separator: "|")
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove("|")
+        allowed.remove("/")
+        guard let encoded = key.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return URL(string: "menubarplayer-artwork://artwork/\(encoded)")
+    }
+
     /// stream wraps each update in a {type, diff, payload} envelope
     /// (empty payload means no session); get emits the payload bare.
     static func unwrapped(_ object: [String: Any]) -> [String: Any] {
@@ -328,13 +340,12 @@ final class MediaRemoteSource: PlaybackSource {
             MediaRemoteWire.string(info["title"]) ?? "",
             MediaRemoteWire.string(info["artist"]) ?? "",
         ].joined(separator: "|")
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove("|")
-        let encoded = key
-            .split(separator: "|", omittingEmptySubsequences: false)
-            .map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
-            .joined(separator: "|")
-        guard let url = URL(string: "menubarplayer-artwork://\(encoded)") else { return nil }
+        guard let url = MediaRemoteWire.artworkURL(
+            bundleIdentifier: MediaRemoteWire.string(info["bundleIdentifier"]) ?? "",
+            contentItemIdentifier: MediaRemoteWire.string(info["contentItemIdentifier"]) ?? "",
+            title: MediaRemoteWire.string(info["title"]) ?? "",
+            artist: MediaRemoteWire.string(info["artist"]) ?? ""
+        ) else { return nil }
         guard decode else {
             return lastArtworkKey == key ? url : nil
         }

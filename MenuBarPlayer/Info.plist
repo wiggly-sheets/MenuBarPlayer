@@ -24,6 +24,8 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MenuBarPlayer connects to your MPD server on your local network to show what is playing and send transport commands.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>MenuBarPlayer captures the system audio mix only to draw its live spectrum visualizer. Nothing is recorded or stored.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>MenuBarPlayer reads the current track from Spotify and Apple Music and sends transport commands (play, pause, next, previous) to them.</string>
 </dict>

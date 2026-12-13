@@ -4,6 +4,11 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Cover art from System Now Playing apps (Plexamp, IINA, VLC) now shows: the synthetic artwork URL contained raw `|` separators, which made `URL(string:)` return nil and silently dropped every inline cover.
+- Live spectrum visualizer now moves: the app lacked `NSAudioCaptureUsageDescription`, so macOS silently fed the audio tap zeroed samples. With the usage description in place, the system audio recording prompt appears on first play and the tap delivers real audio after it is allowed.
+
 ## [0.2.1] - 2026-12-13
 
 ### Fixed

@@ -71,6 +71,19 @@ struct MediaRemoteWireTests {
         #expect(MediaRemoteWire.state(from: MediaRemoteWire.unwrapped(wrapped))?.track?.title == "Stain")
     }
 
+    @Test("artwork URL is valid and encodes separators")
+    func artworkURLIsValid() {
+        let url = MediaRemoteWire.artworkURL(
+            bundleIdentifier: "tv.plex.plexamp",
+            contentItemIdentifier: "3F2504E0-4F89-41D3-9A0C-0305E82C3301",
+            title: "Stain|Live",
+            artist: "Nirvana"
+        )
+        #expect(url != nil)
+        #expect(url?.absoluteString.contains("|") == false)
+        #expect(url?.absoluteString.contains("%7C") == true)
+    }
+
     @Test("position clamps to duration")
     func clampsToDuration() {
         let info: [String: Any] = [
