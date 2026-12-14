@@ -114,6 +114,7 @@ final class MediaRemoteSource: PlaybackSource {
     private var buffer = Data()
     private var discardingOversizedLine = false
     private var lastRaw: [String: Any]?
+    private var lastLineDate = Date.distantPast
     private var lastState = PlaybackState.idle
     private var lastArtworkKey: String?
     private var continuityKey: String?
@@ -141,7 +142,11 @@ final class MediaRemoteSource: PlaybackSource {
     }
 
     func start() {
-        guard helperAvailable, !started else { return }
+        guard !started else { return }
+        guard helperAvailable else {
+            onError?("Now Playing helper is missing or damaged — bundled resources not found.")
+            return
+        }
         started = true
         generation += 1
         runTest(generation: generation)
@@ -158,6 +163,7 @@ final class MediaRemoteSource: PlaybackSource {
         streamProcess?.terminate()
         streamProcess = nil
         lastRaw = nil
+        lastLineDate = .distantPast
         lastArtworkKey = nil
         clearContinuity()
         buffer = Data()
@@ -188,7 +194,9 @@ final class MediaRemoteSource: PlaybackSource {
         queue.async { [weak self] in
             Task { @MainActor in
                 guard let self, self.started, self.generation == gen else { return }
-                self.queue.async { _ = Self.run(args, timeout: 10) }
+                self.queue.async {
+                    _ = Self.run(args, timeout: 10)
+                }
             }
         }
     }
@@ -254,6 +262,7 @@ final class MediaRemoteSource: PlaybackSource {
             guard !data.isEmpty else { return }
             Task { @MainActor in
                 guard let self, self.started, self.generation == gen else { return }
+                self.lastLineDate = Date()
                 self.append(data)
             }
         }
@@ -272,6 +281,7 @@ final class MediaRemoteSource: PlaybackSource {
         streamProcess = process
         do {
             try process.run()
+            lastLineDate = Date()
         } catch {
             streamProcess = nil
             scheduleRetry(generation: gen)
@@ -287,7 +297,18 @@ final class MediaRemoteSource: PlaybackSource {
 
     private func tick() {
         // Never extrapolate from a dead stream: no ghost tracks.
-        guard streamProcess != nil, let lastRaw else { return }
+        guard streamProcess != nil else { return }
+        guard Date().timeIntervalSince(lastLineDate) < 15 else {
+            let gen = generation
+            streamProcess?.terminationHandler = nil
+            streamProcess?.terminate()
+            streamProcess = nil
+            lastRaw = nil
+            publish(nil)
+            scheduleRetry(generation: gen)
+            return
+        }
+        guard let lastRaw else { return }
         guard let state = MediaRemoteWire.state(from: lastRaw, artworkURL: artworkURL(from: lastRaw, decode: false)) else {
             clearContinuity()
             publish(nil)
@@ -323,9 +344,9 @@ final class MediaRemoteSource: PlaybackSource {
     private func consumeLine(_ line: Data) {
         let text = String(data: line, encoding: .utf8)?.trimmingCharacters(in: .whitespaces) ?? ""
         guard !text.isEmpty else { return }
-        restartAttempts = 0
         if text == "null" {
             lastRaw = nil
+            lastLineDate = Date()
             clearContinuity()
             publish(nil)
             return
@@ -334,6 +355,8 @@ final class MediaRemoteSource: PlaybackSource {
               let raw = object as? [String: Any] else { return }
         let info = MediaRemoteWire.unwrapped(raw)
         lastRaw = info
+        restartAttempts = 0
+        lastLineDate = Date()
         seekSupported = Self.scrubbingSupported(info)
         guard let state = MediaRemoteWire.state(from: info, artworkURL: artworkURL(from: info, decode: true)) else {
             clearContinuity()

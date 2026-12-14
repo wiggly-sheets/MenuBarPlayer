@@ -38,6 +38,7 @@ final class MPDSource: PlaybackSource {
     }
 
     func start() {
+        guard pollTimer == nil else { return }
         guard !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             onError?("MPD host is empty. Set a host in Settings.")
             return
@@ -97,7 +98,7 @@ final class MPDSource: PlaybackSource {
 
         connection.stateUpdateHandler = { [weak self] newState in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.connection === connection else { return }
                 switch newState {
                 case .ready:
                     self.connected = true
@@ -137,7 +138,7 @@ final class MPDSource: PlaybackSource {
         guard let connection else { return }
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, error in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.connection === connection else { return }
                 if let data, !data.isEmpty {
                     self.buffer.append(data)
                     self.decode()
@@ -155,12 +156,18 @@ final class MPDSource: PlaybackSource {
         }
     }
 
+    private var ackError: String?
+
     private func decode() {
         while let newline = buffer.firstIndex(of: 0x0A) {
             let lineData = buffer[buffer.startIndex..<newline]
             buffer.removeSubrange(buffer.startIndex...newline)
             guard let line = String(data: lineData, encoding: .utf8) else { continue }
-            if line == "OK" || line.hasPrefix("ACK") {
+            if line == "OK" {
+                ackError = nil
+                finishResponse()
+            } else if line.hasPrefix("ACK") {
+                ackError = line
                 finishResponse()
             } else {
                 lines.append(line)
@@ -182,6 +189,10 @@ final class MPDSource: PlaybackSource {
         let entry = pending.removeFirst()
         let answer = lines
         lines.removeAll()
+        if let ackError {
+            onError?(ackError)
+            self.ackError = nil
+        }
         entry.handler(answer)
         armWatchdog()
     }

@@ -20,6 +20,7 @@ final class Coordinator: ObservableObject {
     private var latest: [SourceID: PlaybackState] = [:]
 
     func attach(_ source: any PlaybackSource) {
+        sources[source.id]?.stop()
         source.onUpdate = { [weak self, id = source.id] state in
             self?.ingest(state, from: id)
         }
@@ -38,6 +39,7 @@ final class Coordinator: ObservableObject {
         sources[id] = nil
         latest[id] = nil
         sourceErrors[id] = nil
+        if preferredSource == id { preferredSource = nil }
         recompute()
     }
 

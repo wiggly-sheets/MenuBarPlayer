@@ -75,6 +75,9 @@ final class ArtworkStore {
             store(image, for: url)
         } else {
             failures[url] = Date()
+            while failures.count > 128, let oldest = failures.min(by: { $0.value < $1.value })?.key {
+                failures.removeValue(forKey: oldest)
+            }
         }
         return image
     }

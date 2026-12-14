@@ -72,10 +72,11 @@ private final class SampleBox {
         lock.lock()
         defer { lock.unlock() }
         guard count > 0 else { return [] }
+        let n = min(count, 4096)
         var result = [Float]()
-        result.reserveCapacity(count)
-        var index = (head - count + storage.count) % storage.count
-        for _ in 0..<count {
+        result.reserveCapacity(n)
+        var index = (head - n + storage.count) % storage.count
+        for _ in 0..<n {
             result.append(storage[index])
             index = (index + 1) % storage.count
         }
@@ -103,18 +104,24 @@ final class SpectrumAnalyzer: ObservableObject {
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var ioProcID: AudioDeviceIOProcID?
+    private var nextTapRetryDate: Date?
+    private let deviceListenerQueue = DispatchQueue(label: "com.zm.menubarplayer.spectrumdev")
+    private var deviceListenerBlock: AudioObjectPropertyListenerBlock?
     private var drainTimer: Timer?
     private var sampleRate: Double = 48000
     private let fftSize = 1024
 
-    var isAvailable: Bool { ioProcID != nil }
 
     func start() {
         guard ioProcID == nil else { return }
+        if let nextTapRetryDate, nextTapRetryDate > Date() { return }
         guard makeTap() else {
             logger.error("could not create the audio tap")
+            nextTapRetryDate = Date().addingTimeInterval(30)
             return
         }
+        nextTapRetryDate = nil
+        installDeviceListenerIfNeeded()
         drainTimer = Timer.scheduledTimer(withTimeInterval: 0.033, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.drain() }
         }
@@ -122,6 +129,8 @@ final class SpectrumAnalyzer: ObservableObject {
     }
 
     func stop() {
+        removeDeviceListener()
+        nextTapRetryDate = nil
         drainTimer?.invalidate()
         drainTimer = nil
         Self.teardown(tapID: &tapID, aggregateID: &aggregateID, ioProcID: &ioProcID)
@@ -311,7 +320,12 @@ final class SpectrumAnalyzer: ObservableObject {
 
     private func decay() {
         let next = bands.map { $0 * 0.65 }
-        if next != bands { bands = next }
+        if next.allSatisfy({ $0 < 0.001 }) {
+            let zeros = Array(repeating: Float(0), count: bands.count)
+            if bands != zeros { bands = zeros }
+        } else if next != bands {
+            bands = next
+        }
     }
 
     // MARK: - Device helpers
@@ -353,6 +367,50 @@ final class SpectrumAnalyzer: ObservableObject {
         )
         guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &rate) == noErr else { return nil }
         return rate > 0 ? rate : nil
+    }
+
+    private func installDeviceListenerIfNeeded() {
+        guard deviceListenerBlock == nil else { return }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            Task { @MainActor in self?.restartTapForDeviceChange() }
+        }
+        let status = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &address, deviceListenerQueue, block
+        )
+        if status == noErr { deviceListenerBlock = block }
+    }
+
+    private func removeDeviceListener() {
+        guard let deviceListenerBlock else { return }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        AudioObjectRemovePropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &address, deviceListenerQueue, deviceListenerBlock
+        )
+        self.deviceListenerBlock = nil
+    }
+
+    private func restartTapForDeviceChange() {
+        guard isRunning, ioProcID != nil else { return }
+        Self.teardown(tapID: &tapID, aggregateID: &aggregateID, ioProcID: &ioProcID)
+        box.clear()
+        if makeTap() {
+            nextTapRetryDate = nil
+        } else {
+            nextTapRetryDate = Date().addingTimeInterval(30)
+            logger.error("audio tap failed after output switch")
+            isRunning = false
+            drainTimer?.invalidate()
+            drainTimer = nil
+        }
     }
 
     deinit {

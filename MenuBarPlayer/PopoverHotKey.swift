@@ -40,16 +40,19 @@ final class PopoverHotKey {
         }
     }
 
-    func register(keyCode: UInt32, carbonModifiers: UInt32) {
+    @discardableResult
+    func register(keyCode: UInt32, carbonModifiers: UInt32) -> Bool {
         installHandlerIfNeeded()
         unregisterHotKeyOnly()
-        guard installed else { return }
-        var id = EventHotKeyID(signature: OSType(0x4D42_5048), id: 1) // 'MBPH'
+        guard installed else { return false }
+        let id = EventHotKeyID(signature: OSType(0x4D42_5048), id: 1) // 'MBPH'
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(keyCode, carbonModifiers, id, GetEventDispatcherTarget(), 0, &ref)
         if status == noErr {
             hotKeyRef = ref
+            return true
         }
+        return false
     }
 
     private func unregisterHotKeyOnly() {

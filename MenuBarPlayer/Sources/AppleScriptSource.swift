@@ -65,6 +65,7 @@ final class AppleScriptSource: PlaybackSource {
     }
 
     func start() {
+        guard !running else { return }
         running = true
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -207,10 +208,12 @@ final class AppleScriptSource: PlaybackSource {
 
     private func showPicker(auto: Bool) {
         panelShowing = true
+        let panelGeneration = generation
         Self.presentSpotifyPanel { [weak self] path in
             Task { @MainActor in
                 guard let self else { return }
                 self.panelShowing = false
+                guard self.generation == panelGeneration else { return }
                 if let path, let key = self.storedPathKey {
                     UserDefaults.standard.set(path, forKey: key)
                     if let dismissed = self.pickerDismissedKey {
@@ -255,14 +258,15 @@ final class AppleScriptSource: PlaybackSource {
                 }
             }
         }
-        // A hung target app must not wedge polling forever: after 8s the
-        // generation moves on and the late completion is ignored.
+        // A hung target app must not wedge polling forever: after 8s
+        // publish idle but hold single-flight, so polls cannot pile up
+        // behind the blocked script on the serial queue.
         watchdog?.invalidate()
         watchdog = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.generation == gen else { return }
-                self.polling = false
-                self.generation += 1
+                self.publish(nil)
+                self.onError?("\(self.id.displayName) is not responding.")
             }
         }
     }
