@@ -86,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var hostingView: NSView?
     private var popover: NSPopover?
+    private var settingsWindow: NSWindow?
     private var cancellables: Set<AnyCancellable> = []
     private var currentMPDConfig = ""
     private var keyMonitor: Any?
@@ -935,7 +936,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func openSettings() {
         settings.refreshLaunchAtLogin()
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        if settingsWindow == nil {
+            let view = SettingsView()
+                .environmentObject(settings)
+                .environmentObject(coordinator)
+                .environmentObject(analyzer)
+            let controller = NSHostingController(rootView: view)
+            let window = NSWindow(contentViewController: controller)
+            window.title = "Settings"
+            window.styleMask = [.titled, .closable]
+            window.setContentSize(NSSize(width: 540, height: 520))
+            window.setFrameAutosaveName("MenuBarPlayerSettings")
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
     // MARK: - Wiring
