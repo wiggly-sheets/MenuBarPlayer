@@ -24,26 +24,26 @@ struct SettingsView: View {
                     .disabled(!settings.showTitle)
                 Toggle("Transport controls", isOn: $settings.showControls)
                 Toggle("Menu bar visualizer", isOn: $settings.menuBarVisualizer)
-            Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
-                Picker("Visualizer style", selection: $settings.visualizerStyle) {
+                Picker("Menu bar visualizer style", selection: $settings.menuBarVisualizerStyle) {
                     ForEach(VisualizerStyle.allCases) { style in
                         Text(style.displayName).tag(style)
                     }
                 }
-                .disabled(!(settings.menuBarVisualizer || settings.popoverVisualizer))
+                .disabled(!settings.menuBarVisualizer)
                 .help("Capsule bars, retro LED columns, a wave, or mirrored bars. Uses the live spectrum, synthesized motion when the audio tap is idle.")
-                Picker("Visualizer color", selection: $settings.visualizerTintMode) {
+                Picker("Menu bar visualizer color", selection: $settings.menuBarTintMode) {
                     ForEach(VisualizerTintMode.allCases) { mode in
                         Text(mode.displayName).tag(mode)
                     }
                 }
-                .disabled(!(settings.menuBarVisualizer || settings.popoverVisualizer) || settings.visualizerStyle == .retro)
-                .help("Color for Spectrum, Mirror and Wave; Retro keeps its green, yellow and red segments. Cover art uses the album's dominant color. Accent follows the popover accent color below.")
-                if settings.visualizerTintMode == .custom, settings.visualizerStyle != .retro {
-                    ColorPicker("Custom visualizer color", selection: Binding(
-                        get: { AppSettings.color(fromHex: settings.visualizerCustomHex) },
-                        set: { settings.visualizerCustomHex = AppSettings.hexString($0) }
+                .disabled(!settings.menuBarVisualizer || settings.menuBarVisualizerStyle == .retro)
+                .help("Color for Spectrum, Mirror and Wave; Retro keeps its green, yellow and red segments. Cover art uses the album's dominant color. Accent follows the popover accent color.")
+                if settings.menuBarTintMode == .custom, settings.menuBarVisualizerStyle != .retro {
+                    ColorPicker("Custom menu bar visualizer color", selection: Binding(
+                        get: { AppSettings.color(fromHex: settings.menuBarCustomHex) },
+                        set: { settings.menuBarCustomHex = AppSettings.hexString($0) }
                     ))
+                    .disabled(!settings.menuBarVisualizer)
                 }
             }
 
@@ -86,6 +86,28 @@ struct SettingsView: View {
                 .help("Glass is the macOS 26 default. Translucent is the older frosted material. Solid is an opaque window-colored background.")
                 Toggle("Tint from artwork", isOn: $settings.adaptiveTint)
                     .help("Tints the popover surface from the album cover. Works with every material; grey covers tint only faintly.")
+                Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
+                Picker("Popover visualizer style", selection: $settings.popoverVisualizerStyle) {
+                    ForEach(VisualizerStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .disabled(!settings.popoverVisualizer)
+                .help("Style for the visualizer inside the popover, independent of the menu bar visualizer.")
+                Picker("Popover visualizer color", selection: $settings.popoverTintMode) {
+                    ForEach(VisualizerTintMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .disabled(!settings.popoverVisualizer || settings.popoverVisualizerStyle == .retro)
+                .help("Color for Spectrum, Mirror and Wave in the popover; Retro keeps its green, yellow and red segments.")
+                if settings.popoverTintMode == .custom, settings.popoverVisualizerStyle != .retro {
+                    ColorPicker("Custom popover visualizer color", selection: Binding(
+                        get: { AppSettings.color(fromHex: settings.popoverCustomHex) },
+                        set: { settings.popoverCustomHex = AppSettings.hexString($0) }
+                    ))
+                    .disabled(!settings.popoverVisualizer)
+                }
             Picker("Accent", selection: $settings.accentModeRaw) {
                 Text("System").tag("system")
                 Text("Custom").tag("custom")

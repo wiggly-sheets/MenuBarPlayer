@@ -273,7 +273,7 @@ struct MenuBarView: View {
                 )
             }
             if settings.menuBarVisualizer {
-                VisualizerView(style: settings.visualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 5, height: 14, tint: settings.visualizerTintColor)
+                VisualizerView(style: settings.menuBarVisualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 5, height: 14, tint: settings.menuBarTintColor)
             }
             if settings.showControls {
                 controlsView

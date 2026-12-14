@@ -25,9 +25,16 @@ final class AppSettings: ObservableObject {
         static let preferredSource = "preferredSource"
         static let popoverMaterial = "popoverMaterial"
         static let adaptiveTint = "adaptiveTint"
+        // Legacy shared keys, migrated to the per-surface keys below in init.
         static let visualizerStyle = "visualizerStyle"
         static let visualizerTintMode = "visualizerTintMode"
         static let visualizerCustomHex = "visualizerCustomHex"
+        static let menuBarVisualizerStyle = "menuBarVisualizerStyle"
+        static let popoverVisualizerStyle = "popoverVisualizerStyle"
+        static let menuBarTintMode = "menuBarTintMode"
+        static let popoverTintMode = "popoverTintMode"
+        static let menuBarCustomHex = "menuBarCustomHex"
+        static let popoverCustomHex = "popoverCustomHex"
         static let accentMode = "accentMode"
         static let accentHex = "accentHex"
         static let showMenuBarItem = "showMenuBarItem"
@@ -87,9 +94,12 @@ final class AppSettings: ObservableObject {
     @Published var preferredSourceRaw: String { didSet { defaults.set(preferredSourceRaw, forKey: Key.preferredSource) } }
     @Published var popoverMaterial: PopoverMaterial { didSet { defaults.set(popoverMaterial.rawValue, forKey: Key.popoverMaterial) } }
     @Published var adaptiveTint: Bool { didSet { defaults.set(adaptiveTint, forKey: Key.adaptiveTint) } }
-    @Published var visualizerStyle: VisualizerStyle { didSet { defaults.set(visualizerStyle.rawValue, forKey: Key.visualizerStyle) } }
-    @Published var visualizerTintMode: VisualizerTintMode { didSet { defaults.set(visualizerTintMode.rawValue, forKey: Key.visualizerTintMode) } }
-    @Published var visualizerCustomHex: String { didSet { defaults.set(visualizerCustomHex, forKey: Key.visualizerCustomHex) } }
+    @Published var menuBarVisualizerStyle: VisualizerStyle { didSet { defaults.set(menuBarVisualizerStyle.rawValue, forKey: Key.menuBarVisualizerStyle) } }
+    @Published var popoverVisualizerStyle: VisualizerStyle { didSet { defaults.set(popoverVisualizerStyle.rawValue, forKey: Key.popoverVisualizerStyle) } }
+    @Published var menuBarTintMode: VisualizerTintMode { didSet { defaults.set(menuBarTintMode.rawValue, forKey: Key.menuBarTintMode) } }
+    @Published var popoverTintMode: VisualizerTintMode { didSet { defaults.set(popoverTintMode.rawValue, forKey: Key.popoverTintMode) } }
+    @Published var menuBarCustomHex: String { didSet { defaults.set(menuBarCustomHex, forKey: Key.menuBarCustomHex) } }
+    @Published var popoverCustomHex: String { didSet { defaults.set(popoverCustomHex, forKey: Key.popoverCustomHex) } }
     /// Transient: dominant cover color for artwork-tinted visualizers, fed by AppDelegate.
     @Published var artworkTint: Color?
 
@@ -101,14 +111,17 @@ final class AppSettings: ObservableObject {
 
     /// Resolved visualizer color for the white-based styles (Spectrum,
     /// Mirror, Wave). Retro ignores this and keeps its segment colors.
-    var visualizerTintColor: Color {
-        switch visualizerTintMode {
+    func tintColor(mode: VisualizerTintMode, customHex: String) -> Color {
+        switch mode {
         case .primary: return .primary
         case .artwork: return artworkTint ?? .primary
         case .accent: return accentColor
-        case .custom: return Self.color(fromHex: visualizerCustomHex)
+        case .custom: return Self.color(fromHex: customHex)
         }
     }
+
+    var menuBarTintColor: Color { tintColor(mode: menuBarTintMode, customHex: menuBarCustomHex) }
+    var popoverTintColor: Color { tintColor(mode: popoverTintMode, customHex: popoverCustomHex) }
 
     nonisolated static func color(fromHex hex: String) -> Color {
         let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
@@ -143,9 +156,6 @@ final class AppSettings: ObservableObject {
             Key.preferredSource: "",
             Key.popoverMaterial: PopoverMaterial.glass.rawValue,
             Key.adaptiveTint: true,
-            Key.visualizerStyle: VisualizerStyle.spectrum.rawValue,
-            Key.visualizerTintMode: VisualizerTintMode.primary.rawValue,
-            Key.visualizerCustomHex: "FFFFFF",
             Key.accentMode: "system",
             Key.accentHex: "0A84FF",
             Key.showMenuBarItem: true,
@@ -182,9 +192,15 @@ final class AppSettings: ObservableObject {
         preferredSourceRaw = defaults.string(forKey: Key.preferredSource) ?? ""
         popoverMaterial = PopoverMaterial(rawValue: defaults.string(forKey: Key.popoverMaterial) ?? "") ?? .glass
         adaptiveTint = defaults.bool(forKey: Key.adaptiveTint)
-        visualizerStyle = VisualizerStyle(rawValue: defaults.string(forKey: Key.visualizerStyle) ?? "") ?? .spectrum
-        visualizerTintMode = VisualizerTintMode(rawValue: defaults.string(forKey: Key.visualizerTintMode) ?? "") ?? .primary
-        visualizerCustomHex = defaults.string(forKey: Key.visualizerCustomHex) ?? "FFFFFF"
+        // Per-surface visualizer settings; fall back to the legacy shared
+        // keys so existing choices carry over. New keys intentionally not
+        // in register(defaults:) so the legacy fallback can see absence.
+        menuBarVisualizerStyle = VisualizerStyle(rawValue: defaults.string(forKey: Key.menuBarVisualizerStyle) ?? defaults.string(forKey: Key.visualizerStyle) ?? "") ?? .spectrum
+        popoverVisualizerStyle = VisualizerStyle(rawValue: defaults.string(forKey: Key.popoverVisualizerStyle) ?? defaults.string(forKey: Key.visualizerStyle) ?? "") ?? .spectrum
+        menuBarTintMode = VisualizerTintMode(rawValue: defaults.string(forKey: Key.menuBarTintMode) ?? defaults.string(forKey: Key.visualizerTintMode) ?? "") ?? .primary
+        popoverTintMode = VisualizerTintMode(rawValue: defaults.string(forKey: Key.popoverTintMode) ?? defaults.string(forKey: Key.visualizerTintMode) ?? "") ?? .primary
+        menuBarCustomHex = defaults.string(forKey: Key.menuBarCustomHex) ?? defaults.string(forKey: Key.visualizerCustomHex) ?? "FFFFFF"
+        popoverCustomHex = defaults.string(forKey: Key.popoverCustomHex) ?? defaults.string(forKey: Key.visualizerCustomHex) ?? "FFFFFF"
         showMenuBarItem = defaults.object(forKey: Key.showMenuBarItem) == nil
             ? true
             : defaults.bool(forKey: Key.showMenuBarItem)

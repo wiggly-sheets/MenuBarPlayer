@@ -607,7 +607,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Dominant cover color for artwork-tinted visualizers; mirrors
     /// updatePopoverTint but only runs in artwork mode.
     private func updateVisualizerArtworkTint() {
-        guard settings.visualizerTintMode == .artwork else {
+        guard settings.menuBarTintMode == .artwork || settings.popoverTintMode == .artwork else {
             settings.artworkTint = nil
             return
         }
@@ -749,7 +749,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
-        settings.$visualizerTintMode
+        settings.$menuBarTintMode.combineLatest(settings.$popoverTintMode)
             .dropFirst()
             .sink { [weak self] _ in
                 Task { @MainActor in
