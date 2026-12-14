@@ -13,8 +13,6 @@ struct SettingsView: View {
 
     private var recordingShortcut: Bool { recordingTarget != nil }
     @State private var mpdPasswordDraft = ""
-    @State private var draggedControl: TransportControl?
-    @State private var dragTranslation: CGFloat = 0
 
     var body: some View {
         TabView {
@@ -140,46 +138,35 @@ struct SettingsView: View {
             HStack(spacing: 8) {
                 ForEach(settings.popoverControls, id: \.self) { control in
                     let hidden = settings.hiddenPopoverControls.contains(control)
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(.secondary.opacity(0.15))
-                            .frame(width: 44, height: 36)
-                        Image(systemName: control.symbolName)
-                            .font(.system(size: 16, weight: .medium))
+                    Button {
+                        if settings.hiddenPopoverControls.contains(control) {
+                            settings.hiddenPopoverControls.removeAll { $0 == control }
+                        } else {
+                            settings.hiddenPopoverControls.append(control)
+                        }
+                    } label: {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(.secondary.opacity(0.15))
+                                .frame(width: 44, height: 36)
+                            Image(systemName: control.symbolName)
+                                .font(.system(size: 16, weight: .medium))
+                        }
                     }
+                    .buttonStyle(.plain)
                     .foregroundStyle(hidden ? Color.secondary : Color.primary)
                     .opacity(hidden ? 0.35 : 1)
                     .grayscale(hidden ? 1 : 0)
-                    .offset(x: draggedControl == control ? dragTranslation : 0)
-                    .zIndex(draggedControl == control ? 1 : 0)
-                    .gesture(
-                        DragGesture(minimumDistance: 2)
-                            .onChanged { value in
-                                draggedControl = control
-                                dragTranslation = value.translation.width
-                            }
-                            .onEnded { value in
-                                let steps = Int((value.translation.width / 52).rounded())
-                                if steps == 0 {
-                                    if hidden {
-                                        settings.hiddenPopoverControls.removeAll { $0 == control }
-                                    } else {
-                                        settings.hiddenPopoverControls.append(control)
-                                    }
-                                } else {
-                                    if let from = settings.popoverControls.firstIndex(of: control) {
-                                        let to = min(max(from + steps, 0), settings.popoverControls.count - 1)
-                                        if to != from {
-                                            var controls = settings.popoverControls
-                                            controls.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
-                                            settings.popoverControls = controls
-                                        }
-                                    }
-                                }
-                                draggedControl = nil
-                                dragTranslation = 0
-                            }
-                    )
+                    .draggable(control.rawValue)
+                    .dropDestination(for: String.self) { items, _ in
+                        guard let raw = items.first, let dropped = TransportControl(rawValue: raw), dropped != control,
+                              let from = settings.popoverControls.firstIndex(of: dropped),
+                              let to = settings.popoverControls.firstIndex(of: control) else { return false }
+                        var controls = settings.popoverControls
+                        controls.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+                        settings.popoverControls = controls
+                        return true
+                    }
                     .help(control.displayName + (hidden ? " (hidden — click to show)" : " (click to hide)"))
                     .accessibilityLabel(control.displayName)
                 }
