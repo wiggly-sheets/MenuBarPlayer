@@ -375,6 +375,59 @@ final class MPDSource: PlaybackSource {
         }
     }
 
+    /// Finds a relative MPD file under a discovered music root: the
+    /// music_directory parsed from standard mpd.conf locations first,
+    /// then every mounted volume (root and /Music), then ~/Music.
+    /// Returns the first existing path, or nil (session peaks fallback).
+    private static func resolveMusicFile(_ file: String) -> String? {
+        var roots: [String] = []
+        if let configured = configuredMusicDirectory() {
+            roots.append(configured)
+        }
+        let fm = FileManager.default
+        if let volumes = try? fm.contentsOfDirectory(atPath: "/Volumes") {
+            for volume in volumes.sorted() {
+                let base = "/Volumes/" + volume
+                roots.append(base)
+                roots.append(base + "/Music")
+            }
+        }
+        roots.append(fm.homeDirectoryForCurrentUser.path + "/Music")
+        for root in roots {
+            let candidate = root + "/" + file
+            if fm.fileExists(atPath: candidate) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private static func configuredMusicDirectory() -> String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let candidates = [
+            home + "/.mpdconf",
+            home + "/.config/mpd/mpd.conf",
+            "/opt/homebrew/etc/mpd.conf",
+            "/usr/local/etc/mpd.conf",
+            "/etc/mpd.conf"
+        ]
+        for path in candidates {
+            guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
+            for line in text.components(separatedBy: "\n") {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard trimmed.hasPrefix("music_directory") else { continue }
+                var value = trimmed.dropFirst("music_directory".count).trimmingCharacters(in: .whitespaces)
+                if value.hasPrefix("\"") { value = String(value.dropFirst()) }
+                if value.hasSuffix("\"") { value = String(value.dropLast()) }
+                guard !value.isEmpty else { continue }
+                if value == "~" { return home }
+                if value.hasPrefix("~/") { return home + String(value.dropFirst()) }
+                return value.hasPrefix("/") ? value : nil
+            }
+        }
+        return nil
+    }
+
     private func apply(status: [String: String], song: [String: String]) {
         lastStatus = status
         reconcileConsume(status: status)
@@ -387,9 +440,8 @@ final class MPDSource: PlaybackSource {
         // A file path on a remote MPD host does not exist on this Mac.
         if host == "127.0.0.1" || host == "localhost",
            state.track?.localPath == nil,
-           let file, !file.isEmpty, !file.hasPrefix("/"),
-           FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Music/" + file) {
-            state.track?.localPath = NSHomeDirectory() + "/Music/" + file
+           let file, !file.isEmpty, !file.hasPrefix("/") {
+            state.track?.localPath = Self.resolveMusicFile(file)
         }
         if host != "127.0.0.1", host != "localhost" {
             state.track?.localPath = nil
