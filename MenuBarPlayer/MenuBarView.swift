@@ -97,7 +97,8 @@ struct VisualizerView: View {
             // Plain ring turning in place: bold arcs ride a faint full
             // circle, arc length follows each band's level.
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let ringRadius = min(size.width, size.height) / 2 - 1.5
+            let maxRadius = min(size.width, size.height) / 2 - 1
+            let ringRadius = maxRadius * 0.62
             let segments = barCount * 3
             let rotation = date.timeIntervalSinceReferenceDate * 0.9
             let baseRing = Path(ellipseIn: CGRect(x: center.x - ringRadius, y: center.y - ringRadius, width: ringRadius * 2, height: ringRadius * 2))
@@ -109,6 +110,14 @@ struct VisualizerView: View {
                 let sweep = (Double.pi * 2 / Double(segments)) * (0.3 + 0.7 * Double(levels[index]))
                 let arc = Path { path in path.addArc(center: center, radius: ringRadius, startAngle: .radians(start), endAngle: .radians(start + sweep), clockwise: false) }
                 context.stroke(arc, with: .color(tint), lineWidth: 2.5)
+                let flareAngle = start + sweep / 2
+                let flareLength = (maxRadius - ringRadius) * (0.15 + 0.85 * Double(levels[index]))
+                let flareInner = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * ringRadius, y: center.y + CGFloat(sin(flareAngle)) * ringRadius)
+                let flareOuter = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * (ringRadius + flareLength), y: center.y + CGFloat(sin(flareAngle)) * (ringRadius + flareLength))
+                var flare = Path()
+                flare.move(to: flareInner)
+                flare.addLine(to: flareOuter)
+                context.stroke(flare, with: .color(tint.opacity(0.85)), lineWidth: 1.5)
             }
         case .scope:
             // Lissajous oscilloscope: low bands steer X, high bands steer Y.
@@ -162,16 +171,17 @@ struct VisualizerView: View {
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
             for blob in 0..<4 {
                 let seed = hash01(blob * 7 + 3)
-                let speed = 0.05 + 0.07 * seed
+                let speed = 0.04 + 0.09 * seed
                 let centerY = size.height * CGFloat(0.18 + 0.64 * hash01(blob * 11 + 2))
-                let cy = centerY + CGFloat(sin(now * speed + seed * 6.28)) * size.height * 0.12
+                let cy = centerY + CGFloat(sin(now * speed + seed * 6.28)) * size.height * (0.10 + 0.08 * CGFloat(hash01(blob * 19 + 9)))
                 let cx = size.width * CGFloat(0.12 + 0.76 * hash01(blob * 13 + 5)) + CGFloat(sin(now * 0.03 + Double(blob) * 2.2)) * size.width * 0.01
-                let radius = size.height * (0.32 + 0.12 * avg) * (0.85 + 0.2 * CGFloat(hash01(blob * 3 + 1)))
+                let radius = size.height * (0.32 + 0.12 * avg) * (0.7 + 0.55 * CGFloat(hash01(blob * 29 + 4))) * CGFloat(1 + 0.05 * sin(now * 0.25 + seed * 6.28))
                 let color = colors[blob % colors.count]
                 let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
                 let gradient = Gradient(colors: [color.opacity(0.75), color.opacity(0)])
                 let shading = GraphicsContext.Shading.radialGradient(gradient, center: CGPoint(x: cx, y: cy), startRadius: 0, endRadius: radius)
                 context.fill(Path(ellipseIn: rect), with: shading)
+                context.stroke(Path(ellipseIn: rect), with: .color(color.opacity(0.4)), lineWidth: 1)
             }
         case .fireflies:
             let now = date.timeIntervalSinceReferenceDate
