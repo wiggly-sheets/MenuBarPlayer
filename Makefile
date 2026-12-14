@@ -43,6 +43,8 @@ define make_bundle
 	@cp -R $(BUILD_DIR)/mediaremote-adapter/MediaRemoteAdapter.framework "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/"
 	@cp Vendor/mediaremote-adapter/bin/mediaremote-adapter.pl "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/"
 	@cp $(BUILD_DIR)/mediaremote-adapter/MediaRemoteAdapterTestClient "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/"
+	@cp -R Vendor/beefweb/foo_beefweb.component "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/"
+	@cp Vendor/beefweb/LICENSE "$(DIST_DIR)/$(APP_NAME)-$(1).app/Contents/Resources/Beefweb-LICENSE.txt"
 	@codesign --force --sign - --identifier $(BUNDLE_ID) "$(DIST_DIR)/$(APP_NAME)-$(1).app"
 	@echo "Built $(DIST_DIR)/$(APP_NAME)-$(1).app"
 endef
@@ -122,7 +124,8 @@ verify:
 		test -f "$$path/Contents/Resources/AppIcon.icns" || { echo "error: $$path has no app icon; run make icon."; exit 1; }; \
 		test -d "$$path/Contents/Resources/MediaRemoteAdapter.framework" || { echo "error: $$path is missing MediaRemoteAdapter.framework."; exit 1; }; \
 		test -f "$$path/Contents/Resources/mediaremote-adapter.pl" || { echo "error: $$path is missing mediaremote-adapter.pl."; exit 1; }; \
-		test -x "$$path/Contents/Resources/MediaRemoteAdapterTestClient" || { echo "error: $$path is missing MediaRemoteAdapterTestClient."; exit 1; }; \
+		test -x "$path/Contents/Resources/MediaRemoteAdapterTestClient" || { echo "error: $path is missing MediaRemoteAdapterTestClient."; exit 1; }; \
+		test -d "$path/Contents/Resources/foo_beefweb.component" || { echo "error: $path is missing foo_beefweb.component."; exit 1; }; \
 		agent="$$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$$path/Contents/Info.plist" 2>/dev/null || true)"; \
 		test "$$agent" = "true" || { echo "error: $$path is not an LSUIElement app."; exit 1; }; \
 		codesign --verify --strict "$$path"; \

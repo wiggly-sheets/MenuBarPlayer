@@ -82,9 +82,11 @@ to reach Settings while it is hidden.
   port and credentials in Settings.
 - **Beefweb** (Settings > Sources) over the Beefweb plugin's HTTP API for foobar2000 or DeaDBeeF:
   queue with click-to-jump, shuffle and repeat. Beefweb holds shuffle and
-  repeat in a single mode, so only one shows at a time. The macOS Beefweb
-  build is pending upstream (v0.11); DeaDBeeF on macOS ships today. This
-  source is parser-tested; verify against your player.
+  repeat in a single mode, so only one shows at a time. Upstream has no
+  released macOS foobar2000 build yet, so the app bundles a build of
+  upstream master (MIT licensed) and Settings > Sources > Beefweb has an
+  install button that copies it into foobar2000's user-components folder;
+  restart foobar2000 afterwards. DeaDBeeF on macOS ships its own plugin.
 
 - **Lyrion** (Settings > Sources) over the Lyrion Media Server JSON-RPC API:
   queue with click-to-jump, shuffle and repeat (including repeat one) for any

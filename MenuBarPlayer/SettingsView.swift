@@ -17,6 +17,7 @@ struct SettingsView: View {
     @State private var jellyfinTokenDraft = ""
     @State private var embyTokenDraft = ""
     @State private var kodiPasswordDraft = ""
+    @State private var beefwebInstallMessage: String?
     @State private var jriverPasswordDraft = ""
 
     var body: some View {
@@ -414,11 +415,17 @@ struct SettingsView: View {
             }
             sourceError(.jriver)
             Toggle("Beefweb (foobar2000/DeaDBeeF)", isOn: $settings.foobarEnabled)
-                .help("Control foobar2000 or DeaDBeeF over the Beefweb plugin's HTTP API. Install Beefweb in your player; note the foobar2000 macOS build is still pending upstream (v0.11).")
+                .help("Control foobar2000 or DeaDBeeF over the Beefweb plugin's HTTP API. Install Beefweb in your player, or use the button below to install the bundled foobar2000 build (built from upstream master; restart foobar2000 after installing).")
             if settings.foobarEnabled {
                 HStack {
                     TextField("Host", text: $settings.foobarHost).frame(width: 160)
                     TextField("Port", value: $settings.foobarPort, format: .number).frame(width: 70)
+                }
+                Button("Install Beefweb into foobar2000") {
+                    beefwebInstallMessage = FoobarSource.installBundledComponent() ?? "Installed. Restart foobar2000 to load Beefweb."
+                }
+                if let beefwebInstallMessage {
+                    Text(beefwebInstallMessage).font(.caption).foregroundStyle(.secondary)
                 }
             }
             sourceError(.foobar)

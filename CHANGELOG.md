@@ -30,7 +30,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Swinsian source (Settings > Sources) over AppleScript: queue browsing (display-only), shuffle and repeat including repeat-one.
 - Kodi source (Settings > Sources) over JSON-RPC: queue with click-to-jump, shuffle and repeat. Enable remote control over HTTP in Kodi and set host, port, username and password in Settings.
 - JRiver source (Settings > Sources) over the MCWS web interface: queue browsing (display-only), shuffle and repeat. Enable Media Network in JRiver and set host, port and credentials in Settings.
-- Beefweb source (Settings > Sources) for foobar2000 and DeaDBeeF over the plugin's HTTP API: queue with click-to-jump, shuffle and repeat. Install the Beefweb plugin in your player; the foobar2000 macOS build is pending upstream (v0.11).
+- Beefweb source (Settings > Sources) for foobar2000 and DeaDBeeF over the plugin's HTTP API: queue with click-to-jump, shuffle and repeat. The app bundles a Beefweb build from upstream master (MIT) for foobar2000, with an install button in Settings > Sources that copies it into foobar2000's user-components folder; restart foobar2000 after installing.
 - Lyrion source (Settings > Sources) for Lyrion Media Server players over JSON-RPC: queue with click-to-jump, shuffle, repeat and repeat-one. Set host and port in Settings.
 - Emby source (Settings > Sources) over the Emby server API: queue browsing, shuffle and repeat including repeat-one. Paste an API key and server URL in Settings.
 - Now Playing shuffle turns back on in the flavour the player last reported (albums vs tracks) instead of always forcing tracks.

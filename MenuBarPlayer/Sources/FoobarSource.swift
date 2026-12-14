@@ -53,6 +53,7 @@ enum FoobarWire {
         if name == "Repeat (track)" { return (nil, .one) }
         if name == "Repeat (playlist)" { return (nil, .all) }
         if name.hasPrefix("Shuffle") { return (true, nil) }
+        if name == "Random" { return (true, nil) }
         return (nil, nil)
     }
 
@@ -131,6 +132,31 @@ enum FoobarWire {
 /// and parser-tested.
 @MainActor
 final class FoobarSource: PlaybackSource {
+    /// Copies the bundled Beefweb component (built from upstream master,
+    /// MIT licensed) into foobar2000's user-components folder.
+    /// Returns nil on success, an error message otherwise.
+    static func installBundledComponent() -> String? {
+        guard let resourceURL = Bundle.main.resourceURL else {
+            return "Cannot locate app resources."
+        }
+        let source = resourceURL.appendingPathComponent("foo_beefweb.component")
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            return "Bundled Beefweb component not found in this build."
+        }
+        let dest = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/foobar2000-v2/user-components/foo_beefweb.component")
+        do {
+            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try FileManager.default.removeItem(at: dest)
+            }
+            try FileManager.default.copyItem(at: source, to: dest)
+            return nil
+        } catch {
+            return "Install failed: \(error.localizedDescription)"
+        }
+    }
+
     let id: SourceID = .foobar
     var onUpdate: ((PlaybackState?) -> Void)?
     var onError: ((String?) -> Void)?
