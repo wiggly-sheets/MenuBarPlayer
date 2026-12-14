@@ -153,21 +153,21 @@ struct SettingsView: View {
                     .offset(x: draggedControl == control ? dragTranslation : 0)
                     .zIndex(draggedControl == control ? 1 : 0)
                     .gesture(
-                        DragGesture(minimumDistance: 4)
+                        DragGesture(minimumDistance: 2)
                             .onChanged { value in
                                 draggedControl = control
                                 dragTranslation = value.translation.width
                             }
                             .onEnded { value in
-                                if abs(value.translation.width) < 6 {
+                                let steps = Int((value.translation.width / 52).rounded())
+                                if steps == 0 {
                                     if hidden {
                                         settings.hiddenPopoverControls.removeAll { $0 == control }
                                     } else {
                                         settings.hiddenPopoverControls.append(control)
                                     }
                                 } else {
-                                    let steps = Int((value.translation.width / 52).rounded())
-                                    if steps != 0, let from = settings.popoverControls.firstIndex(of: control) {
+                                    if let from = settings.popoverControls.firstIndex(of: control) {
                                         let to = min(max(from + steps, 0), settings.popoverControls.count - 1)
                                         if to != from {
                                             var controls = settings.popoverControls
