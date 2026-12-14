@@ -27,6 +27,9 @@ struct PopoverView: View {
 
     @State private var artworkImage: NSImage?
     @State private var seekValue: Double?
+    @State private var anchorPos: Double = 0
+    @State private var anchorDate: Date = .now
+    @State private var volumeResolved = false
     @State private var gearHovered = false
     @State private var powerHovered = false
     @State private var volume: Double?
@@ -182,9 +185,14 @@ struct PopoverView: View {
                 }
                 outputDevices = AudioOutputDevices.outputs()
                 currentOutputID = AudioOutputDevices.currentID
+                volumeResolved = true
                 try? await Task.sleep(for: .seconds(1))
             }
         }
+        .onAppear { resetAnchor() }
+        .onChange(of: coordinator.state.track.map { "\($0.title)|\($0.artist)|\($0.duration ?? -1)" } ?? "") { _, _ in resetAnchor() }
+        .onChange(of: coordinator.state.position) { _, newPos in resyncAnchor(to: newPos) }
+        .onChange(of: coordinator.state.isPlaying) { _, _ in resetAnchor() }
     }
 
     private var volumeView: some View {
@@ -208,6 +216,8 @@ struct PopoverView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
+            } else if !volumeResolved {
+                Color.clear.frame(height: 22)
             }
         }
     }
@@ -268,32 +278,50 @@ struct PopoverView: View {
         .background(popFrameReader("popArtwork"))
     }
 
-    @ViewBuilder
+    private func resetAnchor() {
+        anchorPos = coordinator.state.position
+        anchorDate = Date()
+    }
+
+    private func resyncAnchor(to newPos: Double) {
+        let predicted = anchorPos + (coordinator.state.isPlaying ? Date().timeIntervalSince(anchorDate) : 0)
+        if abs(newPos - predicted) > 1.5 || !coordinator.state.isPlaying {
+            anchorPos = newPos
+            anchorDate = Date()
+        }
+    }
+
     private func progressView(track: Track) -> some View {
         let duration = max(track.duration ?? 0, 1)
-        VStack(spacing: 2) {
-            Slider(
-                value: Binding(
-                    get: { seekValue ?? min(coordinator.state.position, duration) },
-                    set: { seekValue = $0 }
-                ),
-                in: 0...duration
-            ) { editing in
-                if !editing, let value = seekValue {
-                    coordinator.send(.seek(value))
-                    seekValue = nil
+        return TimelineView(.periodic(from: .now, by: 0.25)) { context in
+            let predicted = anchorPos + (coordinator.state.isPlaying ? context.date.timeIntervalSince(anchorDate) : 0)
+            let shown = seekValue ?? min(max(predicted, 0), duration)
+            VStack(spacing: 2) {
+                Slider(
+                    value: Binding(
+                        get: { shown },
+                        set: { seekValue = $0 }
+                    ),
+                    in: 0...duration
+                ) { editing in
+                    if !editing, let value = seekValue {
+                        coordinator.send(.seek(value))
+                        seekValue = nil
+                        anchorPos = value
+                        anchorDate = Date()
+                    }
                 }
+                .disabled(coordinator.activeSource == nil)
+                .background(popFrameReader("popProgress"))
+                HStack {
+                    Text(formatTime(shown))
+                    Spacer()
+                    Text(formatTime(track.duration))
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
             }
-            .disabled(coordinator.activeSource == nil)
-            .background(popFrameReader("popProgress"))
-            HStack {
-                Text(formatTime(seekValue ?? coordinator.state.position))
-                Spacer()
-                Text(formatTime(track.duration))
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
         }
     }
 
