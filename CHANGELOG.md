@@ -4,6 +4,8 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-14
+
 ### Added
 
 - Spectrum and Mirror bars keep a solid base that stays put while playing instead of collapsing toward nothing.
