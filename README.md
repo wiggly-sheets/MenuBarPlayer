@@ -60,6 +60,10 @@ to reach Settings while it is hidden.
   interface in VLC, then set host, port and password in Settings (password
   stored in Keychain). Same control set: queue with click-to-jump, shuffle
   and repeat (including repeat one).
+- **Jellyfin** over its HTTP API (Settings > Sources): set the server URL
+  and an access token (created in Jellyfin). Now playing, shuffle, repeat
+  and queue browsing; queue rows are display-only because Jellyfin cannot
+  jump to a queue position.
 
 A playback coordinator picks the active session: a playing source wins over a
 paused one, a paused one over a stopped one, and the newest update wins a

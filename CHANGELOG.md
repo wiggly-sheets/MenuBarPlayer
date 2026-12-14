@@ -24,6 +24,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Clicking a Now Playing queue row jumps playback to that item when the player supports it (Apple Music); other players keep rows display-only.
 - mpv source (Settings > Sources) over its IPC socket: queue with click-to-jump, shuffle, repeat and repeat-one. Start mpv with `--input-ipc-server=<path>` and set the same socket path in Settings.
 - VLC source (Settings > Sources) over its HTTP web interface: queue with click-to-jump, shuffle, repeat and repeat-one. Enable the web interface in VLC and set host, port and password in Settings.
+- Jellyfin source (Settings > Sources) over the Jellyfin API: queue browsing, shuffle and repeat. Queue rows are display-only because Jellyfin cannot jump to a queue position. Create an access token in Jellyfin and paste it in Settings.
 - Now Playing shuffle turns back on in the flavour the player last reported (albums vs tracks) instead of always forcing tracks.
 - Queue availability is re-checked whenever the popover opens, so the Up Next button no longer depends on the last track change.
 - Auto source priority list (Settings > Sources): in automatic mode the first source with a session wins, playing or paused. Pinning a source in the popover still overrides. Off by default; enable in Settings > Sources.

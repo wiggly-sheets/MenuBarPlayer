@@ -14,6 +14,7 @@ struct SettingsView: View {
     private var recordingShortcut: Bool { recordingTarget != nil }
     @State private var mpdPasswordDraft = ""
     @State private var vlcPasswordDraft = ""
+    @State private var jellyfinTokenDraft = ""
 
     var body: some View {
         TabView {
@@ -30,7 +31,7 @@ struct SettingsView: View {
         }
         .frame(width: 520)
         .onDisappear { stopShortcutRecording() }
-        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? "" }
+        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? ""; jellyfinTokenDraft = JellyfinKeychain.token() ?? "" }
     }
 
     private var behaviorTab: some View {
@@ -284,7 +285,7 @@ struct SettingsView: View {
                 }
                 .onMove { from, to in settings.sourcePriority.move(fromOffsets: from, toOffset: to) }
             }
-            .frame(height: 144)
+            .frame(height: 168)
             .opacity(settings.sourcePriorityEnabled ? 1 : 0.45)
             .disabled(!settings.sourcePriorityEnabled)
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
@@ -350,6 +351,17 @@ struct SettingsView: View {
                 }
             }
             sourceError(.vlc)
+            Toggle("Jellyfin", isOn: $settings.jellyfinEnabled)
+                .help("Connect to a Jellyfin server. Create an access token in Jellyfin and paste it here.")
+            if settings.jellyfinEnabled {
+                TextField("Server URL", text: $settings.jellyfinBaseURL)
+                HStack {
+                    SecureField("Access token", text: $jellyfinTokenDraft)
+                    Button("Save") { _ = JellyfinKeychain.save(jellyfinTokenDraft) }
+                        .help("Stored in Keychain. Leave blank and save to remove.")
+                }
+            }
+            sourceError(.jellyfin)
             Button("Copy diagnostics") { copyDiagnostics() }
                 .help("Copies app version, source states and toggles — paste into a bug report.")
         }
@@ -444,7 +456,7 @@ struct SettingsView: View {
         var lines = [
             "MenuBarPlayer \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")",
             ProcessInfo.processInfo.operatingSystemVersionString,
-            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled), mpv: \(settings.mpvEnabled), VLC: \(settings.vlcEnabled)",
+            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled), mpv: \(settings.mpvEnabled), VLC: \(settings.vlcEnabled), Jellyfin: \(settings.jellyfinEnabled)",
             "Launch at login: \(settings.launchAtLogin)",
             "Popover shortcut: \(settings.hotKeyDisplay.isEmpty ? "none" : settings.hotKeyDisplay)",
             "Play/pause shortcut: \(settings.playPauseHotKeyDisplay.isEmpty ? "none" : settings.playPauseHotKeyDisplay)",

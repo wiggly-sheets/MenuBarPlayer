@@ -90,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var currentMPDConfig = ""
     private var currentMPVConfig = ""
     private var currentVLCConfig = ""
+    private var currentJellyfinConfig = ""
     private var keyMonitor: Any?
     private var controlFrames: [String: CGRect] = [:]
     private var popoverFrames: [String: CGRect] = [:]
@@ -689,6 +690,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .mpd: return settings.mpdEnabled
         case .mpv: return settings.mpvEnabled
         case .vlc: return settings.vlcEnabled
+        case .jellyfin: return settings.jellyfinEnabled
         }
     }
     /// Adaptive tint: surface tinted from the album cover. Translucent
@@ -1125,6 +1127,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
+        settings.$jellyfinEnabled
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$jellyfinBaseURL
+            .dropFirst()
+            .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
         settings.$popoverQueuePage
             .dropFirst()
             .sink { [weak self] _ in
@@ -1277,6 +1294,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if coordinator.isAttached(.vlc) {
             coordinator.detach(.vlc)
             currentVLCConfig = ""
+        }
+        if settings.jellyfinEnabled {
+            let desiredJellyfinConfig = settings.jellyfinBaseURL
+            if coordinator.isAttached(.jellyfin) && currentJellyfinConfig != desiredJellyfinConfig {
+                coordinator.detach(.jellyfin)
+            }
+            if !coordinator.isAttached(.jellyfin) {
+                coordinator.attach(JellyfinSource(baseURL: settings.jellyfinBaseURL))
+                currentJellyfinConfig = desiredJellyfinConfig
+            }
+        } else if coordinator.isAttached(.jellyfin) {
+            coordinator.detach(.jellyfin)
+            currentJellyfinConfig = ""
         }
     }
 

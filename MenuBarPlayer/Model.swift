@@ -135,6 +135,7 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
     case mediaRemote
     case mpv
     case vlc
+    case jellyfin
 
     var id: String { rawValue }
 
@@ -146,6 +147,7 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         case .mediaRemote: "Now Playing"
         case .mpv: "mpv"
         case .vlc: "VLC"
+        case .jellyfin: "Jellyfin"
         }
     }
 
@@ -157,6 +159,7 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         case .mediaRemote: "waveform"
         case .mpv: "play.rectangle.on.rectangle"
         case .vlc: "cone"
+        case .jellyfin: "tv"
         }
     }
 }
