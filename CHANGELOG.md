@@ -28,6 +28,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Apple Music fallback sessions now include the album name.
 - Fixed settings migration for the older shared visualizer toggle, launch-at-login refresh after approval prompts, and a pinned source staying selected after it is turned off.
 - Sources now stop cleanly on quit, stale Now Playing sessions expire, MPD errors surface instead of looking like success, and the spectrum tap follows output-device switches. Popover and menu bar controls gained accessibility labels and honor Reduce Motion.
+- The popover output picker no longer lists the app's own spectrum capture device.
 
 
 ## [1.0.0] - 2026-12-14

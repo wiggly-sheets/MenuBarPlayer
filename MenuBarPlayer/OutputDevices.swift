@@ -73,7 +73,9 @@ enum AudioOutputDevices {
         }
         guard status == noErr else { return [] }
         return devices.compactMap { device in
-            guard hasOutputStreams(device) else { return nil }
+            // Private aggregates are ours (the spectrum tap) or other
+            // apps' capture devices: never offer them as outputs.
+            guard hasOutputStreams(device), !isPrivate(device), name(of: device) != "MenuBarPlayer Spectrum" else { return nil }
             return AudioOutputDevice(id: device, name: name(of: device), transportType: transportType(of: device))
         }
     }
@@ -95,7 +97,7 @@ enum AudioOutputDevices {
     static func setDefault(_ id: AudioDeviceID) {
         let systemObject = AudioObjectID(kAudioObjectSystemObject)
         var device = id
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let size = UInt32(MemoryLayout<AudioDeviceID>.size)
         for selector in [kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDefaultSystemOutputDevice] {
             var address = AudioObjectPropertyAddress(
                 mSelector: selector,
@@ -104,6 +106,18 @@ enum AudioOutputDevices {
             )
             _ = AudioObjectSetPropertyData(systemObject, &address, 0, nil, size, &device)
         }
+    }
+
+    private static func isPrivate(_ device: AudioDeviceID) -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioEndPointDevicePropertyIsPrivate,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr, size == UInt32(MemoryLayout<UInt32>.size) else { return false }
+        return value != 0
     }
 
     private static func hasOutputStreams(_ device: AudioDeviceID) -> Bool {
