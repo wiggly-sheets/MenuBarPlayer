@@ -15,6 +15,14 @@ final class StatusHostingView<Content: View>: NSHostingView<Content> {
     }
 }
 
+@MainActor
+final class HoverTrackingOwner: NSObject {
+    var onEntered: (() -> Void)?
+    var onExited: (() -> Void)?
+    @objc func mouseEntered(_ event: NSEvent) { onEntered?() }
+    @objc func mouseExited(_ event: NSEvent) { onExited?() }
+}
+
 /// Container for the popover hosting view; intercepts every mouse event so
 /// AppKit can hit-test popover controls (SwiftUI ones never fire there).
 final class PopoverContainerView: NSView {
@@ -85,6 +93,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private weak var popoverTintView: NSView?
     private weak var popoverGlassView: NSGlassEffectView?
     private let popoverHotKey = PopoverHotKey()
+    private var hoverOwner: HoverTrackingOwner?
+    private var hoverPanel: NSPanel?
+    private var hoverLabel: NSTextField?
+    private var hoverText = ""
+    private var hoverShowWork: DispatchWorkItem?
     private var anchorWindow: NSWindow?
     private var popoverCloseObserver: Any?
     private var lastTintURL: URL?
@@ -184,6 +197,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hosting.menu = menu
         button.addSubview(hosting)
         hostingView = hosting
+        let owner = HoverTrackingOwner()
+        owner.onEntered = { [weak self] in self?.scheduleHoverPanel() }
+        owner.onExited = { [weak self] in self?.hideHoverPanel() }
+        hoverOwner = owner
+        hosting.addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: owner,
+            userInfo: nil
+        ))
         statusItem.isVisible = true
     }
 
@@ -207,6 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         refreshWidth()
+        hideHoverPanel()
         NSApp.activate(ignoringOtherApps: true)
         if statusItem.isVisible, let button = statusItem.button {
             hideAnchorWindow()
@@ -661,25 +685,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Wiring
 
     private func updateHoverToolTip() {
+        // Native toolTip wraps or truncates past a fixed width; a custom
+        // single-line panel sized to the full text avoids both.
         guard let button = statusItem.button else { return }
+        button.toolTip = nil
         guard !settings.showTitle, let track = coordinator.state.track else {
-            button.toolTip = nil
+            hoverText = ""
+            hideHoverPanel()
             return
         }
-        let parts = [track.title, track.album, track.artist]
+        hoverText = [track.title, track.album, track.artist]
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        var text = parts.joined(separator: " — ")
-        // Native tooltip wraps past ~300pt; truncate to one line instead.
-        let font = NSFont.systemFont(ofSize: 12)
-        func width(_ s: String) -> CGFloat {
-            (s as NSString).size(withAttributes: [.font: font]).width
+            .joined(separator: " — ")
+        if hoverPanel?.isVisible == true { showHoverPanel() }
+    }
+
+    private func scheduleHoverPanel() {
+        guard !hoverText.isEmpty, !settings.showTitle else { return }
+        hoverShowWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.showHoverPanel() }
+        hoverShowWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+    }
+
+    private func hideHoverPanel() {
+        hoverShowWork?.cancel()
+        hoverShowWork = nil
+        hoverPanel?.orderOut(nil)
+    }
+
+    private func showHoverPanel() {
+        guard let button = statusItem.button, let window = button.window,
+              !hoverText.isEmpty,
+              let screen = window.screen ?? NSScreen.main else { return }
+        let panel = hoverPanelWindow()
+        hoverLabel?.stringValue = hoverText
+        hoverLabel?.sizeToFit()
+        let textWidth = hoverLabel?.frame.width ?? 0
+        let width = max(40, min(textWidth + 20, screen.frame.width - 16))
+        let height: CGFloat = 24
+        let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let x = min(max(rect.midX - width / 2, screen.frame.minX + 4), screen.frame.maxX - width - 4)
+        var y = rect.minY - height - 4
+        if y < screen.frame.minY + 4 { y = rect.maxY + 4 }
+        hoverLabel?.frame = NSRect(x: 10, y: 3, width: max(0, width - 20), height: 18)
+        panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+        panel.orderFrontRegardless()
+    }
+
+    private func hoverPanelWindow() -> NSPanel {
+        if let hoverPanel { return hoverPanel }
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 220, height: 24),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: true
+        )
+        panel.level = .statusBar
+        panel.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.95)
+        panel.hasShadow = true
+        panel.isOpaque = false
+        panel.ignoresMouseEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
+        if let content = panel.contentView {
+            content.wantsLayer = true
+            content.layer?.cornerRadius = 6
+            content.layer?.masksToBounds = true
         }
-        if width(text) > 300 {
-            while !text.isEmpty && width(text + "…") > 300 { text.removeLast() }
-            text += "…"
-        }
-        button.toolTip = text.isEmpty ? nil : text
+        let label = NSTextField(labelWithString: "")
+        label.font = NSFont.systemFont(ofSize: 12)
+        label.textColor = .labelColor
+        label.lineBreakMode = .byTruncatingTail
+        label.maximumNumberOfLines = 1
+        label.cell?.wraps = false
+        panel.contentView?.addSubview(label)
+        hoverLabel = label
+        hoverPanel = panel
+        return panel
     }
 
     private func observeState() {
