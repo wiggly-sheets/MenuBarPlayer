@@ -156,7 +156,7 @@ struct SettingsView: View {
                 }
                 .onMove { from, to in settings.popoverControls.move(fromOffsets: from, toOffset: to) }
             }
-            .frame(height: 230)
+            .frame(height: 212)
             Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
             Picker("Popover visualizer style", selection: $settings.popoverVisualizerStyle) {
                 ForEach(VisualizerStyle.allCases) { style in
@@ -252,7 +252,7 @@ struct SettingsView: View {
                 }
                 .onMove { from, to in settings.sourcePriority.move(fromOffsets: from, toOffset: to) }
             }
-            .frame(height: 170)
+            .frame(height: 120)
             .opacity(settings.sourcePriorityEnabled ? 1 : 0.45)
             .disabled(!settings.sourcePriorityEnabled)
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)

@@ -25,6 +25,7 @@ All notable changes to MenuBarPlayer are documented here.
 ### Fixed
 
 - Auto priority list rows grey out while the priority toggle is off.
+- Settings reorder lists sized to their rows, no dead space at the bottom.
 
 ## [1.1.0] - 2026-12-14
 
