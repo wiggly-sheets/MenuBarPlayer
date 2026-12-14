@@ -537,6 +537,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dragState.volume = nil
         dragState.seek = nil
         let frames = popoverFrames
+        if frames["popQueueBack"]?.contains(p) == true {
+            settings.popoverQueuePage = false
+            return
+        }
+        for (name, frame) in frames where name.hasPrefix("queue-") && frame.contains(p) {
+            if let pos = Int(name.dropFirst(6)) {
+                coordinator.send(.playAtPosition(pos))
+                settings.popoverQueuePage = false
+            }
+            return
+        }
         let hasSource = coordinator.activeSource != nil
         if hasSource {
             for (name, frame) in frames where name.hasPrefix("ctl-") && frame.contains(p) {
@@ -551,8 +562,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case "toggleRepeat":
                     let cur = coordinator.state.repeatMode ?? .off
                     coordinator.send(.setRepeat(cur == .off ? .all : cur == .all ? .one : .off))
-                case "queue":
-                    if let container = popoverContainer { presentQueueMenu(with: event, in: container) }
+                case "queue": settings.popoverQueuePage = true
                 default: break
                 }
                 return
@@ -638,44 +648,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(item)
         }
         NSMenu.popUpContextMenu(menu, with: event, for: view)
-    }
-
-    private func presentQueueMenu(with event: NSEvent, in view: NSView) {
-        guard coordinator.activeSource == .mpd else {
-            let menu = NSMenu()
-            let item = NSMenuItem(title: "Up next is not available for this source", action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            menu.addItem(item)
-            NSMenu.popUpContextMenu(menu, with: event, for: view)
-            return
-        }
-        coordinator.queueItems { [weak self] items in
-            guard let self else { return }
-            let menu = NSMenu()
-            menu.delegate = self
-            if items.isEmpty {
-                let item = NSMenuItem(title: "Queue is empty", action: nil, keyEquivalent: "")
-                item.isEnabled = false
-                menu.addItem(item)
-            }
-            for item in items {
-                let title = item.artist.isEmpty ? item.title : "\(item.title) — \(item.artist)"
-                let menuItem = NSMenuItem(title: title, action: #selector(queueChosen(_:)), keyEquivalent: "")
-                menuItem.target = self
-                menuItem.representedObject = NSNumber(value: item.position)
-                if item.isCurrent {
-                    menuItem.state = .on
-                    menuItem.isEnabled = false
-                }
-                menu.addItem(menuItem)
-            }
-            NSMenu.popUpContextMenu(menu, with: event, for: view)
-        }
-    }
-
-    @objc private func queueChosen(_ sender: NSMenuItem) {
-        guard let number = sender.representedObject as? NSNumber else { return }
-        coordinator.send(.playAtPosition(number.intValue))
     }
 
     @objc private func outputDeviceChosen(_ sender: NSMenuItem) {
@@ -1133,6 +1105,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
             .sink { [weak self] _ in
                 Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$popoverQueuePage
+            .dropFirst()
+            .sink { [weak self] _ in
+                guard let self, let popover = self.popover, popover.isShown else { return }
+                DispatchQueue.main.async {
+                    popover.contentViewController?.view.layoutSubtreeIfNeeded()
+                    popover.contentSize = popover.contentViewController?.view.fittingSize ?? popover.contentSize
+                }
             }
             .store(in: &cancellables)
 

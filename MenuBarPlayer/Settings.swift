@@ -87,6 +87,7 @@ final class AppSettings: ObservableObject {
     @Published var notificationsEnabled: Bool { didSet { defaults.set(notificationsEnabled, forKey: Key.notificationsEnabled) } }
     /// Transient: user tapped the time labels in toggle mode.
     @Published var timeDisplayFlipped = false
+    @Published var popoverQueuePage = false
     @Published var autoHide: Bool { didSet { defaults.set(autoHide, forKey: Key.autoHide) } }
     @Published var showMenuBarItem: Bool { didSet { defaults.set(showMenuBarItem, forKey: Key.showMenuBarItem) } }
     private var suppressLaunchApply = false

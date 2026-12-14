@@ -39,6 +39,8 @@ struct PopoverView: View {
     @State private var outputDevices: [AudioOutputDevice] = []
     @State private var currentOutputID: AudioDeviceID?
 
+    @State private var showQueue = false
+    @State private var queueItems: [QueueItem] = []
     var onOpenSettings: (() -> Void)?
     var onQuit: (() -> Void)?
     var onToggleMute: (() -> Void)?
@@ -46,7 +48,9 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let track = coordinator.state.track {
+            if showQueue {
+                queuePage
+            } else if let track = coordinator.state.track {
                 artworkView
                 VStack(spacing: 1) {
                     if settings.popoverMarquee {
@@ -176,6 +180,10 @@ struct PopoverView: View {
         .padding(.horizontal, 24)
         .padding(.top, 20)
         .padding(.bottom, 10)
+        .onChange(of: settings.popoverQueuePage) { _, open in
+            showQueue = open
+            if open { coordinator.queueItems { queueItems = $0 } }
+        }
         .frame(width: 360)
         .coordinateSpace(name: "popRoot")
         .background(popFrameReader("popRootFrame"))
@@ -442,6 +450,65 @@ struct PopoverView: View {
             .accessibilityLabel("Up next")
             .background(popFrameReader("ctl-" + control.rawValue))
         }
+    }
+
+    private var queuePage: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button {
+                    showQueue = false
+                    settings.popoverQueuePage = false
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                        Text("Back")
+                    }
+                }
+                .buttonStyle(.plain)
+                .background(popFrameReader("popQueueBack"))
+                Spacer()
+                Text("Up Next").font(.headline)
+                Spacer()
+                Color.clear.frame(width: 44, height: 1)
+            }
+            if coordinator.activeSource != .mpd {
+                Text("Up next is not available for this source.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if queueItems.isEmpty {
+                Text("Queue is empty.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(queueItems) { item in
+                    HStack(spacing: 8) {
+                        if item.isCurrent {
+                            Image(systemName: "speaker.wave.2.fill")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Color.clear.frame(width: 16, height: 1)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.title).lineLimit(1)
+                            if !item.artist.isEmpty {
+                                Text(item.artist)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .background {
+                        if !item.isCurrent {
+                            popFrameReader("queue-\(item.position)")
+                        }
+                    }
+                    .accessibilityLabel(item.title)
+                }
+            }
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var emptyView: some View {
