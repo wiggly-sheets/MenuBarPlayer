@@ -37,6 +37,7 @@ final class AppSettings: ObservableObject {
         static let plexampEnabled = "plexampEnabled"
         static let iinaEnabled = "iinaEnabled"
         static let iinaSocketPath = "iinaSocketPath"
+        static let swinsianEnabled = "swinsianEnabled"
         static let spotifyAppPath = "spotifyAppPath"
         static let preferredSource = "preferredSource"
         static let popoverMaterial = "popoverMaterial"
@@ -167,6 +168,7 @@ final class AppSettings: ObservableObject {
     @Published var plexampEnabled: Bool { didSet { defaults.set(plexampEnabled, forKey: Key.plexampEnabled) } }
     @Published var iinaEnabled: Bool { didSet { defaults.set(iinaEnabled, forKey: Key.iinaEnabled) } }
     @Published var iinaSocketPath: String { didSet { defaults.set(iinaSocketPath, forKey: Key.iinaSocketPath) } }
+    @Published var swinsianEnabled: Bool { didSet { defaults.set(swinsianEnabled, forKey: Key.swinsianEnabled) } }
     @Published var spotifyAppPath: String { didSet { defaults.set(spotifyAppPath, forKey: Key.spotifyAppPath) } }
     @Published var preferredSourceRaw: String { didSet { defaults.set(preferredSourceRaw, forKey: Key.preferredSource) } }
     @Published var popoverMaterial: PopoverMaterial { didSet { defaults.set(popoverMaterial.rawValue, forKey: Key.popoverMaterial) } }
@@ -222,7 +224,7 @@ final class AppSettings: ObservableObject {
     }
 
     static func parsePriority(_ raw: String?) -> [SourceID] {
-        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin, .plexamp, .iina]
+        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin, .plexamp, .iina, .swinsian]
         guard let raw, !raw.isEmpty else { return fallback }
         var parsed = raw.split(separator: ",").compactMap { SourceID(rawValue: String($0)) }
         for id in fallback where !parsed.contains(id) { parsed.append(id) }
@@ -283,6 +285,7 @@ final class AppSettings: ObservableObject {
             Key.plexampEnabled: false,
             Key.iinaEnabled: false,
             Key.iinaSocketPath: "/tmp/iina.sock",
+            Key.swinsianEnabled: false,
             Key.spotifyAppPath: "",
             Key.preferredSource: "",
             Key.popoverMaterial: PopoverMaterial.glass.rawValue,
@@ -350,6 +353,7 @@ final class AppSettings: ObservableObject {
         plexampEnabled = defaults.bool(forKey: Key.plexampEnabled)
         iinaEnabled = defaults.bool(forKey: Key.iinaEnabled)
         iinaSocketPath = defaults.string(forKey: Key.iinaSocketPath) ?? "/tmp/iina.sock"
+        swinsianEnabled = defaults.bool(forKey: Key.swinsianEnabled)
         spotifyAppPath = defaults.string(forKey: Key.spotifyAppPath) ?? ""
         preferredSourceRaw = defaults.string(forKey: Key.preferredSource) ?? ""
         popoverMaterial = PopoverMaterial(rawValue: defaults.string(forKey: Key.popoverMaterial) ?? "") ?? .glass

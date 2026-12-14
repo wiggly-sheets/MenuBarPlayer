@@ -285,7 +285,7 @@ struct SettingsView: View {
                 }
                 .onMove { from, to in settings.sourcePriority.move(fromOffsets: from, toOffset: to) }
             }
-            .frame(height: 216)
+            .frame(height: 240)
             .opacity(settings.sourcePriorityEnabled ? 1 : 0.45)
             .disabled(!settings.sourcePriorityEnabled)
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
@@ -371,6 +371,9 @@ struct SettingsView: View {
                 TextField("Socket path", text: $settings.iinaSocketPath)
             }
             sourceError(.iina)
+            Toggle("Swinsian", isOn: $settings.swinsianEnabled)
+                .help("Control Swinsian over AppleScript, including its playback queue (display-only).")
+            sourceError(.swinsian)
             Button("Copy diagnostics") { copyDiagnostics() }
                 .help("Copies app version, source states and toggles — paste into a bug report.")
         }
@@ -465,7 +468,7 @@ struct SettingsView: View {
         var lines = [
             "MenuBarPlayer \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")",
             ProcessInfo.processInfo.operatingSystemVersionString,
-            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled), mpv: \(settings.mpvEnabled), VLC: \(settings.vlcEnabled), Jellyfin: \(settings.jellyfinEnabled), Plexamp: \(settings.plexampEnabled), IINA: \(settings.iinaEnabled)",
+            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled), mpv: \(settings.mpvEnabled), VLC: \(settings.vlcEnabled), Jellyfin: \(settings.jellyfinEnabled), Plexamp: \(settings.plexampEnabled), IINA: \(settings.iinaEnabled), Swinsian: \(settings.swinsianEnabled)",
             "Launch at login: \(settings.launchAtLogin)",
             "Popover shortcut: \(settings.hotKeyDisplay.isEmpty ? "none" : settings.hotKeyDisplay)",
             "Play/pause shortcut: \(settings.playPauseHotKeyDisplay.isEmpty ? "none" : settings.playPauseHotKeyDisplay)",

@@ -22,6 +22,7 @@ final class AppleScriptSource: PlaybackSource {
     let id: SourceID
     var onUpdate: ((PlaybackState?) -> Void)?
     var onError: ((String?) -> Void)?
+    var supportsQueue: Bool { id == .swinsian }
 
     private let queue = DispatchQueue(label: "com.zm.menubarplayer.applescript")
     private var timer: Timer?
@@ -36,6 +37,7 @@ final class AppleScriptSource: PlaybackSource {
         switch id {
         case .spotify: "com.spotify.client"
         case .appleMusic: "com.apple.Music"
+        case .swinsian: "com.swinsian.Swinsian"
         default: ""
         }
     }
@@ -50,6 +52,7 @@ final class AppleScriptSource: PlaybackSource {
         switch id {
         case .spotify: ["/Applications/Spotify.app", "\(NSHomeDirectory())/Applications/Spotify.app"]
         case .appleMusic: ["/System/Applications/Music.app", "/Applications/Music.app"]
+        case .swinsian: ["/Applications/Swinsian.app", "\(NSHomeDirectory())/Applications/Swinsian.app"]
         default: []
         }
     }
@@ -105,11 +108,17 @@ final class AppleScriptSource: PlaybackSource {
         case .setShuffle(let on):
             if id == .spotify {
                 script = "tell application \(target) to set shuffling to \(on)"
+            } else if id == .swinsian {
+                script = "tell application \(target) to set shuffle to \(on ? "track shuffle" : "none")"
             } else {
                 script = "tell application \(target) to set shuffle enabled to \(on)"
             }
         case .setRepeat(let mode):
-            if id == .spotify {
+            if id == .swinsian {
+                let single = mode == .one
+                let queue = mode == .all
+                script = "tell application \(target)\nset repeat single to \(single)\nset repeat queue to \(queue)\nend tell"
+            } else if id == .spotify {
                 let word = mode == .one ? "track" : mode == .all ? "context" : "off"
                 script = "tell application \(target) to set repeating to \(word)"
             } else {
@@ -308,7 +317,41 @@ final class AppleScriptSource: PlaybackSource {
     }
 
     private var displayNameForError: String {
-        id == .spotify ? "Spotify" : "Apple Music"
+        switch id {
+        case .spotify: "Spotify"
+        case .swinsian: "Swinsian"
+        default: "Apple Music"
+        }
+    }
+
+    /// Swinsian exposes its playback queue ("tracks of playback queue"),
+    /// but no clean jump command, so rows are display-only. Fetched on
+    /// demand only; the queue can be huge and must not slow the poll.
+    func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
+        guard id == .swinsian, running, isAppRunning, let target = resolveTarget(allowPrompt: false) else {
+            completion([])
+            return
+        }
+        var script = "tell application \(target)\nwith timeout of 10 seconds\n"
+        script += "set qs to tracks of playback queue\nset n to count of qs\nif n > 200 then set n to 200\nset out to \"\"\n"
+        script += "repeat with i from 1 to n\nset t to item i of qs\nset out to out & \"q:\" & (name of t) & tab & (artist of t) & linefeed\nend repeat\nreturn out\nend timeout\nend tell"
+        let gen = generation
+        run(script) { [weak self] output, _ in
+            guard let self, self.running, self.generation == gen, let output else {
+                completion([])
+                return
+            }
+            var items: [QueueItem] = []
+            for line in output.split(separator: "\n", omittingEmptySubsequences: true) {
+                guard line.hasPrefix("q:") else { continue }
+                let rest = line.dropFirst(2)
+                let parts = rest.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+                let title = parts.first.map(String.init) ?? ""
+                let artist = parts.count > 1 ? String(parts[1]) : ""
+                items.append(QueueItem(position: items.count, title: title, artist: artist, isCurrent: items.isEmpty))
+            }
+            completion(items)
+        }
     }
 
     private nonisolated static func executeDetailed(_ source: String) -> (String?, Int?) {
@@ -369,6 +412,33 @@ final class AppleScriptSource: PlaybackSource {
                 end timeout
             end tell
             """
+        case .swinsian:
+            return """
+            tell application \(target)
+                with timeout of 5 seconds
+                set s to (player state as text)
+                if s is "stopped" then return "state:stopped"
+                try
+                    set t to current track
+                on error
+                    return "state:stopped"
+                end try
+                set shuf to ""
+                try
+                    set shuf to (shuffle as text)
+                end try
+                set rq to ""
+                try
+                    set rq to (repeat queue as text)
+                end try
+                set rs to ""
+                try
+                    set rs to (repeat single as text)
+                end try
+                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeatqueue:" & rq & linefeed & "repeatsingle:" & rs
+                end timeout
+            end tell
+            """
         case .mpd, .mediaRemote, .mpv, .vlc, .jellyfin, .plexamp, .iina:
             return ""
         }
@@ -420,8 +490,15 @@ final class AppleScriptSource: PlaybackSource {
             sourceBundleIdentifier: bundleID
         )
         if let shuf = fields["shuffle"] {
-            if shuf == "true" { state.shuffle = true }
-            else if shuf == "false" { state.shuffle = false }
+            if shuf == "true" || shuf == "track shuffle" || shuf == "album shuffle" { state.shuffle = true }
+            else if shuf == "false" || shuf == "none" { state.shuffle = false }
+        }
+        if id == .swinsian {
+            let single = fields["repeatsingle"]
+            let queue = fields["repeatqueue"]
+            if single == "true" { state.repeatMode = .one }
+            else if queue == "true" { state.repeatMode = .all }
+            else if single != nil || queue != nil { state.repeatMode = .off }
         }
         if let rep = fields["repeat"] {
             switch rep {

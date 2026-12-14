@@ -70,6 +70,9 @@ to reach Settings while it is hidden.
 - **IINA** over the mpv IPC socket (Settings > Sources): same control set
   and queue as mpv. Enable the socket in IINA Preferences > Advanced with
   the mpv option --input-ipc-server.
+- **Swinsian** over AppleScript (Settings > Sources): now playing, shuffle,
+  repeat and playback-queue browsing (display-only; Swinsian has no clean
+  jump-to-queue-item command).
 
 A playback coordinator picks the active session: a playing source wins over a
 paused one, a paused one over a stopped one, and the newest update wins a

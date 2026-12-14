@@ -69,7 +69,7 @@ final class Coordinator: ObservableObject {
     }
 
     /// Order sources win in automatic mode (first with a session wins).
-    var sourcePriority: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin, .plexamp, .iina]
+    var sourcePriority: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin, .plexamp, .iina, .swinsian]
 
     func setSourcePriority(_ priority: [SourceID]) {
         sourcePriority = priority
@@ -133,6 +133,7 @@ final class Coordinator: ObservableObject {
         switch activeSource {
         case .spotify: return "com.spotify.client"
         case .appleMusic: return "com.apple.Music"
+        case .swinsian: return "com.swinsian.Swinsian"
         case .mpd, .mediaRemote, .mpv, .vlc, .jellyfin, .plexamp, .iina: return nil
         }
     }
@@ -173,7 +174,7 @@ final class Coordinator: ObservableObject {
                     switch candidate.id {
                     case .spotify: return !nowPlayingBundles.contains("com.spotify.client")
                     case .appleMusic: return !nowPlayingBundles.contains("com.apple.Music")
-                    case .mpd, .mediaRemote, .mpv, .vlc, .jellyfin, .plexamp, .iina: return true
+                    case .mpd, .mediaRemote, .mpv, .vlc, .jellyfin, .plexamp, .iina, .swinsian: return true
                     }
                 }
                 let bestRank = visible.map { rank($0.state) }.max() ?? 0

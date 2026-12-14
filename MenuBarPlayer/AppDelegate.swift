@@ -695,6 +695,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .jellyfin: return settings.jellyfinEnabled
         case .plexamp: return settings.plexampEnabled
         case .iina: return settings.iinaEnabled
+        case .swinsian: return settings.swinsianEnabled
         }
     }
     /// Adaptive tint: surface tinted from the album cover. Translucent
@@ -1168,6 +1169,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
+        settings.$swinsianEnabled
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
         settings.$popoverQueuePage
             .dropFirst()
             .sink { [weak self] _ in
@@ -1277,6 +1285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setMediaRemoteSource()
         setAppleSource(.spotify, enabled: settings.spotifyEnabled)
         setAppleSource(.appleMusic, enabled: settings.musicEnabled)
+        setAppleSource(.swinsian, enabled: settings.swinsianEnabled)
 
         let desiredConfig = "\(settings.mpdHost):\(settings.mpdPort)"
         if settings.mpdEnabled {

@@ -233,6 +233,7 @@ struct PopoverView: View {
         case .jellyfin: return settings.jellyfinEnabled
         case .plexamp: return settings.plexampEnabled
         case .iina: return settings.iinaEnabled
+        case .swinsian: return settings.swinsianEnabled
         }
     }
 
