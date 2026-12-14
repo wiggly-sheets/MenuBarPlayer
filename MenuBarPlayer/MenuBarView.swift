@@ -236,32 +236,28 @@ struct VisualizerView: View {
             context.fill(Path(ellipseIn: CGRect(x: pivot.x - 1.6, y: pivot.y - 1.6, width: 3.2, height: 3.2)), with: .color(tint))
             context.fill(Path(ellipseIn: CGRect(x: needle.x - 0.9, y: needle.y - 0.9, width: 1.8, height: 1.8)), with: .color(Color.white.opacity(0.9)))
         case .pulsar:
-            // Stacked pulsar-scan lines, Unknown Pleasures style: each
-            // row is the level contour shifted one step, peaks merge
-            // into a solid mass in the middle rows.
-            let now = date.timeIntervalSinceReferenceDate
-            let rows = max(8, Int(size.height / 1.25))
+            // Stacked contour lines, Unknown Pleasures style: each row
+            // is the level contour shifted one step, displacement up
+            // only, top rows peak tallest like the reference stack.
+            let rows = max(10, Int(size.height / 1.15))
             let steps = 72
-            let rowSpacing = size.height / CGFloat(rows)
             for row in 0..<rows {
-                let baseline = CGFloat(row) * rowSpacing + rowSpacing * 0.8
                 let rowT = rows > 1 ? Double(row) / Double(rows - 1) : 0
-                let amplitude = rowSpacing * 2.8 * CGFloat(1.6 - 1.3 * rowT)
-                let phase = now * 0.8 + Double(row) * 0.4
+                let baseline = size.height * CGFloat(0.38 + 0.57 * rowT)
+                let amplitude = size.height * CGFloat(0.04 + 0.34 * pow(1 - rowT, 1.4))
                 let path = Path { path in
                     for step in 0...steps {
                         let fraction = Double(step) / Double(steps)
-                        let shifted = fraction + Double(row) * 0.012
+                        let shifted = fraction + Double(row) * 0.02
                         let wrapped = shifted - floor(shifted)
                         let level = Double(levelAt(wrapped, levels: levels))
-                        let envelope = pow(sin(fraction * Double.pi), 1.5)
-                        let ripple = 0.28 * sin(fraction * Double.pi * 5 + phase) + 0.16 * sin(fraction * Double.pi * 11 - phase * 1.3)
-                        let disp = (level * 1.35 + 0.05 + ripple * 0.3) * envelope * Double(amplitude)
+                        let envelope = pow(sin(fraction * Double.pi), 1.3)
+                        let disp = sqrt(max(0, level)) * envelope * Double(amplitude)
                         let point = CGPoint(x: CGFloat(fraction) * size.width, y: baseline - CGFloat(disp))
                         if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
                     }
                 }
-                context.stroke(path, with: .color(.primary), lineWidth: 0.75)
+                context.stroke(path, with: .color(.primary), lineWidth: 0.65)
             }
         }
     }

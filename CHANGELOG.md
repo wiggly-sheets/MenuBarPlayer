@@ -44,6 +44,8 @@ All notable changes to MenuBarPlayer are documented here.
 - Smooth waveform and Blocks seek bar styles now show peaks precomputed by decoding the local audio file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); sources without a local file keep showing peaks recorded this session.
 ### Fixed
 
+- Pulsar rebuilt as stacked level contours with upward-only displacement and amplitude growing toward the top rows, matching the reference contour stack instead of ripple scribbles.
+
 - Vinyl tonearm now holds still at a fixed rest position while the record spins beneath it, instead of sweeping and changing length with the rotation.
 - Orbit ring gained solar flare spikes that jut outward with each band's level, and Lava Lamp blobs are now distinct sizes and speeds with rim outlines so individual blobs read clearly while drifting.
 - Waveform seek bar styles and the Wave visualizer now scale peaks properly: track-level normalization with a capped gain boost plus sqrt perceptual expansion, so quiet tracks fill the bar instead of rendering flat. Raw recorded peaks are unchanged.
