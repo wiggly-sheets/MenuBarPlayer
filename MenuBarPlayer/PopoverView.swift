@@ -52,13 +52,16 @@ struct PopoverView: View {
                         .font(.title3.weight(.semibold))
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
-                    let byline = [track.album, track.artist]
-                        .filter { !$0.isEmpty }
-                        .joined(separator: " — ")
-                    if !byline.isEmpty {
-                        Text(byline)
+                    if !track.album.isEmpty {
+                        Text(track.album)
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    if !track.artist.isEmpty {
+                        Text(track.artist)
+                            .font(.subheadline)
+                            .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
                 }

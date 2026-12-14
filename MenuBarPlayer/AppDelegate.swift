@@ -666,8 +666,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.toolTip = nil
             return
         }
-        let artist = track.artist.trimmingCharacters(in: .whitespaces)
-        button.toolTip = artist.isEmpty ? track.title : "\(track.title) — \(artist)"
+        let parts = [track.title, track.album, track.artist]
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        button.toolTip = parts.joined(separator: " — ")
     }
 
     private func observeState() {
