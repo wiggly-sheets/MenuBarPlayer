@@ -201,7 +201,15 @@ final class AppSettings: ObservableObject {
         let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         var value: UInt64 = 0
         guard cleaned.count == 6, Scanner(string: cleaned).scanHexInt64(&value) else { return .primary }
-        return Color(red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
+        let base = NSColor(srgbRed: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255, alpha: 1)
+        // One stored hex cannot suit both appearances; adapt lightness per
+        // appearance while keeping the picked color as the base.
+        return Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
+            if appearance.name == .darkAqua || appearance.name == .vibrantDark {
+                return base.blended(withFraction: 0.18, of: .white) ?? base
+            }
+            return base.blended(withFraction: 0.12, of: .black) ?? base
+        }))
     }
 
     nonisolated static func hexString(_ color: Color) -> String {

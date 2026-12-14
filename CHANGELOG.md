@@ -35,6 +35,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Spotify and Apple Music scripts time out after 5 seconds instead of wedging the source queue when an app hangs.
 - MediaRemote helper process is terminated when its source is deallocated.
 - Duplicate popover footer menus removed; the working AppKit menus remain.
+- Custom accent and visualizer colors adapt to light and dark appearance.
 - Apple Music shuffle state now reads correctly (the shuffle enabled property).
 - Up Next panel captions note shuffle and repeat-one state for MPD.
 
