@@ -354,11 +354,11 @@ final class MediaRemoteSource: PlaybackSource {
         guard key != lastArtworkKey,
               let base64 = MediaRemoteWire.string(info["artworkData"]),
               let data = Data(base64Encoded: base64),
-              let image = NSImage(data: data) else {
+              NSImage(data: data) != nil else {
             return lastArtworkKey == key ? url : nil
         }
         lastArtworkKey = key
-        ArtworkStore.shared.seed(image, for: url)
+        ArtworkStore.shared.seed(data: data, for: url)
         return url
     }
 

@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reconcileSources()
         observeState()
         observeSettings()
+        coordinator.setPreferredSource(settings.preferredSourceID)
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -179,6 +180,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = NSHostingController(rootView: view)
         popover.contentViewController = controller
         popover.contentSize = controller.view.fittingSize
+        switch settings.popoverMaterial {
+        case .glass:
+            // System default popover material (Liquid Glass on macOS 26+).
+            break
+        case .translucent:
+            let backing = NSVisualEffectView()
+            backing.material = .popover
+            backing.blendingMode = .behindWindow
+            backing.state = .active
+            backing.frame = controller.view.bounds
+            backing.autoresizingMask = [.width, .height]
+            controller.view.addSubview(backing, positioned: .below, relativeTo: nil)
+        case .solid:
+            let backing = NSView()
+            backing.wantsLayer = true
+            backing.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            backing.frame = controller.view.bounds
+            backing.autoresizingMask = [.width, .height]
+            controller.view.addSubview(backing, positioned: .below, relativeTo: nil)
+        }
         self.popover = popover
         return popover
     }
@@ -250,6 +271,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
             .sink { [weak self] _ in
                 Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$preferredSourceRaw
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.coordinator.setPreferredSource(self?.settings.preferredSourceID) }
+            }
+            .store(in: &cancellables)
+
+        settings.$popoverMaterial
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.popover?.performClose(nil)
+                    self.popover = nil
+                }
             }
             .store(in: &cancellables)
     }

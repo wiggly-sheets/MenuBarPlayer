@@ -14,6 +14,7 @@ final class Coordinator: ObservableObject {
     @Published private(set) var state: PlaybackState = .idle
     @Published private(set) var activeSource: SourceID?
     @Published private(set) var sourceErrors: [SourceID: String] = [:]
+    @Published private(set) var preferredSource: SourceID?
 
     private var sources: [SourceID: any PlaybackSource] = [:]
     private var latest: [SourceID: PlaybackState] = [:]
@@ -52,6 +53,15 @@ final class Coordinator: ObservableObject {
         recompute()
     }
 
+    /// Pins the active session to one source (popover source switch).
+    /// Falls back to priority arbitration while the pinned source is idle.
+    func setPreferredSource(_ id: SourceID?) {
+        if preferredSource != id {
+            preferredSource = id
+        }
+        recompute()
+    }
+
     func send(_ command: PlaybackCommand) {
         guard let activeSource, let source = sources[activeSource] else { return }
         source.send(command)
@@ -86,7 +96,9 @@ final class Coordinator: ObservableObject {
         }
 
         var winner: (id: SourceID, state: PlaybackState)?
-        if !candidates.isEmpty {
+        if let preferredSource, let pinned = candidates.first(where: { $0.id == preferredSource }) {
+            winner = pinned
+        } else if !candidates.isEmpty {
             let bestRank = candidates.map { rank($0.state) }.max() ?? 0
             let contenders = candidates.filter { rank($0.state) == bestRank }
             if let activeSource, let incumbent = contenders.first(where: { $0.id == activeSource }) {

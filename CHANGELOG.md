@@ -6,6 +6,10 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Added
 
+- Source switch in the popover footer: pin the active session to one source or return to automatic priority. The choice is remembered.
+- System volume slider in the popover, like the Apple Music popup.
+- Output device switcher in the popover footer (AirPods, speakers, wired headphones): changes the system default output, like the Control Center sound picker.
+- Popover material choice in Settings: Liquid Glass (system default), older Translucent frosted material, or Solid.
 - Clicking cover art in the popover opens the app the audio comes from (bundle id travels with the session state; MPD has no app, so its cover does nothing). In the menu bar, cover and title clicks open the popover instead.
 - Menu bar cover and title clicks open the popover, transport buttons keep their own actions, and the popover footer uses Settings (gear) and Quit (power) symbol buttons.
 - Settings explanations moved from caption blurbs to tooltips on the toggles they describe.

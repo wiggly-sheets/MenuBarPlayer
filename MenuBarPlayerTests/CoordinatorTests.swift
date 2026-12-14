@@ -72,6 +72,33 @@ struct CoordinatorTests {
         #expect(coordinator.activeSource == nil)
     }
 
+    @Test func preferredSourceWinsOverHigherRank() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .mpd))
+        coordinator.attach(FakeSource(id: .spotify))
+
+        coordinator.ingest(state("M", .paused), from: .mpd)
+        coordinator.ingest(state("S", .playing), from: .spotify)
+        coordinator.setPreferredSource(.mpd)
+
+        #expect(coordinator.activeSource == .mpd)
+        #expect(coordinator.state.track?.title == "M")
+    }
+
+    @Test func preferredSourceFallsBackWhenIdle() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .mpd))
+        coordinator.attach(FakeSource(id: .spotify))
+        coordinator.setPreferredSource(.mpd)
+
+        coordinator.ingest(state("M", .paused), from: .mpd)
+        coordinator.ingest(state("S", .playing), from: .spotify)
+        #expect(coordinator.activeSource == .mpd)
+
+        coordinator.ingest(nil, from: .mpd)
+        #expect(coordinator.activeSource == .spotify)
+    }
+
     @Test func commandsReachTheActiveSourceOnly() {
         let coordinator = Coordinator()
         let mpd = FakeSource(id: .mpd)

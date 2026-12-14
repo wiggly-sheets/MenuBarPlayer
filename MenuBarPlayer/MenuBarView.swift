@@ -152,7 +152,7 @@ struct MenuBarView: View {
         .padding(.horizontal, 4)
         .frame(height: 22)
         .task(id: coordinator.state.track?.artworkURL) {
-            let image = await ArtworkStore.shared.image(for: coordinator.state.track?.artworkURL)
+            let image = await ArtworkStore.shared.smallImage(for: coordinator.state.track?.artworkURL)
             guard !Task.isCancelled else { return }
             artworkImage = image
         }
@@ -172,6 +172,7 @@ struct MenuBarView: View {
         Group {
         if let artworkImage {
             Image(nsImage: artworkImage)
+                .interpolation(.high)
                 .resizable()
                 .scaledToFill()
                 .frame(width: 18, height: 18)

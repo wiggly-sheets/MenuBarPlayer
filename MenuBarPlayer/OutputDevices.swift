@@ -1,0 +1,110 @@
+import CoreAudio
+import Foundation
+
+struct AudioOutputDevice: Identifiable, Hashable {
+    let id: AudioDeviceID
+    let name: String
+    let transportType: UInt32
+
+    var symbol: String {
+        switch transportType {
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE:
+            return "airpods"
+        case kAudioDeviceTransportTypeBuiltIn:
+            return "hifispeaker.fill"
+        case kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort:
+            return "tv"
+        default:
+            return "speaker.fill"
+        }
+    }
+}
+
+/// Enumerates output devices and switches the system default output,
+/// the same change the Control Center sound picker makes.
+enum AudioOutputDevices {
+    static func outputs() -> [AudioOutputDevice] {
+        let systemObject = AudioObjectID(kAudioObjectSystemObject)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(systemObject, &address, 0, nil, &size) == noErr, size >= UInt32(MemoryLayout<AudioDeviceID>.size) else {
+            return []
+        }
+        var devices = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        let status = devices.withUnsafeMutableBufferPointer { buffer in
+            AudioObjectGetPropertyData(systemObject, &address, 0, nil, &size, buffer.baseAddress!)
+        }
+        guard status == noErr else { return [] }
+        return devices.compactMap { device in
+            guard hasOutputStreams(device) else { return nil }
+            return AudioOutputDevice(id: device, name: name(of: device), transportType: transportType(of: device))
+        }
+    }
+
+    static var currentID: AudioDeviceID? {
+        var device = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device
+        ) == noErr, device != 0 else { return nil }
+        return device
+    }
+
+    static func setDefault(_ id: AudioDeviceID) {
+        let systemObject = AudioObjectID(kAudioObjectSystemObject)
+        var device = id
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        for selector in [kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDefaultSystemOutputDevice] {
+            var address = AudioObjectPropertyAddress(
+                mSelector: selector,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            _ = AudioObjectSetPropertyData(systemObject, &address, 0, nil, size, &device)
+        }
+    }
+
+    private static func hasOutputStreams(_ device: AudioDeviceID) -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreams,
+            mScope: kAudioObjectPropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        return AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr && size > 0
+    }
+
+    private static func name(of device: AudioDeviceID) -> String {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceNameCFString,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var name: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &name) == noErr,
+              let name else { return "Unknown device" }
+        return name.takeRetainedValue() as String
+    }
+
+    private static func transportType(of device: AudioDeviceID) -> UInt32 {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyTransportType,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        _ = AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value)
+        return value
+    }
+}

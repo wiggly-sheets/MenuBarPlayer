@@ -56,6 +56,22 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum PopoverMaterial: String, CaseIterable, Identifiable {
+    case glass
+    case translucent
+    case solid
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .glass: return "Glass"
+        case .translucent: return "Translucent"
+        case .solid: return "Solid"
+        }
+    }
+}
+
 enum TitleDetail: String, CaseIterable, Identifiable, Sendable {
     case titleAndArtist
     case artistAndTitle

@@ -15,10 +15,35 @@ final class ArtworkStore {
     private var order: [URL] = []
     private var pending: [URL: (token: UUID, task: Task<NSImage?, Never>)] = [:]
     private var failures: [URL: Date] = [:]
+    private var thumbnails: [URL: NSImage] = [:]
 
     func seed(_ image: NSImage, for url: URL) {
         failures[url] = nil
         store(image, for: url)
+    }
+
+    /// Seed from raw image data so the menu-bar thumbnail can be produced
+    /// with a proper high-quality downsample instead of stretching the
+    /// full-size image down at draw time.
+    func seed(data: Data, for url: URL) {
+        guard let image = NSImage(data: data) else { return }
+        failures[url] = nil
+        store(image, for: url)
+        if let thumb = Self.thumbnail(from: data) {
+            thumbnails[url] = thumb
+        }
+    }
+
+    /// 18pt menu-bar variant: downsampled once to 54px (3x), so the status
+    /// item never stretches a full-size cover down and muddies it.
+    func smallImage(for url: URL?) async -> NSImage? {
+        guard let url else { return nil }
+        if let thumb = thumbnails[url] { return thumb }
+        guard let full = await image(for: url) else { return nil }
+        if let thumb = thumbnails[url] { return thumb }
+        let thumb = Self.thumbnail(from: full)
+        thumbnails[url] = thumb
+        return thumb
     }
 
     func image(for url: URL?) async -> NSImage? {
@@ -64,6 +89,7 @@ final class ArtworkStore {
         while cache.count > Self.maxEntries, let oldest = order.first {
             order.removeFirst()
             cache[oldest] = nil
+            thumbnails[oldest] = nil
         }
     }
 
@@ -71,5 +97,31 @@ final class ArtworkStore {
         guard let index = order.firstIndex(of: url) else { return }
         order.remove(at: index)
         order.append(url)
+    }
+
+    /// 54x54px thumbnail (18pt at 3x) via ImageIO, which area-averages
+    /// when shrinking — much crisper than draw-time scaling.
+    static func thumbnail(from data: Data) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 54,
+                  kCGImageSourceShouldCacheImmediately: true,
+              ] as CFDictionary) else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: 18, height: 18))
+    }
+
+    static func thumbnail(from image: NSImage) -> NSImage {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return image
+        }
+        let size = 54
+        let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
+                            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        ctx?.interpolationQuality = .high
+        ctx?.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+        guard let scaled = ctx?.makeImage() else { return image }
+        return NSImage(cgImage: scaled, size: NSSize(width: 18, height: 18))
     }
 }

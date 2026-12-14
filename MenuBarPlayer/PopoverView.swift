@@ -1,5 +1,8 @@
 import AppKit
+import CoreAudio
 import SwiftUI
+
+
 
 func formatTime(_ interval: TimeInterval?) -> String {
     guard let interval, interval.isFinite, interval >= 0 else { return "0:00" }
@@ -21,6 +24,10 @@ struct PopoverView: View {
 
     @State private var artworkImage: NSImage?
     @State private var seekValue: Double?
+    @State private var volume: Double?
+    @State private var volumeDragging = false
+    @State private var outputDevices: [AudioOutputDevice] = []
+    @State private var currentOutputID: AudioDeviceID?
 
     var onOpenSettings: (() -> Void)?
     var onQuit: (() -> Void)?
@@ -60,6 +67,7 @@ struct PopoverView: View {
                 }
 
                 progressView(track: track)
+                volumeView
                 transportView
             } else {
                 emptyView
@@ -68,14 +76,61 @@ struct PopoverView: View {
             Divider()
 
             HStack {
-                if let source = coordinator.activeSource {
-                    Text(source.displayName)
+                Menu {
+                    Button {
+                        coordinator.setPreferredSource(nil)
+                        settings.preferredSourceRaw = ""
+                    } label: {
+                        Text(autoSourceTitle)
+                    }
+                    ForEach(SourceID.allCases, id: \.self) { sourceID in
+                        if isSourceEnabled(sourceID) {
+                            Button {
+                                coordinator.setPreferredSource(sourceID)
+                                settings.preferredSourceRaw = sourceID.rawValue
+                            } label: {
+                                Text(sourceButtonTitle(sourceID))
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 2) {
+                        Text(coordinator.preferredSource?.displayName ?? coordinator.activeSource?.displayName ?? "Auto")
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 8))
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                .menuStyle(.borderlessButton)
+                .help("Switch audio source")
+                if !outputDevices.isEmpty {
+                    Menu {
+                        ForEach(outputDevices) { device in
+                            Button {
+                                AudioOutputDevices.setDefault(device.id)
+                                currentOutputID = device.id
+                            } label: {
+                                Text(outputButtonTitle(device))
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 2) {
+                            Image(systemName: currentOutput?.symbol ?? "speaker.fill")
+                                .font(.system(size: 10))
+                            Text(currentOutput?.name ?? "Output")
+                                .lineLimit(1)
+                                .frame(maxWidth: 110, alignment: .leading)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 8))
+                        }
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Spacer()
-                } else {
-                    Spacer()
+                    }
+                    .menuStyle(.borderlessButton)
+                    .help("Switch output device")
                 }
+                Spacer()
                 Button { onOpenSettings?() } label: {
                     Image(systemName: "gearshape.fill").font(.system(size: 12))
                 }
@@ -94,6 +149,65 @@ struct PopoverView: View {
             let image = await ArtworkStore.shared.image(for: coordinator.state.track?.artworkURL)
             guard !Task.isCancelled else { return }
             artworkImage = image
+        }
+        .task {
+            while !Task.isCancelled {
+                if !volumeDragging, let current = SystemVolume.current {
+                    volume = current
+                }
+                outputDevices = AudioOutputDevices.outputs()
+                currentOutputID = AudioOutputDevices.currentID
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private var volumeView: some View {
+        Group {
+            if let shownVolume = volume {
+                HStack(spacing: 8) {
+                    Image(systemName: "speaker.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Slider(
+                        value: Binding(get: { shownVolume }, set: { volume = $0 }),
+                        in: 0...1
+                    ) { editing in
+                        volumeDragging = editing
+                        if !editing, let level = volume {
+                            SystemVolume.set(level)
+                        }
+                    }
+                    Image(systemName: "speaker.wave.3.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var autoSourceTitle: String {
+        (coordinator.preferredSource == nil ? "✓ " : "") + "Auto (priority)"
+    }
+
+    private func sourceButtonTitle(_ id: SourceID) -> String {
+        (coordinator.preferredSource == id ? "✓ " : "") + id.displayName
+    }
+
+    private var currentOutput: AudioOutputDevice? {
+        outputDevices.first { $0.id == currentOutputID }
+    }
+
+    private func outputButtonTitle(_ device: AudioOutputDevice) -> String {
+        (currentOutputID == device.id ? "✓ " : "") + device.name
+    }
+
+    private func isSourceEnabled(_ id: SourceID) -> Bool {
+        switch id {
+        case .mediaRemote: return settings.mediaRemoteEnabled
+        case .spotify: return settings.spotifyEnabled
+        case .appleMusic: return settings.musicEnabled
+        case .mpd: return settings.mpdEnabled
         }
     }
 

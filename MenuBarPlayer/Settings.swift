@@ -17,6 +17,8 @@ final class AppSettings: ObservableObject {
         static let mpdPort = "mpdPort"
         static let mediaRemoteEnabled = "mediaRemoteEnabled"
         static let spotifyAppPath = "spotifyAppPath"
+        static let preferredSource = "preferredSource"
+        static let popoverMaterial = "popoverMaterial"
     }
 
     private let defaults = UserDefaults.standard
@@ -35,6 +37,10 @@ final class AppSettings: ObservableObject {
     @Published var mpdPort: Int { didSet { defaults.set(mpdPort, forKey: Key.mpdPort) } }
     @Published var mediaRemoteEnabled: Bool { didSet { defaults.set(mediaRemoteEnabled, forKey: Key.mediaRemoteEnabled) } }
     @Published var spotifyAppPath: String { didSet { defaults.set(spotifyAppPath, forKey: Key.spotifyAppPath) } }
+    @Published var preferredSourceRaw: String { didSet { defaults.set(preferredSourceRaw, forKey: Key.preferredSource) } }
+    @Published var popoverMaterial: PopoverMaterial { didSet { defaults.set(popoverMaterial.rawValue, forKey: Key.popoverMaterial) } }
+
+    var preferredSourceID: SourceID? { SourceID(rawValue: preferredSourceRaw) }
 
     init() {
         defaults.register(defaults: [
@@ -52,6 +58,8 @@ final class AppSettings: ObservableObject {
             Key.mpdPort: 6600,
             Key.mediaRemoteEnabled: true,
             Key.spotifyAppPath: "",
+            Key.preferredSource: "",
+            Key.popoverMaterial: PopoverMaterial.glass.rawValue,
         ])
 
         showArtwork = defaults.bool(forKey: Key.showArtwork)
@@ -68,5 +76,7 @@ final class AppSettings: ObservableObject {
         mpdPort = defaults.integer(forKey: Key.mpdPort)
         mediaRemoteEnabled = defaults.bool(forKey: Key.mediaRemoteEnabled)
         spotifyAppPath = defaults.string(forKey: Key.spotifyAppPath) ?? ""
+        preferredSourceRaw = defaults.string(forKey: Key.preferredSource) ?? ""
+        popoverMaterial = PopoverMaterial(rawValue: defaults.string(forKey: Key.popoverMaterial) ?? "") ?? .glass
     }
 }

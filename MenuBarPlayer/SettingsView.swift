@@ -28,6 +28,16 @@ struct SettingsView: View {
                     .help("Reopen MenuBarPlayer from Finder or Launchpad to reach Settings while the item is hidden.")
             }
 
+            Section("Popover") {
+                Picker("Material", selection: $settings.popoverMaterial) {
+                    ForEach(PopoverMaterial.allCases) { material in
+                        Text(material.displayName).tag(material)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .help("Glass is the macOS 26 default. Translucent is the older frosted material. Solid is an opaque window-colored background.")
+            }
+
             Section("Sources") {
                 Toggle("System Now Playing (Plexamp, IINA, VLC, QuickTime, browsers)", isOn: $settings.mediaRemoteEnabled)
                     .help("Reads the system Now Playing session through a bundled mediaremote-adapter helper (BSD 3-Clause), so Plexamp, IINA, VLC, QuickTime, browsers and Music all work.")
