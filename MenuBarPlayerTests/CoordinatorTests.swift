@@ -85,7 +85,7 @@ struct CoordinatorTests {
         #expect(coordinator.state.track?.title == "M")
     }
 
-    @Test func preferredSourceFallsBackWhenIdle() {
+    @Test func preferredSourceIdleShowsNothing() {
         let coordinator = Coordinator()
         coordinator.attach(FakeSource(id: .mpd))
         coordinator.attach(FakeSource(id: .spotify))
@@ -95,7 +95,13 @@ struct CoordinatorTests {
         coordinator.ingest(state("S", .playing), from: .spotify)
         #expect(coordinator.activeSource == .mpd)
 
+        // Pinned source idle: show nothing, never fall back to Spotify.
         coordinator.ingest(nil, from: .mpd)
+        #expect(coordinator.activeSource == nil)
+        #expect(coordinator.state == .idle)
+
+        // Unpinning restores arbitration.
+        coordinator.setPreferredSource(nil)
         #expect(coordinator.activeSource == .spotify)
     }
 

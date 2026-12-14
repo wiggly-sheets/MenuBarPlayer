@@ -54,7 +54,8 @@ final class Coordinator: ObservableObject {
     }
 
     /// Pins the active session to one source (popover source switch).
-    /// Falls back to priority arbitration while the pinned source is idle.
+    /// While pinned, only that source is ever shown: when it is idle the
+    /// item shows nothing instead of falling back to another source.
     func setPreferredSource(_ id: SourceID?) {
         if preferredSource != id {
             preferredSource = id
@@ -96,8 +97,8 @@ final class Coordinator: ObservableObject {
         }
 
         var winner: (id: SourceID, state: PlaybackState)?
-        if let preferredSource, let pinned = candidates.first(where: { $0.id == preferredSource }) {
-            winner = pinned
+        if let preferredSource {
+            winner = candidates.first { $0.id == preferredSource }
         } else if !candidates.isEmpty {
             let bestRank = candidates.map { rank($0.state) }.max() ?? 0
             let contenders = candidates.filter { rank($0.state) == bestRank }
