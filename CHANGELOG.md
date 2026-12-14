@@ -44,6 +44,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Smooth waveform and Blocks seek bar styles now show peaks precomputed by decoding the local audio file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); sources without a local file keep showing peaks recorded this session.
 ### Fixed
 
+- Vinyl gained a tonearm whose needle rides the record surface, Lava Lamp now drifts on slow constant speeds, Orbit is a plain turning segmented circle ring, and Pulsar rows now grow in amplitude toward the top like the reference contour stack.
 - Reworked new menu bar visualizers after hands-on testing: Orbit and Vinyl are larger, Scope no longer jumps, Aurora is flipped and larger, Lava Lamp motion is smooth, Pulsar draws far fewer, thinner lines so the contour stack stays readable at menu bar size.
 - Orbit is larger and more defined, Scope is larger, and Lava Lamp is slower and calmer after further hands-on testing.
 - Vinyl is larger with full groove rings and a single sheen arc instead of staggered partial arcs, and Pulsar has taller, bolder contour lines.

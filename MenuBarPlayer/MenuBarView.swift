@@ -24,8 +24,8 @@ struct VisualizerView: View {
         switch style {
         case .wave: return CGFloat(barCount) * 4.5
         case .pulsar: return max(CGFloat(barCount) * 5, height * 2.0)
-        case .orbit: return height * 3.0
-        case .vinyl: return height * 1.15
+        case .orbit: return height * 1.4
+        case .vinyl: return height * 1.5
         case .scope: return height * 2.4
         case .aurora: return height * 2.4
         default: return CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
@@ -95,26 +95,21 @@ struct VisualizerView: View {
             }
             context.stroke(path, with: .color(tint), lineWidth: 1.5)
         case .orbit:
-            // Retro tunnel: elliptical radial bars spinning around the centre.
+            // Plain ring turning in place: bold arcs ride a faint full
+            // circle, arc length follows each band's level.
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let radiusX = size.width / 2 - 1
-            let radiusY = size.height / 2 - 1
-            let innerScale: CGFloat = 0.3
+            let ringRadius = min(size.width, size.height) / 2 - 1.5
             let segments = barCount * 3
             let rotation = date.timeIntervalSinceReferenceDate * 0.9
-            let ring = Path(ellipseIn: CGRect(x: center.x - radiusX * innerScale, y: center.y - radiusY * innerScale, width: radiusX * innerScale * 2, height: radiusY * innerScale * 2))
-            context.stroke(ring, with: .color(tint.opacity(0.35)), lineWidth: 1)
+            let baseRing = Path(ellipseIn: CGRect(x: center.x - ringRadius, y: center.y - ringRadius, width: ringRadius * 2, height: ringRadius * 2))
+            context.stroke(baseRing, with: .color(tint.opacity(0.25)), lineWidth: 1.5)
             for segment in 0..<segments {
                 let fraction = Double(segment) / Double(segments)
                 let index = min(barCount - 1, Int(fraction * Double(barCount)))
-                let outerScale = innerScale + (1 - innerScale) * (0.12 + 0.88 * CGFloat(levels[index]))
-                let angle = rotation + fraction * Double.pi * 2
-                let dx = cos(CGFloat(angle))
-                let dy = sin(CGFloat(angle))
-                var line = Path()
-                line.move(to: CGPoint(x: center.x + dx * radiusX * innerScale, y: center.y + dy * radiusY * innerScale))
-                line.addLine(to: CGPoint(x: center.x + dx * radiusX * outerScale, y: center.y + dy * radiusY * outerScale))
-                context.stroke(line, with: .color(tint), lineWidth: 2.5)
+                let start = rotation + fraction * Double.pi * 2
+                let sweep = (Double.pi * 2 / Double(segments)) * (0.3 + 0.7 * Double(levels[index]))
+                let arc = Path { path in path.addArc(center: center, radius: ringRadius, startAngle: .radians(start), endAngle: .radians(start + sweep), clockwise: false) }
+                context.stroke(arc, with: .color(tint), lineWidth: 2.5)
             }
         case .scope:
             // Lissajous oscilloscope: low bands steer X, high bands steer Y.
@@ -165,14 +160,14 @@ struct VisualizerView: View {
         case .lava:
             let now = date.timeIntervalSinceReferenceDate
             let colors: [Color] = [Color(red: 1, green: 0.48, blue: 0.09), Color(red: 0.9, green: 0.23, blue: 0.18), Color(red: 1, green: 0.3, blue: 0.54), Color(red: 0.54, green: 0.31, blue: 1)]
+            let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
             for blob in 0..<4 {
                 let seed = hash01(blob * 7 + 3)
-                let level: CGFloat = levels.isEmpty ? 0.3 : levelAt(hash01(blob * 13 + 5), levels: levels)
-                let speed = 0.08 + 0.14 * Double(level) + seed * 0.05
+                let speed = 0.05 + 0.07 * seed
                 let centerY = size.height * CGFloat(0.18 + 0.64 * hash01(blob * 11 + 2))
-                let cy = centerY + CGFloat(sin(now * speed + seed * 6.28)) * size.height * 0.18
-                let cx = size.width * CGFloat(0.12 + 0.76 * hash01(blob * 13 + 5)) + CGFloat(sin(now * 0.08 + Double(blob) * 2.2)) * size.width * 0.015
-                let radius = size.height * (0.3 + 0.18 * CGFloat(level)) * (0.85 + 0.2 * CGFloat(hash01(blob * 3 + 1)))
+                let cy = centerY + CGFloat(sin(now * speed + seed * 6.28)) * size.height * 0.12
+                let cx = size.width * CGFloat(0.12 + 0.76 * hash01(blob * 13 + 5)) + CGFloat(sin(now * 0.03 + Double(blob) * 2.2)) * size.width * 0.01
+                let radius = size.height * (0.32 + 0.12 * avg) * (0.85 + 0.2 * CGFloat(hash01(blob * 3 + 1)))
                 let color = colors[blob % colors.count]
                 let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
                 let gradient = Gradient(colors: [color.opacity(0.75), color.opacity(0)])
@@ -217,6 +212,19 @@ struct VisualizerView: View {
             context.fill(Path(ellipseIn: CGRect(x: marker.x - 0.8, y: marker.y - 0.8, width: 1.6, height: 1.6)), with: .color(Color.white.opacity(0.55)))
             let holeRadius = max(1, radius * 0.09)
             context.fill(Path(ellipseIn: CGRect(x: center.x - holeRadius, y: center.y - holeRadius, width: holeRadius * 2, height: holeRadius * 2)), with: .color(discColor))
+            // Tonearm: pivot at the top-right, needle rides the record
+            // surface and sweeps slowly as the disc turns.
+            let pivot = CGPoint(x: size.width - 2.5, y: 2.5)
+            let needleAngle = -2.2 + rotation * 0.12
+            let needle = CGPoint(x: center.x + cos(CGFloat(needleAngle)) * radius * 0.82, y: center.y + sin(CGFloat(needleAngle)) * radius * 0.82)
+            let counterweight = CGPoint(x: pivot.x + (pivot.x - needle.x) * 0.18, y: pivot.y + (pivot.y - needle.y) * 0.18)
+            var armPath = Path()
+            armPath.move(to: counterweight)
+            armPath.addLine(to: pivot)
+            armPath.addLine(to: needle)
+            context.stroke(armPath, with: .color(tint), lineWidth: 1.25)
+            context.fill(Path(ellipseIn: CGRect(x: pivot.x - 1.6, y: pivot.y - 1.6, width: 3.2, height: 3.2)), with: .color(tint))
+            context.fill(Path(ellipseIn: CGRect(x: needle.x - 0.9, y: needle.y - 0.9, width: 1.8, height: 1.8)), with: .color(Color.white.opacity(0.9)))
         case .pulsar:
             // Stacked pulsar-scan lines, Unknown Pleasures style: each
             // row is the level contour shifted one step, peaks merge
@@ -225,24 +233,25 @@ struct VisualizerView: View {
             let rows = max(8, Int(size.height / 1.25))
             let steps = 72
             let rowSpacing = size.height / CGFloat(rows)
-            let amplitude = rowSpacing * 2.8
             for row in 0..<rows {
                 let baseline = CGFloat(row) * rowSpacing + rowSpacing * 0.8
-                let phase = now * 1.1 + Double(row) * 0.55
+                let rowT = rows > 1 ? Double(row) / Double(rows - 1) : 0
+                let amplitude = rowSpacing * 2.8 * CGFloat(1.6 - 1.3 * rowT)
+                let phase = now * 0.8 + Double(row) * 0.4
                 let path = Path { path in
                     for step in 0...steps {
                         let fraction = Double(step) / Double(steps)
                         let shifted = fraction + Double(row) * 0.012
                         let wrapped = shifted - floor(shifted)
                         let level = Double(levelAt(wrapped, levels: levels))
-                        let envelope = pow(sin(fraction * Double.pi), 1.2)
+                        let envelope = pow(sin(fraction * Double.pi), 1.5)
                         let ripple = 0.28 * sin(fraction * Double.pi * 5 + phase) + 0.16 * sin(fraction * Double.pi * 11 - phase * 1.3)
                         let disp = (level * 1.35 + 0.05 + ripple * 0.3) * envelope * Double(amplitude)
                         let point = CGPoint(x: CGFloat(fraction) * size.width, y: baseline - CGFloat(disp))
                         if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
                     }
                 }
-                context.stroke(path, with: .color(.primary), lineWidth: 0.9)
+                context.stroke(path, with: .color(.primary), lineWidth: 0.75)
             }
         }
     }
