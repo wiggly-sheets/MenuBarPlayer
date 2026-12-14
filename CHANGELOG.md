@@ -20,7 +20,11 @@ All notable changes to MenuBarPlayer are documented here.
 - Shuffle and repeat for Now Playing sources when the player reports them (state keys or toggle commands); controls stay disabled otherwise.
 - Up next transport control (hidden by default) opens the queue menu; MPD lists its playlist (picking a track jumps playback), other sources have no queue API.
 - Auto source priority list (Settings > Sources): in automatic mode the first source with a session wins, playing or paused. Pinning a source in the popover still overrides. Off by default; enable in Settings > Sources.
-- Menu bar display while paused is configurable (Settings > Menu Bar): show as now, greyed out, app icon, or hidden.
+- Menu bar display while paused is configurable (Settings > Menu Bar): default, greyed out, app icon, or hidden.
+
+### Fixed
+
+- Auto priority list rows grey out while the priority toggle is off.
 
 ## [1.1.0] - 2026-12-14
 

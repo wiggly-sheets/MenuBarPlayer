@@ -240,6 +240,7 @@ struct SettingsView: View {
         Form {
             Toggle("Use this priority order", isOn: $settings.sourcePriorityEnabled)
             Text("Auto priority")
+                .foregroundStyle(settings.sourcePriorityEnabled ? .primary : .secondary)
                 .help("Off by default: automatic mode picks the playing source (Now Playing first for Spotify/Apple Music). Turn on to make the first source here with a session win, playing or paused. Pinning a source in the popover overrides this.")
             List {
                 ForEach(Array(settings.sourcePriority.enumerated()), id: \.offset) { _, source in
@@ -247,10 +248,12 @@ struct SettingsView: View {
                         Image(systemName: source.symbolName)
                         Text(source.displayName)
                     }
+                    .foregroundStyle(settings.sourcePriorityEnabled ? .primary : .secondary)
                 }
                 .onMove { from, to in settings.sourcePriority.move(fromOffsets: from, toOffset: to) }
             }
             .frame(height: 170)
+            .opacity(settings.sourcePriorityEnabled ? 1 : 0.45)
             .disabled(!settings.sourcePriorityEnabled)
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
             sourceError(.mediaRemote)

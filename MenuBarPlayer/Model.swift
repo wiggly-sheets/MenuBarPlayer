@@ -88,7 +88,7 @@ enum PausedMenuBarDisplay: String, CaseIterable, Identifiable, Sendable {
 
     var displayName: String {
         switch self {
-        case .normal: return "Show as now"
+        case .normal: return "Default"
         case .dim: return "Greyed out"
         case .appIcon: return "App icon"
         case .hide: return "Hide item"
