@@ -100,8 +100,22 @@ final class AppleScriptSource: PlaybackSource {
         case .seek(let seconds):
             let clamped = min(max(0, seconds), 86_400_000)
             script = "tell application \(target) to set player position to \(clamped)"
-        case .seekRelative, .setShuffle, .setRepeat:
+        case .seekRelative:
             return
+        case .setShuffle(let on):
+            if id == .spotify {
+                script = "tell application \(target) to set shuffling to \(on)"
+            } else {
+                script = "tell application \(target) to set shuffle to \(on)"
+            }
+        case .setRepeat(let mode):
+            if id == .spotify {
+                let word = mode == .one ? "track" : mode == .all ? "context" : "off"
+                script = "tell application \(target) to set repeating to \(word)"
+            } else {
+                let word = mode == .one ? "one" : mode == .all ? "all" : "off"
+                script = "tell application \(target) to set song repeat to \(word)"
+            }
         }
         let gen = generation
         run(script) { [weak self] output, errorCode in
@@ -318,7 +332,15 @@ final class AppleScriptSource: PlaybackSource {
                 on error
                     return "state:stopped"
                 end try
-                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) / 1000 as text) & linefeed & "position:" & (player position as text) & linefeed & "artwork:" & (artwork url of t)
+                set shuf to ""
+                try
+                    set shuf to (shuffling as text)
+                end try
+                set rep to ""
+                try
+                    set rep to (repeating as text)
+                end try
+                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) / 1000 as text) & linefeed & "position:" & (player position as text) & linefeed & "artwork:" & (artwork url of t) & linefeed & "shuffle:" & shuf & linefeed & "repeat:" & rep
             end tell
             """
         case .appleMusic:
@@ -331,7 +353,15 @@ final class AppleScriptSource: PlaybackSource {
                 on error
                     return "state:stopped"
                 end try
-                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text)
+                set shuf to ""
+                try
+                    set shuf to (shuffle as text)
+                end try
+                set rep to ""
+                try
+                    set rep to (song repeat as text)
+                end try
+                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeat:" & rep
             end tell
             """
         case .mpd, .mediaRemote:
@@ -384,6 +414,18 @@ final class AppleScriptSource: PlaybackSource {
             updatedAt: Date(),
             sourceBundleIdentifier: bundleID
         )
+        if let shuf = fields["shuffle"] {
+            if shuf == "true" { state.shuffle = true }
+            else if shuf == "false" { state.shuffle = false }
+        }
+        if let rep = fields["repeat"] {
+            switch rep {
+            case "track", "one": state.repeatMode = .one
+            case "context", "all": state.repeatMode = .all
+            case "off": state.repeatMode = .off
+            default: break
+            }
+        }
         if state.track == lastState.track, state.status == lastState.status {
             state.updatedAt = lastState.updatedAt
         }

@@ -88,8 +88,21 @@ final class MPDSource: PlaybackSource {
         case .seek(let seconds):
             let clamped = min(max(0, seconds), 86_400_000)
             request(String(format: "seekcur %.3f", clamped))
-        case .seekRelative, .setShuffle, .setRepeat:
+        case .seekRelative:
             return
+        case .setShuffle(let on):
+            request(on ? "random 1" : "random 0")
+        case .setRepeat(let mode):
+            switch mode {
+            case .off:
+                request("repeat 0")
+                request("single 0")
+            case .all:
+                request("repeat 1")
+                request("single 0")
+            case .one:
+                request("single 1")
+            }
         }
         scheduleQuickPoll()
     }

@@ -15,6 +15,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Optional track-change notifications (Settings > Behavior), with album cover when artwork is available.
 - MPD server password stored in Keychain (Settings > Sources); leave blank for none.
 - Global transport hotkeys (play/pause, next, previous) with a dedicated Hotkeys settings tab; the popover shortcut moved there from Behavior.
+- Shuffle and repeat state from MPD, Spotify and Apple Music (Now Playing sources do not report it, so those controls stay disabled there).
 
 ## [1.1.0] - 2026-12-14
 
