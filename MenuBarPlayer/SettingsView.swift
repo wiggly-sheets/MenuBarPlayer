@@ -135,7 +135,7 @@ struct SettingsView: View {
                     HStack {
                         TextField("Host", text: $settings.mpdHost)
                             .frame(width: 160)
-                        TextField("Port", value: $settings.mpdPort, format: .number)
+                        TextField("Port", value: $settings.mpdPort, format: .number.grouping(.never))
                             .frame(width: 70)
                     }
                     if mpdConfigProblem {
