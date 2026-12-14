@@ -11,7 +11,7 @@ struct WaveBars: View {
     var color: Color = .primary
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
             HStack(spacing: 2) {
                 ForEach(0..<barCount, id: \.self) { index in
                     Capsule()
@@ -71,8 +71,11 @@ struct VisualizerView: View {
     var barCount: Int = 5
     var height: CGFloat = 14
 
+    @State private var peaks: [CGFloat] = []
+    @State private var peakDates: [Date] = []
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
             switch style {
             case .spectrum:
                 HStack(alignment: .bottom, spacing: 2) {
@@ -95,6 +98,31 @@ struct VisualizerView: View {
             }
         }
         .frame(height: height)
+        .onChange(of: bands) { _, newBands in updatePeaks(newBands) }
+    }
+
+    private func updatePeaks(_ newBands: [Float]) {
+        guard !newBands.isEmpty, barCount > 0 else { return }
+        if peaks.count != barCount {
+            peaks = Array(repeating: 0, count: barCount)
+            peakDates = Array(repeating: .distantPast, count: barCount)
+        }
+        let now = Date()
+        for index in 0..<barCount {
+            let value = level(index, date: now)
+            if value >= peaks[index] {
+                peaks[index] = value
+                peakDates[index] = now
+            }
+        }
+    }
+
+    private func retroLevel(_ index: Int, date: Date) -> CGFloat {
+        let base = level(index, date: date)
+        guard peaks.count == barCount, peakDates.count == barCount else { return base }
+        let elapsed = date.timeIntervalSince(peakDates[index])
+        let held = peaks[index] * max(0, 1 - max(0, elapsed - 0.08) * 1.4)
+        return min(1, max(base, held))
     }
 
     private func level(_ index: Int, date: Date) -> CGFloat {
@@ -113,27 +141,27 @@ struct VisualizerView: View {
     }
 
     private func retroRow(_ date: Date) -> some View {
+        // Bottom-up LED stack per band: segments light from the floor as
+        // the level rises, with a short peak hold so the top lit segment
+        // visibly bumps and falls instead of jittering sideways.
         HStack(alignment: .bottom, spacing: 2) {
             ForEach(0..<barCount, id: \.self) { index in
-                let lit = Int((level(index, date: date) * 5).rounded())
+                let lit = min(4, max(0, Int((retroLevel(index, date: date) * 4).rounded())))
                 VStack(spacing: 1) {
-                    ForEach((0..<5).reversed(), id: \.self) { segment in
+                    ForEach([3, 2, 1, 0], id: \.self) { segment in
                         RoundedRectangle(cornerRadius: 0.75)
-                            .fill(segmentColor(segment, lit: segment < lit))
-                            .frame(width: 2.5, height: max(1, (height - 4) / 5))
+                            .fill(segmentColor(segment, lit: segment < lit, isPeak: segment == lit - 1))
+                            .frame(width: 2.5, height: max(1, (height - 3) / 4))
                     }
                 }
             }
         }
     }
 
-    private func segmentColor(_ segment: Int, lit: Bool) -> Color {
+    private func segmentColor(_ segment: Int, lit: Bool, isPeak: Bool) -> Color {
         guard lit else { return Color.primary.opacity(0.15) }
-        switch segment {
-        case 0, 1: return .green
-        case 2, 3: return .yellow
-        default: return .red
-        }
+        let base: Color = segment < 2 ? .green : (segment == 2 ? .yellow : .red)
+        return isPeak ? base : base.opacity(0.65)
     }
 
     private func wavePath(_ date: Date) -> some View {

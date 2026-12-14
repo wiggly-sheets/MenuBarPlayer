@@ -115,7 +115,7 @@ final class SpectrumAnalyzer: ObservableObject {
             logger.error("could not create the audio tap")
             return
         }
-        drainTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        drainTimer = Timer.scheduledTimer(withTimeInterval: 0.033, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.drain() }
         }
         isRunning = true
@@ -304,13 +304,13 @@ final class SpectrumAnalyzer: ObservableObject {
         for index in target.indices {
             let current = bands[index]
             let goal = target[index]
-            next[index] = goal > current ? current + (goal - current) * 0.7 : current + (goal - current) * 0.25
+            next[index] = goal > current ? current + (goal - current) * 0.85 : current + (goal - current) * 0.45
         }
         if next != bands { bands = next }
     }
 
     private func decay() {
-        let next = bands.map { $0 * 0.8 }
+        let next = bands.map { $0 * 0.65 }
         if next != bands { bands = next }
     }
 

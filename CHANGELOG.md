@@ -9,6 +9,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Smoother popover sliders that track the pointer while dragging: progress and volume thumbs now follow the drag directly instead of jumping on release or fighting the position poll.
 - Clicking the speaker icon in the popover mutes to zero and clicking again restores the previous level.
 - Design polish: popover text uses semantic text styles, footer icon buttons get full 28pt hit areas, and the Settings window uses the standard 520pt width.
+- Visualizers are smoother and more responsive (faster spectrum updates, 60fps rendering), and the Retro style is now a bottom-up LED stack with a peak-hold bump per band.
 
 
 ## [1.0.0] - 2026-12-14
