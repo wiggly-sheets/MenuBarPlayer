@@ -16,7 +16,7 @@ enum MPDWire {
     }
 
     /// Builds the player state from a `status` answer and a `currentsong` answer.
-    static func state(status: [String: String], song: [String: String], now: Date = Date()) -> PlaybackState {
+    static func state(status: [String: String], song: [String: String], artworkURL: URL? = nil, now: Date = Date()) -> PlaybackState {
         let statusWord = status["state"] ?? "stop"
         let playbackStatus: PlaybackStatus
         switch statusWord {
@@ -36,7 +36,7 @@ enum MPDWire {
             artist: song["Artist"] ?? song["AlbumArtist"] ?? "",
             album: song["Album"] ?? "",
             duration: duration,
-            artworkURL: nil
+            artworkURL: artworkURL
         )
         return PlaybackState(
             track: track,

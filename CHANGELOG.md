@@ -16,6 +16,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Popover track line now reads song in large text, album in medium text below it, artist in smallest text below that (album omitted when the source provides none).
 - Optional scrolling song title in the popover (Settings > Popover): long titles scroll instead of truncating at the end when turned on.
 - Copy diagnostics button in Settings > Sources for bug reports.
+- MPD cover art fetched from the server (embedded tags or album-folder image) and shown like other sources.
 
 ### Fixed
 
@@ -29,6 +30,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Fixed settings migration for the older shared visualizer toggle, launch-at-login refresh after approval prompts, and a pinned source staying selected after it is turned off.
 - Sources now stop cleanly on quit, stale Now Playing sessions expire, MPD errors surface instead of looking like success, and the spectrum tap follows output-device switches. Popover and menu bar controls gained accessibility labels and honor Reduce Motion.
 - The popover output picker no longer lists the app's own spectrum capture device.
+- Clicking outside the popover now closes it.
 
 
 ## [1.0.0] - 2026-12-14

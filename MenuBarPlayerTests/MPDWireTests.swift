@@ -35,6 +35,18 @@ struct MPDWireTests {
         #expect(state.track?.artist == "Band")
     }
 
+    @Test func artworkURLPassesThrough() {
+        let url = URL(fileURLWithPath: "/tmp/cover.jpg")
+        let withArt = MPDWire.state(
+            status: ["state": "play"],
+            song: ["Title": "Song"],
+            artworkURL: url
+        )
+        #expect(withArt.track?.artworkURL == url)
+        let withoutArt = MPDWire.state(status: ["state": "play"], song: ["Title": "Song"])
+        #expect(withoutArt.track?.artworkURL == nil)
+    }
+
     @Test func emptySongYieldsNoTrack() {
         let state = MPDWire.state(status: ["state": "stop"], song: [:])
         #expect(state.track == nil)
