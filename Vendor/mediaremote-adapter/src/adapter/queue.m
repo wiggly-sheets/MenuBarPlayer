@@ -1,115 +1,119 @@
-// Copyright (c) 2025 Jonas van den Berg
-// This file is licensed under the BSD 3-Clause License.
+// @license BSD-3-Clause
+// Now Playing playback queue reader (read-only).
+// Based on the playback-queue request pattern shipped by the Isleta project.
 
 #include "private/MediaRemote.h"
+
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
-#include "MediaRemoteAdapter.h"
-#include "adapter/globals.h"
-#include "utility/helpers.h"
 
-static id callObjectGetter(id target, SEL selector) {
-    if (!target || !selector || ![target respondsToSelector:selector]) {
+#import "MediaRemoteAdapter.h"
+#import "adapter/globals.h"
+#import "utility/helpers.h"
+
+#define QUEUE_TIMEOUT_MILLIS 3000
+#define JSON_NULL @"null"
+#define QUEUE_MAX_LENGTH 25
+
+@interface MRPlaybackQueueRequest : NSObject
++ (id)defaultPlaybackQueueRequestWithRange:(NSRange)range;
+- (void)setIncludeMetadata:(BOOL)include;
+- (void)setIncludeInfo:(BOOL)include;
+@end
+
+@interface MRPlaybackQueue : NSObject
+- (NSArray *)contentItems;
+@end
+
+@interface MRContentItemMetadata : NSObject
+- (NSString *)title;
+- (NSString *)trackArtistName;
+- (NSString *)albumName;
+@end
+
+@interface MRContentItem : NSObject
+- (id)metadata;
+- (NSString *)identifier;
+@end
+
+static NSDictionary *queueItemDictionary(id item) {
+    if (![item respondsToSelector:@selector(metadata)]) {
         return nil;
     }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
-    id result = [target performSelector:selector];
-#pragma clang diagnostic pop
-    return result;
-}
-
-static void callBoolSetter(id target, SEL selector, BOOL value) {
-    if (!target || !selector || ![target respondsToSelector:selector]) {
-        return;
-    }
-    NSMethodSignature *signature = [target methodSignatureForSelector:selector];
-    if (!signature) {
-        return;
-    }
-    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
-    [invocation setSelector:selector];
-    [invocation setArgument:&value atIndex:2];
-    [invocation invokeWithTarget:target];
-}
-
-typedef struct {
-    NSUInteger location;
-    NSUInteger length;
-} MRAQueueRange;
-
-static id callRangeFactory(Class cls, SEL selector) {
-    if (!cls || ![cls respondsToSelector:selector]) {
+    MRContentItemMetadata *metadata = (MRContentItemMetadata *)[item metadata];
+    if (!metadata || ![metadata respondsToSelector:@selector(title)]) {
         return nil;
     }
-    NSMethodSignature *signature = [cls methodSignatureForSelector:selector];
-    if (!signature) {
+    id titleValue = [metadata title];
+    if (![titleValue isKindOfClass:[NSString class]] || [titleValue length] == 0) {
         return nil;
     }
-    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
-    [invocation setSelector:selector];
-    MRAQueueRange range = {0, 25};
-    [invocation setArgument:&range atIndex:2];
-    [invocation invokeWithTarget:cls];
-    id result = nil;
-    [invocation getReturnValue:&result];
-    return result;
-}
-
-static NSString *stringOrNil(id value) {
-    if ([value isKindOfClass:[NSString class]] && [(NSString *)value length] > 0) {
-        return (NSString *)value;
+    NSMutableDictionary *dict = [NSMutableDictionary dictionary];
+    dict[@"title"] = titleValue;
+    if ([metadata respondsToSelector:@selector(trackArtistName)]) {
+        id artist = [metadata trackArtistName];
+        if ([artist isKindOfClass:[NSString class]] && [artist length] > 0) {
+            dict[@"artist"] = artist;
+        }
     }
-    return nil;
+    if ([metadata respondsToSelector:@selector(albumName)]) {
+        id album = [metadata albumName];
+        if ([album isKindOfClass:[NSString class]] && [album length] > 0) {
+            dict[@"album"] = album;
+        }
+    }
+    if ([item respondsToSelector:@selector(identifier)]) {
+        id identifier = [(MRContentItem *)item identifier];
+        if ([identifier isKindOfClass:[NSString class]] && [identifier length] > 0) {
+            dict[@"identifier"] = identifier;
+        }
+    }
+    return [dict copy];
 }
 
 void adapter_queue() {
-    @try {
-        Class requestClass = objc_getClass("MRPlaybackQueueRequest");
-        id request = callRangeFactory(requestClass, @selector(defaultPlaybackQueueRequestWithRange:));
-        if (!request) {
-            printOut(@"null");
-            return;
-        }
-        callBoolSetter(request, @selector(setIncludeMetadata:), YES);
-        callBoolSetter(request, @selector(setIncludeInfo:), YES);
-        if (!g_mediaRemote.requestNowPlayingPlaybackQueueSync) {
-            printOut(@"null");
-            return;
-        }
-        id queue = g_mediaRemote.requestNowPlayingPlaybackQueueSync(request);
-        id items = callObjectGetter(queue, @selector(contentItems));
-        if (![items isKindOfClass:[NSArray class]]) {
-            printOut(@"null");
-            return;
-        }
-        NSMutableArray *out = [NSMutableArray array];
-        for (id item in (NSArray *)items) {
-            NSString *title = stringOrNil(callObjectGetter(item, @selector(title)));
-            if (!title) {
-                continue;
-            }
-            NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-            NSString *identifier = stringOrNil(callObjectGetter(item, @selector(identifier)));
-            if (identifier) {
-                dict[@"identifier"] = identifier;
-            }
-            dict[@"title"] = title;
-            NSString *artist = stringOrNil(callObjectGetter(item, @selector(trackArtistName)));
-            if (artist) {
-                dict[@"artist"] = artist;
-            }
-            NSString *album = stringOrNil(callObjectGetter(item, @selector(albumName)));
-            if (album) {
-                dict[@"album"] = album;
-            }
-            [out addObject:dict];
-        }
-        printOut(serializeJsonDictionarySafe(@{@"queueItems": out}, false));
-    } @catch (NSException *exception) {
-        (void)exception;
-        printOut(@"null");
+    Class requestClass = NSClassFromString(@"MRPlaybackQueueRequest");
+    if (!g_mediaRemote.requestNowPlayingPlaybackQueueSync || !requestClass
+        || ![requestClass respondsToSelector:@selector(defaultPlaybackQueueRequestWithRange:)]) {
+        printOut(JSON_NULL);
+        return;
     }
+    id request = [requestClass defaultPlaybackQueueRequestWithRange:NSMakeRange(0, QUEUE_MAX_LENGTH)];
+    if (!request) {
+        printOut(JSON_NULL);
+        return;
+    }
+    if ([request respondsToSelector:@selector(setIncludeMetadata:)]) {
+        [(MRPlaybackQueueRequest *)request setIncludeMetadata:YES];
+    }
+    if ([request respondsToSelector:@selector(setIncludeInfo:)]) {
+        [(MRPlaybackQueueRequest *)request setIncludeInfo:YES];
+    }
+    __block NSArray *result = nil;
+    __block BOOL finished = NO;
+    dispatch_group_t group = dispatch_group_create();
+    dispatch_group_enter(group);
+    g_mediaRemote.requestNowPlayingPlaybackQueueSync(request, g_serialdispatchQueue, ^(id queue, NSError *error) {
+        if (!error && queue && [queue respondsToSelector:@selector(contentItems)]) {
+            NSArray *items = [(MRPlaybackQueue *)queue contentItems];
+            NSMutableArray *out = [NSMutableArray array];
+            for (id item in items) {
+                NSDictionary *itemDict = queueItemDictionary(item);
+                if (itemDict) {
+                    [out addObject:itemDict];
+                }
+            }
+            result = [out copy];
+        }
+        finished = YES;
+        dispatch_group_leave(group);
+    });
+    long waitResult = dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, QUEUE_TIMEOUT_MILLIS * NSEC_PER_MSEC));
+    if (waitResult != 0 || !finished || !result) {
+        printOut(JSON_NULL);
+        return;
+    }
+    printOut(serializeJsonDictionarySafe(@{@"queueItems": result}, false));
 }
 
 void adapter_queue_env() {

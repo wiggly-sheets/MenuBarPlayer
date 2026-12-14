@@ -109,7 +109,7 @@ typedef void (*MRMediaRemoteSetPlaybackSpeed_t)(int speed);
 typedef void (*MRMediaRemoteSetElapsedTime_t)(double elapsedTime);
 typedef void (*MRMediaRemoteSetShuffleMode_t)(int mode);
 typedef void (*MRMediaRemoteSetRepeatMode_t)(int mode);
-typedef id (*MRMediaRemoteRequestNowPlayingPlaybackQueueSync_t)(id request);
+typedef void (*MRMediaRemoteRequestNowPlayingPlaybackQueueSync_t)(id request, dispatch_queue_t queue, void (^completionHandler)(id queue, NSError *error));
 
 extern CFStringRef MRMediaRemoteRegisterForNowPlayingNotifications;
 extern CFStringRef MRMediaRemoteUnregisterForNowPlayingNotifications;
