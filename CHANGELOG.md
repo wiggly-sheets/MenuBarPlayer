@@ -30,6 +30,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Settings reorder lists sized to their rows, no dead space at the bottom.
 - Queue panel no longer leaves the popover dead after closing: page state resets on dismiss, resize waits for layout, and stale queue-row frames no longer swallow clicks.
 - MPD queue list parses real playlistinfo output (file-first groups, Pos field) so upcoming tracks actually show.
+- Queue button greys out when the active source has no usable queue, e.g. Plexamp.
 - Apple Music shuffle state now reads correctly (the shuffle enabled property).
 - Up Next panel captions note shuffle and repeat-one state for MPD.
 

@@ -443,7 +443,7 @@ struct PopoverView: View {
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
-            .disabled(coordinator.activeSource == nil)
+            .disabled(!coordinator.activeQueueAvailable)
             .help("Show up next tracks")
             .accessibilityLabel("Up next")
             .background(popFrameReader("ctl-" + control.rawValue))

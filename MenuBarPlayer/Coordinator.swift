@@ -15,6 +15,9 @@ final class Coordinator: ObservableObject {
     @Published private(set) var activeSource: SourceID?
     @Published private(set) var sourceErrors: [SourceID: String] = [:]
     @Published private(set) var preferredSource: SourceID?
+    @Published private(set) var activeQueueAvailable = false
+    private var npQueueCapable = false
+    private var lastNPProbeIdentity: String?
 
     private var sources: [SourceID: any PlaybackSource] = [:]
     private var latest: [SourceID: PlaybackState] = [:]
@@ -176,6 +179,37 @@ final class Coordinator: ObservableObject {
         let nextSource = winner?.id
         if state != nextState { state = nextState }
         if activeSource != nextSource { activeSource = nextSource }
+        updateQueueAvailability(nextSource: nextSource, state: nextState)
+    }
+
+    private func updateQueueAvailability(nextSource: SourceID?, state: PlaybackState) {
+        let available: Bool
+        if hasMPDSource {
+            available = true
+        } else if nextSource == .mediaRemote {
+            available = npQueueCapable
+            if let track = state.track {
+                let identity = track.title + "|" + track.artist + "|" + track.album
+                if identity != lastNPProbeIdentity {
+                    lastNPProbeIdentity = identity
+                    if let mr = sources[.mediaRemote] as? MediaRemoteSource {
+                        mr.fetchQueue { [weak self] items in
+                            guard let self else { return }
+                            npQueueCapable = items.count > 1
+                            refreshQueueAvailability()
+                        }
+                    }
+                }
+            }
+        } else {
+            available = false
+        }
+        if activeQueueAvailable != available { activeQueueAvailable = available }
+    }
+
+    private func refreshQueueAvailability() {
+        let available = hasMPDSource || (activeSource == .mediaRemote && npQueueCapable)
+        if activeQueueAvailable != available { activeQueueAvailable = available }
     }
 
     private func rank(_ state: PlaybackState) -> Int {

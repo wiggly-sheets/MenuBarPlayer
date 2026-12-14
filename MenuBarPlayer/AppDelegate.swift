@@ -563,7 +563,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case "toggleRepeat":
                     let cur = coordinator.state.repeatMode ?? .off
                     coordinator.send(.setRepeat(cur == .off ? .all : cur == .all ? .one : .off))
-                case "queue": settings.popoverQueuePage = true
+                case "queue":
+                    if coordinator.activeQueueAvailable { settings.popoverQueuePage = true }
                 default: break
                 }
                 return
