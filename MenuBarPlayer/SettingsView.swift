@@ -123,7 +123,7 @@ struct SettingsView: View {
                 }
             }
             .disabled(!settings.menuBarVisualizer || settings.menuBarVisualizerStyle == .retro)
-            .help("Color for Spectrum, Mirror and Wave; Retro keeps its green, yellow and red segments. Cover art uses the album's dominant color. Accent follows the popover accent color.")
+            .help("Color for Spectrum, Mirror, Wave, Orbit and Scope; Retro keeps its green, yellow and red segments. Cover art uses the album's dominant color. Accent follows the popover accent color.")
             if settings.menuBarTintMode == .custom, settings.menuBarVisualizerStyle != .retro {
                 ColorPicker("Custom menu bar visualizer color", selection: Binding(
                     get: { AppSettings.color(fromHex: settings.menuBarCustomHex) },
@@ -207,7 +207,7 @@ struct SettingsView: View {
                 }
             }
             .disabled(!settings.popoverVisualizer || settings.popoverVisualizerStyle == .retro)
-            .help("Color for Spectrum, Mirror and Wave in the popover; Retro keeps its green, yellow and red segments.")
+            .help("Color for Spectrum, Mirror, Wave, Orbit and Scope in the popover; Retro keeps its green, yellow and red segments.")
             if settings.popoverTintMode == .custom, settings.popoverVisualizerStyle != .retro {
                 ColorPicker("Custom popover visualizer color", selection: Binding(
                     get: { AppSettings.color(fromHex: settings.popoverCustomHex) },
@@ -215,6 +215,12 @@ struct SettingsView: View {
                 ))
                 .disabled(!settings.popoverVisualizer)
             }
+            Picker("Seek bar style", selection: $settings.seekBarStyle) {
+                ForEach(SeekBarStyle.allCases) { style in
+                    Text(style.displayName).tag(style)
+                }
+            }
+            .help("Flat is a plain slider. Smooth waveform and Blocks draw audio peaks recorded during playback in this session; sections not played yet stay flat.")
             Picker("Accent", selection: $settings.accentModeRaw) {
                 Text("System").tag("system")
                 Text("Custom").tag("custom")

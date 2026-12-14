@@ -30,11 +30,16 @@ All notable changes to MenuBarPlayer are documented here.
 - Swinsian source (Settings > Sources) over AppleScript: queue browsing (display-only), shuffle and repeat including repeat-one.
 - Kodi source (Settings > Sources) over JSON-RPC: queue with click-to-jump, shuffle and repeat. Enable remote control over HTTP in Kodi and set host, port, username and password in Settings.
 - JRiver source (Settings > Sources) over the MCWS web interface: queue browsing (display-only), shuffle and repeat. Enable Media Network in JRiver and set host, port and credentials in Settings.
+- Beefweb source (Settings > Sources) for foobar2000 and DeaDBeeF over the plugin's HTTP API: queue with click-to-jump, shuffle and repeat. Install the Beefweb plugin in your player; the foobar2000 macOS build is pending upstream (v0.11).
+- Lyrion source (Settings > Sources) for Lyrion Media Server players over JSON-RPC: queue with click-to-jump, shuffle, repeat and repeat-one. Set host and port in Settings.
+- Emby source (Settings > Sources) over the Emby server API: queue browsing, shuffle and repeat including repeat-one. Paste an API key and server URL in Settings.
 - Now Playing shuffle turns back on in the flavour the player last reported (albums vs tracks) instead of always forcing tracks.
 - Queue availability is re-checked whenever the popover opens, so the Up Next button no longer depends on the last track change.
 - Auto source priority list (Settings > Sources): in automatic mode the first source with a session wins, playing or paused. Pinning a source in the popover still overrides. Off by default; enable in Settings > Sources.
 - Menu bar display while paused is configurable (Settings > Menu Bar): default, greyed out, app icon, or hidden.
 
+- Orbit and Scope visualizer styles (Settings > Menu Bar and Settings > Popover), inspired by retro demo-scene effects: spinning radial tunnel bars and a Lissajous oscilloscope driven by the live spectrum.
+- Seek bar style picker (Settings > Popover): Flat slider (default), Smooth waveform envelope, or Blocks. Waveform styles draw audio peaks recorded during this session's playback; sections not played yet stay flat until played through.
 ### Fixed
 
 - Auto priority list rows grey out while the priority toggle is off.

@@ -31,6 +31,30 @@ enum SpectrumBands {
     }
 }
 
+/// Bucketed peak recorder behind the waveform seek bar styles. Peaks are
+/// recorded from live tap audio as the track plays, so sections the user
+/// has not played yet stay flat — the shape is real playback history,
+/// never a precomputed claim about the whole file.
+enum WaveformBuckets {
+    static let count = 160
+
+    static func index(position: Double, duration: Double) -> Int? {
+        guard duration > 0, position.isFinite, duration.isFinite else { return nil }
+        let fraction = min(1, max(0, position / duration))
+        return min(count - 1, Int(fraction * Double(count)))
+    }
+
+    /// Returns peaks with the bucket at position raised to peak (never lowered).
+    static func recording(peaks: [Float], position: Double, duration: Double, peak: Float) -> [Float] {
+        guard let idx = index(position: position, duration: duration), peaks.indices.contains(idx) else { return peaks }
+        let value = min(1, max(0, peak))
+        guard value > peaks[idx] else { return peaks }
+        var updated = peaks
+        updated[idx] = value
+        return updated
+    }
+}
+
 /// Lock-protected ring buffer shared with the realtime IO proc.
 ///
 /// Fixed storage, no allocation and no shifting on the audio thread:
@@ -98,6 +122,11 @@ private final class SampleBox {
 final class SpectrumAnalyzer: ObservableObject {
     @Published private(set) var bands: [Float] = Array(repeating: 0, count: 16)
     @Published private(set) var isRunning = false
+    @Published private(set) var waveform: [Float] = Array(repeating: 0, count: WaveformBuckets.count)
+
+    private var waveformTrackKey = ""
+    private var waveformPosition: Double = 0
+    private var waveformDuration: Double?
 
     private let logger = Logger(subsystem: "com.zm.menubarplayer", category: "spectrum")
     private let box = SampleBox()
@@ -111,6 +140,19 @@ final class SpectrumAnalyzer: ObservableObject {
     private var sampleRate: Double = 48000
     private let fftSize = 1024
 
+
+    /// Feeds the waveform seek bar; called from the popover's 1 s loop with
+    /// the coordinator's current track and position. A new track key resets
+    /// the recorded peaks.
+    func notePlayback(trackKey: String, position: Double, duration: Double?) {
+        if trackKey != waveformTrackKey {
+            waveformTrackKey = trackKey
+            waveformDuration = nil
+            waveform = Array(repeating: 0, count: WaveformBuckets.count)
+        }
+        waveformPosition = position
+        if let duration, duration > 0 { waveformDuration = duration }
+    }
 
     func start() {
         guard ioProcID == nil else { return }
@@ -231,6 +273,11 @@ final class SpectrumAnalyzer: ObservableObject {
 
     private func drain() {
         let snapshot = box.take()
+        if !snapshot.isEmpty, let duration = waveformDuration {
+            let peak = snapshot.reduce(Float(0)) { max($0, abs($1)) }
+            let updated = WaveformBuckets.recording(peaks: waveform, position: waveformPosition, duration: duration, peak: peak)
+            if updated != waveform { waveform = updated }
+        }
         guard snapshot.count >= 256 else {
             decay()
             return

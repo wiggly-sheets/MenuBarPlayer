@@ -172,6 +172,7 @@ struct PopoverView: View {
                 outputDevices = AudioOutputDevices.outputs()
                 currentOutputID = AudioOutputDevices.currentID
                 volumeResolved = true
+                analyzer.notePlayback(trackKey: coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? "", position: coordinator.state.position, duration: coordinator.state.track?.duration)
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -295,18 +296,24 @@ struct PopoverView: View {
             let predicted = anchorPos + (coordinator.state.isPlaying ? context.date.timeIntervalSince(anchorDate) : 0)
             let shown = dragState.seek ?? seekValue ?? min(max(predicted, 0), duration)
             VStack(spacing: 2) {
-                Slider(
-                    value: Binding(
-                        get: { shown },
-                        set: { seekValue = $0 }
-                    ),
-                    in: 0...duration
-                ) { editing in
-                    if !editing, let value = seekValue {
-                        coordinator.send(.seek(value))
-                        seekValue = nil
-                        anchorPos = value
-                        anchorDate = Date()
+                Group {
+                    if settings.seekBarStyle == .flat {
+                        Slider(
+                            value: Binding(
+                                get: { shown },
+                                set: { seekValue = $0 }
+                            ),
+                            in: 0...duration
+                        ) { editing in
+                            if !editing, let value = seekValue {
+                                coordinator.send(.seek(value))
+                                seekValue = nil
+                                anchorPos = value
+                                anchorDate = Date()
+                            }
+                        }
+                    } else {
+                        waveformSeekBar(duration: duration, shown: shown)
                     }
                 }
                 .disabled(coordinator.activeSource == nil)
@@ -323,6 +330,84 @@ struct PopoverView: View {
                 .background(popFrameReader("popTime"))
             }
         }
+    }
+
+    /// Smooth-envelope or blocky seek bar. Draws peaks recorded during this
+    /// session's playback (see WaveformBuckets); unplayed sections stay
+    /// flat. Dragging seeks, same as the flat slider.
+    private func waveformSeekBar(duration: Double, shown: Double) -> some View {
+        GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+            let peaks = analyzer.waveform.isEmpty ? Array(repeating: Float(0), count: WaveformBuckets.count) : analyzer.waveform
+            Canvas { ctx, size in
+                let fraction = CGFloat(min(1, max(0, shown / max(duration, 0.01))))
+                if settings.seekBarStyle == .blocks {
+                    let n = max(1, peaks.count)
+                    let slot = size.width / CGFloat(n)
+                    for i in 0..<n {
+                        let h = max(1.5, CGFloat(peaks[i]) * (size.height - 2))
+                        let rect = CGRect(x: CGFloat(i) * slot + slot * 0.2, y: (size.height - h) / 2, width: max(1, slot * 0.6), height: h)
+                        let played = (CGFloat(i) + 0.5) / CGFloat(n) <= fraction
+                        ctx.fill(Path(rect), with: .color(played ? settings.accentColor : Color.secondary.opacity(0.35)))
+                    }
+                } else {
+                    let n = max(2, peaks.count)
+                    func smoothed(_ i: Int) -> CGFloat {
+                        let a = CGFloat(peaks[max(0, i - 1)])
+                        let b = CGFloat(peaks[min(peaks.count - 1, i)])
+                        let d = CGFloat(peaks[min(peaks.count - 1, i + 1)])
+                        return (a + b + d) / 3
+                    }
+                    let midY = size.height / 2
+                    let half = size.height / 2 - 1
+                    var upper: [CGPoint] = []
+                    upper.reserveCapacity(n)
+                    for i in 0..<n {
+                        let x = CGFloat(i) / CGFloat(n - 1) * size.width
+                        let h = max(0.75, smoothed(i) * half)
+                        upper.append(CGPoint(x: x, y: midY - h))
+                    }
+                    let shape = Path { path in
+                        path.move(to: upper[0])
+                        for i in 1..<upper.count {
+                            let mid = CGPoint(x: (upper[i - 1].x + upper[i].x) / 2, y: (upper[i - 1].y + upper[i].y) / 2)
+                            path.addQuadCurve(to: mid, control: upper[i - 1])
+                        }
+                        path.addLine(to: upper[upper.count - 1])
+                        for i in stride(from: upper.count - 1, through: 0, by: -1) {
+                            path.addLine(to: CGPoint(x: upper[i].x, y: size.height - upper[i].y))
+                        }
+                        path.closeSubpath()
+                    }
+                    ctx.fill(shape, with: .color(Color.secondary.opacity(0.35)))
+                    ctx.clip(to: Path(CGRect(x: 0, y: 0, width: size.width * fraction, height: size.height)))
+                    ctx.fill(shape, with: .color(settings.accentColor))
+                }
+                let x = size.width * fraction
+                ctx.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)), with: .color(Color.primary.opacity(0.7)))
+            }
+            .frame(width: width, height: 22)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let f = min(1, max(0, value.location.x / width))
+                        seekValue = Double(f) * duration
+                    }
+                    .onEnded { _ in
+                        if let value = seekValue {
+                            coordinator.send(.seek(value))
+                            seekValue = nil
+                            anchorPos = value
+                            anchorDate = Date()
+                        }
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel("Seek")
+            .accessibilityValue(Text(formatTime(shown)))
+        }
+        .frame(height: 22)
     }
 
     private var visibleControls: [TransportControl] {

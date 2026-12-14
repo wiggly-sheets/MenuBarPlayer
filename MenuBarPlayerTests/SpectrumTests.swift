@@ -39,4 +39,22 @@ struct SpectrumTests {
         #expect(peak == bin)
         #expect(abs(magnitudes[bin] - 0.5) < 0.02)
     }
+
+    @Test func waveformBucketIndexClampsToRange() {
+        #expect(WaveformBuckets.index(position: 0, duration: 200) == 0)
+        #expect(WaveformBuckets.index(position: 100, duration: 200) == WaveformBuckets.count / 2)
+        #expect(WaveformBuckets.index(position: 999, duration: 200) == WaveformBuckets.count - 1)
+        #expect(WaveformBuckets.index(position: -5, duration: 200) == 0)
+        #expect(WaveformBuckets.index(position: 10, duration: 0) == nil)
+    }
+
+    @Test func waveformRecordingMergesPeaksUpOnly() {
+        var peaks = Array(repeating: Float(0), count: WaveformBuckets.count)
+        peaks = WaveformBuckets.recording(peaks: peaks, position: 100, duration: 200, peak: 0.8)
+        #expect(peaks[WaveformBuckets.count / 2] == 0.8)
+        peaks = WaveformBuckets.recording(peaks: peaks, position: 100, duration: 200, peak: 0.2)
+        #expect(peaks[WaveformBuckets.count / 2] == 0.8)
+        let unchanged = WaveformBuckets.recording(peaks: peaks, position: 10, duration: 0, peak: 1)
+        #expect(unchanged == peaks)
+    }
 }

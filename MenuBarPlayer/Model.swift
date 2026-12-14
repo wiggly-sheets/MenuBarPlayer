@@ -205,7 +205,7 @@ enum PopoverMaterial: String, CaseIterable, Identifiable {
 }
 
 enum VisualizerStyle: String, CaseIterable, Identifiable, Sendable {
-    case spectrum, retro, wave, mirror
+    case spectrum, retro, wave, mirror, orbit, scope
     var id: String { rawValue }
     var displayName: String {
         switch self {
@@ -213,6 +213,8 @@ enum VisualizerStyle: String, CaseIterable, Identifiable, Sendable {
         case .retro: "Retro"
         case .wave: "Wave"
         case .mirror: "Mirror"
+        case .orbit: "Orbit"
+        case .scope: "Scope"
         }
     }
 }
@@ -226,6 +228,19 @@ enum VisualizerTintMode: String, CaseIterable, Identifiable, Sendable {
         case .artwork: "Cover art"
         case .accent: "Accent"
         case .custom: "Custom"
+        }
+    }
+}
+
+
+enum SeekBarStyle: String, CaseIterable, Identifiable, Sendable {
+    case flat, waveform, blocks
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .flat: "Flat"
+        case .waveform: "Smooth waveform"
+        case .blocks: "Blocks"
         }
     }
 }

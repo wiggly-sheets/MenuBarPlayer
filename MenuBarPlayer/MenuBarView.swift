@@ -21,9 +21,11 @@ struct VisualizerView: View {
 
     private var barWidth: CGFloat { style == .retro ? max(2.5, height * 0.16) : 2.5 }
     private var canvasWidth: CGFloat {
-        style == .wave
-            ? CGFloat(barCount) * 4.5
-            : CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
+        switch style {
+        case .wave: return CGFloat(barCount) * 4.5
+        case .orbit, .scope: return height * 1.5
+        default: return CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
+        }
     }
 
     var body: some View {
@@ -88,6 +90,45 @@ struct VisualizerView: View {
                 }
             }
             context.stroke(path, with: .color(tint), lineWidth: 1.5)
+        case .orbit:
+            // Retro tunnel: radial bars spinning around the centre.
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let maxRadius = min(size.width, size.height) / 2 - 1
+            let inner = maxRadius * 0.42
+            let segments = barCount * 3
+            let rotation = date.timeIntervalSinceReferenceDate * 0.9
+            for segment in 0..<segments {
+                let fraction = Double(segment) / Double(segments)
+                let index = min(barCount - 1, Int(fraction * Double(barCount)))
+                let length = 1 + CGFloat(levels[index]) * max(0, maxRadius - inner)
+                let angle = rotation + fraction * Double.pi * 2
+                let dx = cos(CGFloat(angle))
+                let dy = sin(CGFloat(angle))
+                var line = Path()
+                line.move(to: CGPoint(x: center.x + dx * inner, y: center.y + dy * inner))
+                line.addLine(to: CGPoint(x: center.x + dx * (inner + length), y: center.y + dy * (inner + length)))
+                context.stroke(line, with: .color(tint), lineWidth: 1.5)
+            }
+        case .scope:
+            // Lissajous oscilloscope: low bands steer X, high bands steer Y.
+            let highIndex = min(barCount - 1, barCount / 2)
+            let fx = 2.0 + Double(levels.isEmpty ? 0.5 : levels[0]) * 2.0
+            let fy = 3.0 + Double(levels.isEmpty ? 0.5 : levels[highIndex]) * 2.0
+            let ampX = Double(size.width / 2 - 1)
+            let ampY = Double(size.height / 2 - 1)
+            let phase = date.timeIntervalSinceReferenceDate * 1.7
+            let steps = 160
+            let scopePath = Path { path in
+                for step in 0...steps {
+                    let t = Double(step) / Double(steps) * Double.pi * 2
+                    let point = CGPoint(
+                        x: size.width / 2 + CGFloat(sin(t * fx + phase) * ampX),
+                        y: size.height / 2 + CGFloat(sin(t * fy) * ampY)
+                    )
+                    if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                }
+            }
+            context.stroke(scopePath, with: .color(tint), lineWidth: 1.25)
         }
     }
 

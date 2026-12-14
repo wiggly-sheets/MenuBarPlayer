@@ -64,6 +64,7 @@ final class AppSettings: ObservableObject {
         static let visualizerCustomHex = "visualizerCustomHex"
         static let menuBarVisualizerStyle = "menuBarVisualizerStyle"
         static let popoverVisualizerStyle = "popoverVisualizerStyle"
+        static let seekBarStyle = "seekBarStyle"
         static let menuBarTintMode = "menuBarTintMode"
         static let popoverTintMode = "popoverTintMode"
         static let menuBarCustomHex = "menuBarCustomHex"
@@ -193,12 +194,21 @@ final class AppSettings: ObservableObject {
     @Published var jriverHost: String { didSet { defaults.set(jriverHost, forKey: Key.jriverHost) } }
     @Published var jriverPort: Int { didSet { defaults.set(jriverPort, forKey: Key.jriverPort) } }
     @Published var jriverUsername: String { didSet { defaults.set(jriverUsername, forKey: Key.jriverUsername) } }
+    @Published var foobarEnabled: Bool { didSet { defaults.set(foobarEnabled, forKey: Key.foobarEnabled) } }
+    @Published var foobarHost: String { didSet { defaults.set(foobarHost, forKey: Key.foobarHost) } }
+    @Published var foobarPort: Int { didSet { defaults.set(foobarPort, forKey: Key.foobarPort) } }
+    @Published var lyrionEnabled: Bool { didSet { defaults.set(lyrionEnabled, forKey: Key.lyrionEnabled) } }
+    @Published var lyrionHost: String { didSet { defaults.set(lyrionHost, forKey: Key.lyrionHost) } }
+    @Published var lyrionPort: Int { didSet { defaults.set(lyrionPort, forKey: Key.lyrionPort) } }
+    @Published var embyEnabled: Bool { didSet { defaults.set(embyEnabled, forKey: Key.embyEnabled) } }
+    @Published var embyBaseURL: String { didSet { defaults.set(embyBaseURL, forKey: Key.embyBaseURL) } }
     @Published var spotifyAppPath: String { didSet { defaults.set(spotifyAppPath, forKey: Key.spotifyAppPath) } }
     @Published var preferredSourceRaw: String { didSet { defaults.set(preferredSourceRaw, forKey: Key.preferredSource) } }
     @Published var popoverMaterial: PopoverMaterial { didSet { defaults.set(popoverMaterial.rawValue, forKey: Key.popoverMaterial) } }
     @Published var adaptiveTint: Bool { didSet { defaults.set(adaptiveTint, forKey: Key.adaptiveTint) } }
     @Published var menuBarVisualizerStyle: VisualizerStyle { didSet { defaults.set(menuBarVisualizerStyle.rawValue, forKey: Key.menuBarVisualizerStyle) } }
     @Published var popoverVisualizerStyle: VisualizerStyle { didSet { defaults.set(popoverVisualizerStyle.rawValue, forKey: Key.popoverVisualizerStyle) } }
+    @Published var seekBarStyle: SeekBarStyle { didSet { defaults.set(seekBarStyle.rawValue, forKey: Key.seekBarStyle) } }
     @Published var menuBarTintMode: VisualizerTintMode { didSet { defaults.set(menuBarTintMode.rawValue, forKey: Key.menuBarTintMode) } }
     @Published var popoverTintMode: VisualizerTintMode { didSet { defaults.set(popoverTintMode.rawValue, forKey: Key.popoverTintMode) } }
     @Published var menuBarCustomHex: String { didSet { defaults.set(menuBarCustomHex, forKey: Key.menuBarCustomHex) } }
@@ -318,6 +328,15 @@ final class AppSettings: ObservableObject {
             Key.jriverHost: "127.0.0.1",
             Key.jriverPort: 52199,
             Key.jriverUsername: "",
+            Key.foobarEnabled: false,
+            Key.foobarHost: "127.0.0.1",
+            Key.foobarPort: 8880,
+            Key.lyrionEnabled: false,
+            Key.lyrionHost: "127.0.0.1",
+            Key.lyrionPort: 9000,
+            Key.embyEnabled: false,
+            Key.embyBaseURL: "http://127.0.0.1:8096",
+            Key.seekBarStyle: SeekBarStyle.flat.rawValue,
             Key.spotifyAppPath: "",
             Key.preferredSource: "",
             Key.popoverMaterial: PopoverMaterial.glass.rawValue,
@@ -411,6 +430,7 @@ final class AppSettings: ObservableObject {
         // in register(defaults:) so the legacy fallback can see absence.
         menuBarVisualizerStyle = VisualizerStyle(rawValue: defaults.string(forKey: Key.menuBarVisualizerStyle) ?? defaults.string(forKey: Key.visualizerStyle) ?? "") ?? .spectrum
         popoverVisualizerStyle = VisualizerStyle(rawValue: defaults.string(forKey: Key.popoverVisualizerStyle) ?? defaults.string(forKey: Key.visualizerStyle) ?? "") ?? .spectrum
+        seekBarStyle = SeekBarStyle(rawValue: defaults.string(forKey: Key.seekBarStyle) ?? "") ?? .flat
         menuBarTintMode = VisualizerTintMode(rawValue: defaults.string(forKey: Key.menuBarTintMode) ?? defaults.string(forKey: Key.visualizerTintMode) ?? "") ?? .primary
         popoverTintMode = VisualizerTintMode(rawValue: defaults.string(forKey: Key.popoverTintMode) ?? defaults.string(forKey: Key.visualizerTintMode) ?? "") ?? .primary
         menuBarCustomHex = defaults.string(forKey: Key.menuBarCustomHex) ?? defaults.string(forKey: Key.visualizerCustomHex) ?? "FFFFFF"
