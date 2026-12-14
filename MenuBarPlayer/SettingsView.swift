@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var mpdPasswordDraft = ""
     @State private var vlcPasswordDraft = ""
     @State private var jellyfinTokenDraft = ""
+    @State private var kodiPasswordDraft = ""
 
     var body: some View {
         TabView {
@@ -31,7 +32,7 @@ struct SettingsView: View {
         }
         .frame(width: 520)
         .onDisappear { stopShortcutRecording() }
-        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? ""; jellyfinTokenDraft = JellyfinKeychain.token() ?? "" }
+        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? ""; jellyfinTokenDraft = JellyfinKeychain.token() ?? ""; kodiPasswordDraft = KodiKeychain.password() ?? "" }
     }
 
     private var behaviorTab: some View {
@@ -285,7 +286,7 @@ struct SettingsView: View {
                 }
                 .onMove { from, to in settings.sourcePriority.move(fromOffsets: from, toOffset: to) }
             }
-            .frame(height: 240)
+            .frame(height: 264)
             .opacity(settings.sourcePriorityEnabled ? 1 : 0.45)
             .disabled(!settings.sourcePriorityEnabled)
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
@@ -374,6 +375,21 @@ struct SettingsView: View {
             Toggle("Swinsian", isOn: $settings.swinsianEnabled)
                 .help("Control Swinsian over AppleScript, including its playback queue (display-only).")
             sourceError(.swinsian)
+            Toggle("Kodi", isOn: $settings.kodiEnabled)
+                .help("Control Kodi over its JSON-RPC HTTP interface. Enable remote control over HTTP in Kodi settings; set a username/password there if required.")
+            if settings.kodiEnabled {
+                HStack {
+                    TextField("Host", text: $settings.kodiHost).frame(width: 160)
+                    TextField("Port", value: $settings.kodiPort, format: .number).frame(width: 70)
+                    TextField("Username", text: $settings.kodiUsername).frame(width: 110)
+                }
+                HStack {
+                    SecureField("Password (blank for none)", text: $kodiPasswordDraft)
+                    Button("Save") { _ = KodiKeychain.save(kodiPasswordDraft) }
+                        .help("Stored in Keychain. Leave blank and save to remove.")
+                }
+            }
+            sourceError(.kodi)
             Button("Copy diagnostics") { copyDiagnostics() }
                 .help("Copies app version, source states and toggles — paste into a bug report.")
         }
@@ -468,7 +484,7 @@ struct SettingsView: View {
         var lines = [
             "MenuBarPlayer \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")",
             ProcessInfo.processInfo.operatingSystemVersionString,
-            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled), mpv: \(settings.mpvEnabled), VLC: \(settings.vlcEnabled), Jellyfin: \(settings.jellyfinEnabled), Plexamp: \(settings.plexampEnabled), IINA: \(settings.iinaEnabled), Swinsian: \(settings.swinsianEnabled)",
+            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled), mpv: \(settings.mpvEnabled), VLC: \(settings.vlcEnabled), Jellyfin: \(settings.jellyfinEnabled), Plexamp: \(settings.plexampEnabled), IINA: \(settings.iinaEnabled), Swinsian: \(settings.swinsianEnabled), Kodi: \(settings.kodiEnabled)",
             "Launch at login: \(settings.launchAtLogin)",
             "Popover shortcut: \(settings.hotKeyDisplay.isEmpty ? "none" : settings.hotKeyDisplay)",
             "Play/pause shortcut: \(settings.playPauseHotKeyDisplay.isEmpty ? "none" : settings.playPauseHotKeyDisplay)",

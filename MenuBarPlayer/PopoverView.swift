@@ -234,6 +234,7 @@ struct PopoverView: View {
         case .plexamp: return settings.plexampEnabled
         case .iina: return settings.iinaEnabled
         case .swinsian: return settings.swinsianEnabled
+        case .kodi: return settings.kodiEnabled
         }
     }
 

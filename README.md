@@ -73,6 +73,9 @@ to reach Settings while it is hidden.
 - **Swinsian** over AppleScript (Settings > Sources): now playing, shuffle,
   repeat and playback-queue browsing (display-only; Swinsian has no clean
   jump-to-queue-item command).
+- **Kodi** over its JSON-RPC HTTP interface (Settings > Sources): queue
+  with click-to-jump, shuffle and repeat. Enable remote control over HTTP
+  in Kodi and set host, port, username and password in Settings.
 
 A playback coordinator picks the active session: a playing source wins over a
 paused one, a paused one over a stopped one, and the newest update wins a

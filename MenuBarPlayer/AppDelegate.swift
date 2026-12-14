@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var currentJellyfinConfig = ""
     private var currentPlexampConfig = ""
     private var currentIINAConfig = ""
+    private var currentKodiConfig = ""
     private var keyMonitor: Any?
     private var controlFrames: [String: CGRect] = [:]
     private var popoverFrames: [String: CGRect] = [:]
@@ -696,6 +697,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .plexamp: return settings.plexampEnabled
         case .iina: return settings.iinaEnabled
         case .swinsian: return settings.swinsianEnabled
+        case .kodi: return settings.kodiEnabled
         }
     }
     /// Adaptive tint: surface tinted from the album cover. Translucent
@@ -1176,6 +1178,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
+        settings.$kodiEnabled
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$kodiUsername
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$kodiHost.combineLatest(settings.$kodiPort)
+            .dropFirst()
+            .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
         settings.$popoverQueuePage
             .dropFirst()
             .sink { [weak self] _ in
@@ -1364,6 +1388,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if coordinator.isAttached(.iina) {
             coordinator.detach(.iina)
             currentIINAConfig = ""
+        }
+        let kodiPort = settings.kodiPort == 0 ? 8080 : settings.kodiPort
+        let desiredKodiConfig = "\(settings.kodiHost):\(kodiPort):\(settings.kodiUsername)"
+        if settings.kodiEnabled {
+            if coordinator.isAttached(.kodi) && currentKodiConfig != desiredKodiConfig {
+                coordinator.detach(.kodi)
+            }
+            if !coordinator.isAttached(.kodi) {
+                coordinator.attach(KodiSource(host: settings.kodiHost, port: kodiPort, username: settings.kodiUsername))
+                currentKodiConfig = desiredKodiConfig
+            }
+        } else if coordinator.isAttached(.kodi) {
+            coordinator.detach(.kodi)
+            currentKodiConfig = ""
         }
     }
 

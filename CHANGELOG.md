@@ -28,6 +28,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Plexamp source (Settings > Sources) over the Companion API on this Mac: queue with click-to-jump, shuffle and repeat. Queue details are read from Plexamp's local PlayQueue file.
 - IINA source (Settings > Sources) over the mpv IPC socket: queue with click-to-jump, shuffle, repeat and repeat-one. Enable the socket in IINA Preferences > Advanced (--input-ipc-server) and set its path in Settings.
 - Swinsian source (Settings > Sources) over AppleScript: queue browsing (display-only), shuffle and repeat including repeat-one.
+- Kodi source (Settings > Sources) over JSON-RPC: queue with click-to-jump, shuffle and repeat. Enable remote control over HTTP in Kodi and set host, port, username and password in Settings.
 - Now Playing shuffle turns back on in the flavour the player last reported (albums vs tracks) instead of always forcing tracks.
 - Queue availability is re-checked whenever the popover opens, so the Up Next button no longer depends on the last track change.
 - Auto source priority list (Settings > Sources): in automatic mode the first source with a session wins, playing or paused. Pinning a source in the popover still overrides. Off by default; enable in Settings > Sources.
