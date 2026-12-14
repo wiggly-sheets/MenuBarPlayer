@@ -369,7 +369,7 @@ final class AppleScriptSource: PlaybackSource {
                 end timeout
             end tell
             """
-        case .mpd, .mediaRemote:
+        case .mpd, .mediaRemote, .mpv, .vlc:
             return ""
         }
     }

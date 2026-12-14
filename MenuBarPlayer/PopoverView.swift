@@ -228,6 +228,8 @@ struct PopoverView: View {
         case .spotify: return settings.spotifyEnabled
         case .appleMusic: return settings.musicEnabled
         case .mpd: return settings.mpdEnabled
+        case .mpv: return settings.mpvEnabled
+        case .vlc: return settings.vlcEnabled
         }
     }
 

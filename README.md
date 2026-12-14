@@ -53,6 +53,13 @@ to reach Settings while it is hidden.
 - **MPD** over TCP (polls every 2 seconds, keeps one connection and
   reconnects automatically). Set host and port in Settings; default is
   `127.0.0.1:6600`.
+- **mpv** over its IPC unix socket (Settings > Sources). Start mpv with
+  `--input-ipc-server=<path>` and set the same path in Settings. Queue
+  browsing with click-to-jump, shuffle and repeat (including repeat one).
+- **VLC** over its HTTP web interface (Settings > Sources). Enable the web
+  interface in VLC, then set host, port and password in Settings (password
+  stored in Keychain). Same control set: queue with click-to-jump, shuffle
+  and repeat (including repeat one).
 
 A playback coordinator picks the active session: a playing source wins over a
 paused one, a paused one over a stopped one, and the newest update wins a
@@ -68,7 +75,7 @@ still honours, and the helper streams now-playing information back as JSON
 and sends transport commands. Verified live on macOS 27.2.1 against Plexamp;
 IINA, VLC, QuickTime and browsers publish to the same session.
 
-MPD cover art and volume, queue browsing and lyrics are out of scope for now.
+MPD cover art and volume, and lyrics are out of scope for now.
 
 ## Build
 

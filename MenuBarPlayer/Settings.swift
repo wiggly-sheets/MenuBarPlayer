@@ -27,6 +27,11 @@ final class AppSettings: ObservableObject {
         static let mpdHost = "mpdHost"
         static let mpdPort = "mpdPort"
         static let mediaRemoteEnabled = "mediaRemoteEnabled"
+        static let mpvEnabled = "mpvEnabled"
+        static let mpvSocketPath = "mpvSocketPath"
+        static let vlcEnabled = "vlcEnabled"
+        static let vlcHost = "vlcHost"
+        static let vlcPort = "vlcPort"
         static let spotifyAppPath = "spotifyAppPath"
         static let preferredSource = "preferredSource"
         static let popoverMaterial = "popoverMaterial"
@@ -147,6 +152,11 @@ final class AppSettings: ObservableObject {
     @Published var mpdHost: String { didSet { defaults.set(mpdHost, forKey: Key.mpdHost) } }
     @Published var mpdPort: Int { didSet { defaults.set(mpdPort, forKey: Key.mpdPort) } }
     @Published var mediaRemoteEnabled: Bool { didSet { defaults.set(mediaRemoteEnabled, forKey: Key.mediaRemoteEnabled) } }
+    @Published var mpvEnabled: Bool { didSet { defaults.set(mpvEnabled, forKey: Key.mpvEnabled) } }
+    @Published var mpvSocketPath: String { didSet { defaults.set(mpvSocketPath, forKey: Key.mpvSocketPath) } }
+    @Published var vlcEnabled: Bool { didSet { defaults.set(vlcEnabled, forKey: Key.vlcEnabled) } }
+    @Published var vlcHost: String { didSet { defaults.set(vlcHost, forKey: Key.vlcHost) } }
+    @Published var vlcPort: Int { didSet { defaults.set(vlcPort, forKey: Key.vlcPort) } }
     @Published var spotifyAppPath: String { didSet { defaults.set(spotifyAppPath, forKey: Key.spotifyAppPath) } }
     @Published var preferredSourceRaw: String { didSet { defaults.set(preferredSourceRaw, forKey: Key.preferredSource) } }
     @Published var popoverMaterial: PopoverMaterial { didSet { defaults.set(popoverMaterial.rawValue, forKey: Key.popoverMaterial) } }
@@ -202,7 +212,7 @@ final class AppSettings: ObservableObject {
     }
 
     static func parsePriority(_ raw: String?) -> [SourceID] {
-        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd]
+        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc]
         guard let raw, !raw.isEmpty else { return fallback }
         var parsed = raw.split(separator: ",").compactMap { SourceID(rawValue: String($0)) }
         for id in fallback where !parsed.contains(id) { parsed.append(id) }
@@ -253,6 +263,11 @@ final class AppSettings: ObservableObject {
             Key.mpdHost: "127.0.0.1",
             Key.mpdPort: 6600,
             Key.mediaRemoteEnabled: true,
+            Key.mpvEnabled: false,
+            Key.mpvSocketPath: "/tmp/mpv-socket",
+            Key.vlcEnabled: false,
+            Key.vlcHost: "127.0.0.1",
+            Key.vlcPort: 8080,
             Key.spotifyAppPath: "",
             Key.preferredSource: "",
             Key.popoverMaterial: PopoverMaterial.glass.rawValue,
@@ -310,6 +325,11 @@ final class AppSettings: ObservableObject {
         mpdHost = defaults.string(forKey: Key.mpdHost) ?? "127.0.0.1"
         mpdPort = defaults.integer(forKey: Key.mpdPort)
         mediaRemoteEnabled = defaults.bool(forKey: Key.mediaRemoteEnabled)
+        mpvEnabled = defaults.bool(forKey: Key.mpvEnabled)
+        mpvSocketPath = defaults.string(forKey: Key.mpvSocketPath) ?? "/tmp/mpv-socket"
+        vlcEnabled = defaults.bool(forKey: Key.vlcEnabled)
+        vlcHost = defaults.string(forKey: Key.vlcHost) ?? "127.0.0.1"
+        vlcPort = defaults.integer(forKey: Key.vlcPort)
         spotifyAppPath = defaults.string(forKey: Key.spotifyAppPath) ?? ""
         preferredSourceRaw = defaults.string(forKey: Key.preferredSource) ?? ""
         popoverMaterial = PopoverMaterial(rawValue: defaults.string(forKey: Key.popoverMaterial) ?? "") ?? .glass

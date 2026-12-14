@@ -1,0 +1,65 @@
+import Foundation
+import Testing
+
+@testable import MenuBarPlayer
+
+@Suite("VLC wire")
+struct VLCWireTests {
+    private let playingXML = """
+    <root><state>playing</state><time>7</time><length>180</length>    <random>true</random><loop>false</loop><repeat>true</repeat><currentplid>3</currentplid>    <information><category name="meta"><info name="title">Song</info>    <info name="artist">Band</info><info name="album">Record</info></category></information></root>
+    """
+
+    @Test func parsesStatusAndBuildsState() {
+        let (scalars, meta) = VLCWire.parseStatus(playingXML)
+        #expect(scalars["state"] == "playing")
+        #expect(meta["title"] == "Song")
+        let state = VLCWire.state(scalars: scalars, meta: meta, currentName: nil)
+        #expect(state?.status == .playing)
+        #expect(state?.track?.title == "Song")
+        #expect(state?.track?.artist == "Band")
+        #expect(state?.track?.album == "Record")
+        #expect(state?.position == 7)
+        #expect(state?.track?.duration == 180)
+        #expect(state?.shuffle == true)
+        #expect(state?.repeatMode == .one)
+    }
+
+    @Test func stoppedHasNoState() {
+        let (scalars, meta) = VLCWire.parseStatus("<root><state>stopped</state></root>")
+        #expect(VLCWire.state(scalars: scalars, meta: meta, currentName: "x.wav") == nil)
+    }
+
+    @Test func loopMeansRepeatAllAndTitleFallsBackToLeafName() {
+        let state = VLCWire.state(
+            scalars: ["state": "paused", "loop": "true", "repeat": "false", "random": "false"],
+            meta: ["title": ""],
+            currentName: "leaf name.wav")
+        #expect(state?.repeatMode == .all)
+        #expect(state?.status == .paused)
+        #expect(state?.shuffle == false)
+        #expect(state?.track?.title == "leaf name.wav")
+    }
+
+    @Test func parsesPlaylistLeavesUnderPlaylistNodeOnly() {
+        let xml = """
+        <node id="1" name="Playlist"><leaf id="2" name="first.wav" duration="100"/>        <leaf id="3" name="Song B" current="current"/></node>
+        """
+        let leaves = VLCWire.parsePlaylist(xml)
+        #expect(leaves.map(\.id) == [2, 3])
+        #expect(leaves.map(\.name) == ["first.wav", "Song B"])
+    }
+
+    @Test func queueItemsMarkCurrentByLeafID() {
+        let leaves = [
+            VLCWire.Leaf(id: 2, name: "first.wav", duration: 100),
+            VLCWire.Leaf(id: 3, name: "Song B", duration: nil),
+        ]
+        let items = VLCWire.queueItems(leaves: leaves, currentLeafID: 3)
+        #expect(items.count == 2)
+        #expect(items[0].isCurrent == false)
+        #expect(items[1].isCurrent == true)
+        #expect(items[1].position == 1)
+        let none = VLCWire.queueItems(leaves: leaves, currentLeafID: nil)
+        #expect(none.allSatisfy { !$0.isCurrent })
+    }
+}

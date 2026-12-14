@@ -13,6 +13,7 @@ struct SettingsView: View {
 
     private var recordingShortcut: Bool { recordingTarget != nil }
     @State private var mpdPasswordDraft = ""
+    @State private var vlcPasswordDraft = ""
 
     var body: some View {
         TabView {
@@ -29,7 +30,7 @@ struct SettingsView: View {
         }
         .frame(width: 520)
         .onDisappear { stopShortcutRecording() }
-        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? "" }
+        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? "" }
     }
 
     private var behaviorTab: some View {
@@ -283,7 +284,7 @@ struct SettingsView: View {
                 }
                 .onMove { from, to in settings.sourcePriority.move(fromOffsets: from, toOffset: to) }
             }
-            .frame(height: 120)
+            .frame(height: 144)
             .opacity(settings.sourcePriorityEnabled ? 1 : 0.45)
             .disabled(!settings.sourcePriorityEnabled)
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
@@ -327,6 +328,28 @@ struct SettingsView: View {
                 }
             }
             sourceError(.mpd)
+            Toggle("mpv", isOn: $settings.mpvEnabled)
+                .help("Connect to a running mpv over its IPC socket. Start mpv with --input-ipc-server=<path>.")
+            if settings.mpvEnabled {
+                TextField("Socket path", text: $settings.mpvSocketPath)
+            }
+            sourceError(.mpv)
+            Toggle("VLC", isOn: $settings.vlcEnabled)
+                .help("Connect to VLC over its HTTP web interface. Enable the web interface in VLC and set its password here.")
+            if settings.vlcEnabled {
+                HStack {
+                    TextField("Host", text: $settings.vlcHost)
+                        .frame(width: 160)
+                    TextField("Port", value: $settings.vlcPort, format: .number.grouping(.never))
+                        .frame(width: 70)
+                }
+                HStack {
+                    SecureField("Password (blank for none)", text: $vlcPasswordDraft)
+                    Button("Save") { _ = VLCKeychain.save(vlcPasswordDraft) }
+                        .help("Stored in Keychain. Leave blank and save to remove.")
+                }
+            }
+            sourceError(.vlc)
             Button("Copy diagnostics") { copyDiagnostics() }
                 .help("Copies app version, source states and toggles — paste into a bug report.")
         }
@@ -421,7 +444,7 @@ struct SettingsView: View {
         var lines = [
             "MenuBarPlayer \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")",
             ProcessInfo.processInfo.operatingSystemVersionString,
-            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled)",
+            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled), mpv: \(settings.mpvEnabled), VLC: \(settings.vlcEnabled)",
             "Launch at login: \(settings.launchAtLogin)",
             "Popover shortcut: \(settings.hotKeyDisplay.isEmpty ? "none" : settings.hotKeyDisplay)",
             "Play/pause shortcut: \(settings.playPauseHotKeyDisplay.isEmpty ? "none" : settings.playPauseHotKeyDisplay)",

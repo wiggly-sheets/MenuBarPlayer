@@ -133,6 +133,8 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
     case spotify
     case appleMusic
     case mediaRemote
+    case mpv
+    case vlc
 
     var id: String { rawValue }
 
@@ -142,6 +144,8 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         case .spotify: "Spotify"
         case .appleMusic: "Apple Music"
         case .mediaRemote: "Now Playing"
+        case .mpv: "mpv"
+        case .vlc: "VLC"
         }
     }
 
@@ -151,6 +155,8 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         case .spotify: "music.note"
         case .appleMusic: "music.quarternote.3"
         case .mediaRemote: "waveform"
+        case .mpv: "play.rectangle.on.rectangle"
+        case .vlc: "cone"
         }
     }
 }

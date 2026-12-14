@@ -88,6 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var popover: NSPopover?
     private var cancellables: Set<AnyCancellable> = []
     private var currentMPDConfig = ""
+    private var currentMPVConfig = ""
+    private var currentVLCConfig = ""
     private var keyMonitor: Any?
     private var controlFrames: [String: CGRect] = [:]
     private var popoverFrames: [String: CGRect] = [:]
@@ -685,6 +687,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .spotify: return settings.spotifyEnabled
         case .appleMusic: return settings.musicEnabled
         case .mpd: return settings.mpdEnabled
+        case .mpv: return settings.mpvEnabled
+        case .vlc: return settings.vlcEnabled
         }
     }
     /// Adaptive tint: surface tinted from the album cover. Translucent
@@ -1098,6 +1102,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
+        settings.$mpvEnabled.merge(with: settings.$vlcEnabled)
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$mpvSocketPath
+            .dropFirst()
+            .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$vlcHost.combineLatest(settings.$vlcPort)
+            .dropFirst()
+            .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
         settings.$popoverQueuePage
             .dropFirst()
             .sink { [weak self] _ in
@@ -1221,6 +1248,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if coordinator.isAttached(.mpd) {
             coordinator.detach(.mpd)
             currentMPDConfig = ""
+        }
+
+        let desiredMPVConfig = settings.mpvSocketPath
+        if settings.mpvEnabled {
+            if coordinator.isAttached(.mpv) && currentMPVConfig != desiredMPVConfig {
+                coordinator.detach(.mpv)
+            }
+            if !coordinator.isAttached(.mpv) {
+                coordinator.attach(MPVSource(socketPath: settings.mpvSocketPath))
+                currentMPVConfig = desiredMPVConfig
+            }
+        } else if coordinator.isAttached(.mpv) {
+            coordinator.detach(.mpv)
+            currentMPVConfig = ""
+        }
+
+        let vlcPort = settings.vlcPort == 0 ? 8080 : settings.vlcPort
+        let desiredVLCConfig = "\(settings.vlcHost):\(vlcPort)"
+        if settings.vlcEnabled {
+            if coordinator.isAttached(.vlc) && currentVLCConfig != desiredVLCConfig {
+                coordinator.detach(.vlc)
+            }
+            if !coordinator.isAttached(.vlc) {
+                coordinator.attach(VLCSource(host: settings.vlcHost, port: vlcPort))
+                currentVLCConfig = desiredVLCConfig
+            }
+        } else if coordinator.isAttached(.vlc) {
+            coordinator.detach(.vlc)
+            currentVLCConfig = ""
         }
     }
 
