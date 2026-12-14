@@ -49,18 +49,18 @@ struct PopoverView: View {
                 artworkView
                 VStack(spacing: 1) {
                     Text(track.title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.title3.weight(.semibold))
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                     if !track.artist.isEmpty {
                         Text(track.artist)
-                            .font(.system(size: 13))
+                            .font(.callout)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     if !track.album.isEmpty {
                         Text(track.album)
-                            .font(.system(size: 11.5))
+                            .font(.subheadline)
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
@@ -149,7 +149,7 @@ struct PopoverView: View {
                 Spacer()
                 Button { onOpenSettings?() } label: {
                     Image(systemName: "gearshape.fill").font(.system(size: 13))
-                        .frame(width: 26, height: 26)
+                        .frame(width: 28, height: 28)
                         .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(gearHovered ? 0.1 : 0)))
                         .onHover { gearHovered = $0 }
                 }
@@ -158,7 +158,7 @@ struct PopoverView: View {
                 .background(popFrameReader("popGear"))
                 Button { onQuit?() } label: {
                     Image(systemName: "power").font(.system(size: 13))
-                        .frame(width: 26, height: 26)
+                        .frame(width: 28, height: 28)
                         .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(powerHovered ? 0.1 : 0)))
                         .onHover { powerHovered = $0 }
                 }

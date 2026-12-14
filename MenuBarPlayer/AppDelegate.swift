@@ -535,7 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let window = NSWindow(contentViewController: controller)
             window.title = "Settings"
             window.styleMask = [.titled, .closable, .resizable]
-            window.setContentSize(NSSize(width: 460, height: 520))
+            window.setContentSize(NSSize(width: 540, height: 520))
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window
