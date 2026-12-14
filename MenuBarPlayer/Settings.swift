@@ -43,6 +43,11 @@ final class AppSettings: ObservableObject {
         static let hotKeyKeyCode = "popoverHotKeyKeyCode"
         static let hotKeyModifiers = "popoverHotKeyModifiers"
         static let hotKeyDisplay = "popoverHotKeyDisplay"
+        static let titleWidth = "titleWidth"
+        static let timeDisplayMode = "timeDisplayMode"
+        static let statusClickAction = "statusClickAction"
+        static let scrollWheelVolume = "scrollWheelVolume"
+        static let notificationsEnabled = "notificationsEnabled"
     }
 
     private let defaults = UserDefaults.standard
@@ -56,6 +61,13 @@ final class AppSettings: ObservableObject {
     @Published var menuBarVisualizer: Bool { didSet { defaults.set(menuBarVisualizer, forKey: Key.menuBarVisualizer) } }
     @Published var popoverVisualizer: Bool { didSet { defaults.set(popoverVisualizer, forKey: Key.popoverVisualizer) } }
     @Published var popoverMarquee: Bool { didSet { defaults.set(popoverMarquee, forKey: Key.popoverMarquee) } }
+    @Published var titleWidth: Int { didSet { defaults.set(titleWidth, forKey: Key.titleWidth) } }
+    @Published var timeDisplayMode: TimeDisplayMode { didSet { defaults.set(timeDisplayMode.rawValue, forKey: Key.timeDisplayMode) } }
+    @Published var statusClickAction: StatusClickAction { didSet { defaults.set(statusClickAction.rawValue, forKey: Key.statusClickAction) } }
+    @Published var scrollWheelVolume: Bool { didSet { defaults.set(scrollWheelVolume, forKey: Key.scrollWheelVolume) } }
+    @Published var notificationsEnabled: Bool { didSet { defaults.set(notificationsEnabled, forKey: Key.notificationsEnabled) } }
+    /// Transient: user tapped the time labels in toggle mode.
+    @Published var timeDisplayFlipped = false
     @Published var autoHide: Bool { didSet { defaults.set(autoHide, forKey: Key.autoHide) } }
     @Published var showMenuBarItem: Bool { didSet { defaults.set(showMenuBarItem, forKey: Key.showMenuBarItem) } }
     private var suppressLaunchApply = false
@@ -154,6 +166,11 @@ final class AppSettings: ObservableObject {
             Key.marquee: false,
             Key.showControls: false,
             Key.popoverMarquee: false,
+            Key.titleWidth: 170,
+            Key.timeDisplayMode: TimeDisplayMode.elapsed.rawValue,
+            Key.statusClickAction: StatusClickAction.popover.rawValue,
+            Key.scrollWheelVolume: true,
+            Key.notificationsEnabled: false,
             Key.autoHide: false,
             Key.spotifyEnabled: true,
             Key.musicEnabled: true,
@@ -198,6 +215,11 @@ final class AppSettings: ObservableObject {
             popoverVisualizer = true
         }
         popoverMarquee = defaults.bool(forKey: Key.popoverMarquee)
+        titleWidth = defaults.integer(forKey: Key.titleWidth)
+        timeDisplayMode = TimeDisplayMode(rawValue: defaults.string(forKey: Key.timeDisplayMode) ?? "") ?? .elapsed
+        statusClickAction = StatusClickAction(rawValue: defaults.string(forKey: Key.statusClickAction) ?? "") ?? .popover
+        scrollWheelVolume = defaults.object(forKey: Key.scrollWheelVolume) == nil ? true : defaults.bool(forKey: Key.scrollWheelVolume)
+        notificationsEnabled = defaults.bool(forKey: Key.notificationsEnabled)
         autoHide = defaults.bool(forKey: Key.autoHide)
         spotifyEnabled = defaults.bool(forKey: Key.spotifyEnabled)
         musicEnabled = defaults.bool(forKey: Key.musicEnabled)

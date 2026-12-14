@@ -39,6 +39,16 @@ struct SettingsView: View {
                 .help("Turn off to remove the item from the menu bar entirely. Open the popover with the shortcut below instead.")
             Toggle("Hide menu bar item when no track is loaded", isOn: $settings.autoHide)
                 .help("Reopen MenuBarPlayer from Finder or Launchpad to reach Settings while the item is hidden.")
+            Picker("Menu bar click action", selection: $settings.statusClickAction) {
+                ForEach(StatusClickAction.allCases) { action in
+                    Text(action.displayName).tag(action)
+                }
+            }
+            .help("What clicking the menu bar item does. Play / pause and Open source app fall back to opening the popover when nothing is playing.")
+            Toggle("Scroll on menu bar item changes volume", isOn: $settings.scrollWheelVolume)
+                .help("Scroll while hovering the menu bar item to change system volume.")
+            Toggle("Notify on track change", isOn: $settings.notificationsEnabled)
+                .help("Posts a notification with the song and album cover when the track changes.")
             HStack {
                 Text("Popover shortcut")
                 Spacer()
@@ -81,6 +91,15 @@ struct SettingsView: View {
             .disabled(!settings.showTitle)
             Toggle("Scroll long titles", isOn: $settings.marquee)
                 .disabled(!settings.showTitle)
+            HStack {
+                Text("Title width")
+                Slider(value: Binding(get: { Double(settings.titleWidth) }, set: { settings.titleWidth = Int($0) }), in: 90...280, step: 10)
+                Text("\(settings.titleWidth) pt")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .disabled(!settings.showTitle)
+            .help("How wide the scrolling track title in the menu bar can grow. Only applies while Track title is on.")
             Toggle("Transport controls", isOn: $settings.showControls)
             Toggle("Menu bar visualizer", isOn: $settings.menuBarVisualizer)
             Picker("Menu bar visualizer style", selection: $settings.menuBarVisualizerStyle) {
@@ -121,6 +140,12 @@ struct SettingsView: View {
                 .help("Tints the popover surface from the album cover. Works with every material; grey covers tint only faintly.")
             Toggle("Scroll long song title", isOn: $settings.popoverMarquee)
                 .help("Scrolls a song title that is too wide for the popover instead of truncating it at the end.")
+            Picker("Time display", selection: $settings.timeDisplayMode) {
+                ForEach(TimeDisplayMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .help("Elapsed counts up from zero. Remaining counts down from the track length. Tap to toggle starts elapsed and flips when you click the time.")
             Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
             Picker("Popover visualizer style", selection: $settings.popoverVisualizerStyle) {
                 ForEach(VisualizerStyle.allCases) { style in

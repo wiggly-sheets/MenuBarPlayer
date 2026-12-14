@@ -7,6 +7,9 @@ enum PlaybackCommand: Equatable, Sendable {
     case next
     case previous
     case seek(TimeInterval)
+    case seekRelative(TimeInterval)
+    case setShuffle(Bool)
+    case setRepeat(RepeatMode)
 }
 
 struct Track: Equatable, Sendable {
@@ -31,11 +34,69 @@ struct PlaybackState: Equatable, Sendable {
     /// Bundle id of the app producing the audio, when the source knows it.
     /// Clicking cover art opens that app.
     var sourceBundleIdentifier: String?
+    var shuffle: Bool?
+    var repeatMode: RepeatMode?
 
     var isPlaying: Bool { status == .playing }
     var hasSession: Bool { track != nil }
 
     static let idle = PlaybackState()
+}
+
+enum RepeatMode: String, CaseIterable, Identifiable, Sendable {
+    case off, all, one
+    var id: String { rawValue }
+}
+
+enum TimeDisplayMode: String, CaseIterable, Identifiable, Sendable {
+    case elapsed, remaining, toggle
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .elapsed: return "Elapsed"
+        case .remaining: return "Remaining"
+        case .toggle: return "Tap to toggle"
+        }
+    }
+}
+
+enum StatusClickAction: String, CaseIterable, Identifiable, Sendable {
+    case popover, playPause, openApp
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .popover: return "Open popover"
+        case .playPause: return "Play / pause"
+        case .openApp: return "Open source app"
+        }
+    }
+}
+
+enum TransportControl: String, CaseIterable, Identifiable, Sendable {
+    case previous, playPause, next, skipBack, skipForward, shuffle, toggleRepeat
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .previous: return "Previous track"
+        case .playPause: return "Play / pause"
+        case .next: return "Next track"
+        case .skipBack: return "Skip back 10 seconds"
+        case .skipForward: return "Skip forward 10 seconds"
+        case .shuffle: return "Shuffle"
+        case .toggleRepeat: return "Repeat"
+        }
+    }
+    var symbolName: String {
+        switch self {
+        case .previous: return "backward.fill"
+        case .playPause: return "playpause.fill"
+        case .next: return "forward.fill"
+        case .skipBack: return "gobackward.10"
+        case .skipForward: return "goforward.10"
+        case .shuffle: return "shuffle"
+        case .toggleRepeat: return "repeat"
+        }
+    }
 }
 
 enum SourceID: String, CaseIterable, Identifiable, Sendable {

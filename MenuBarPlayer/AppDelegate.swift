@@ -10,8 +10,12 @@ import SwiftUI
 
 final class StatusHostingView<Content: View>: NSHostingView<Content> {
     var onMouseDown: ((NSEvent) -> Void)?
+    var onScrollWheel: ((NSEvent) -> Void)?
     override func mouseDown(with event: NSEvent) {
         onMouseDown?(event)
+    }
+    override func scrollWheel(with event: NSEvent) {
+        onScrollWheel?(event)
     }
 }
 
@@ -199,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let height = hosting.bounds.height
             Task { @MainActor in self?.handleStatusMouseDown(point: point, height: height) }
         }
+        hosting.onScrollWheel = { [weak self] event in self?.handleStatusScrollWheel(event) }
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(menuOpenSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem(title: "Quit MenuBarPlayer", action: #selector(menuQuitApp), keyEquivalent: "q"))
@@ -315,6 +320,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Transport buttons are hit-tested in AppKit because SwiftUI buttons
     /// inside the status item hosting view never receive the click.
+    private var lastWheelVolumeDate = Date.distantPast
+
+    private func handleStatusScrollWheel(_ event: NSEvent) {
+        guard settings.scrollWheelVolume, coordinator.activeSource != nil else { return }
+        let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.deltaY
+        guard delta != 0, Date().timeIntervalSince(lastWheelVolumeDate) > 0.08 else { return }
+        lastWheelVolumeDate = Date()
+        guard let current = SystemVolume.current else { return }
+        let step: Double = delta > 0 ? 0.04 : -0.04
+        SystemVolume.set(min(1, max(0, current + step)))
+    }
+
     private func handleStatusMouseDown(point: NSPoint, height: CGFloat) {
         let swiftPoint = NSPoint(x: point.x, y: height - point.y)
         if coordinator.activeSource != nil {
@@ -331,7 +348,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
         }
-        togglePopover()
+        switch settings.statusClickAction {
+        case .popover:
+            togglePopover()
+        case .playPause:
+            if coordinator.activeSource != nil {
+                coordinator.send(.playPause)
+            } else {
+                togglePopover()
+            }
+        case .openApp:
+            if coordinator.activeSource != nil {
+                coordinator.openActiveSourceApp()
+            } else {
+                togglePopover()
+            }
+        }
     }
 
     @objc private func menuOpenSettings() {
@@ -487,6 +519,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if hasSource, frames["popNext"]?.contains(p) == true {
             coordinator.send(.next)
+            return
+        }
+        if frames["popTime"]?.contains(p) == true {
+            if settings.timeDisplayMode == .toggle { settings.timeDisplayFlipped.toggle() }
             return
         }
         if frames["popGear"]?.contains(p) == true {

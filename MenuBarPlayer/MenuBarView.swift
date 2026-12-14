@@ -275,7 +275,7 @@ struct MenuBarView: View {
             if settings.showTitle, let track = coordinator.state.track {
                 MarqueeText(
                     text: track.menuBarText(settings.titleDetail),
-                    width: 170,
+                    width: CGFloat(settings.titleWidth),
                     scrolling: settings.marquee
                 )
             }

@@ -67,6 +67,12 @@ final class Coordinator: ObservableObject {
 
     func send(_ command: PlaybackCommand) {
         guard let activeSource, let source = sources[activeSource] else { return }
+        if case .seekRelative(let delta) = command {
+            let target = state.position + delta
+            let clamped = state.track?.duration.map { min(max(target, 0), $0) } ?? max(target, 0)
+            source.send(.seek(clamped))
+            return
+        }
         source.send(command)
     }
 

@@ -188,6 +188,8 @@ final class MediaRemoteSource: PlaybackSource {
             expectedSeekDate = Date()
             let micros = Int((clamped * 1_000_000).rounded())
             arguments = ["seek", String(micros)]
+        case .seekRelative, .setShuffle, .setRepeat:
+            return
         }
         let args = baseArguments(testClient: false) + arguments
         let gen = generation

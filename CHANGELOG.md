@@ -4,6 +4,14 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Popover song title is now larger than album and artist lines for a clearer hierarchy.
+- Popover time display choice (Settings > Popover): elapsed, remaining countdown, or tap the time to toggle between them.
+- Menu bar title width slider (Settings > Menu Bar).
+- Menu bar click action choice (Settings > Behavior): open popover, play/pause, or open the source app.
+- Scrolling on the menu bar item changes system volume (Settings > Behavior, on by default).
+
 ## [1.1.0] - 2026-12-14
 
 ### Added

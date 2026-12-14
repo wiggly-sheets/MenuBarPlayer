@@ -50,10 +50,10 @@ struct PopoverView: View {
                 artworkView
                 VStack(spacing: 1) {
                     if settings.popoverMarquee {
-                        MarqueeText(text: track.title, width: 312, scrolling: true, font: .title3.weight(.semibold), textAlignment: .center)
+                        MarqueeText(text: track.title, width: 312, scrolling: true, font: .title2.weight(.semibold), textAlignment: .center)
                     } else {
                         Text(track.title)
-                            .font(.title3.weight(.semibold))
+                            .font(.title2.weight(.semibold))
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .multilineTextAlignment(.center)
@@ -66,8 +66,8 @@ struct PopoverView: View {
                     }
                     if !track.artist.isEmpty {
                         Text(track.artist)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                            .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
                 }
@@ -334,11 +334,12 @@ struct PopoverView: View {
                 HStack {
                     Text(formatTime(shown))
                     Spacer()
-                    Text(formatTime(track.duration))
+                    Text(settings.timeDisplayMode == .remaining || (settings.timeDisplayMode == .toggle && settings.timeDisplayFlipped) ? "-" + formatTime(max(0, (track.duration ?? 0) - shown)) : formatTime(track.duration))
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
+                .background(popFrameReader("popTime"))
             }
         }
     }
