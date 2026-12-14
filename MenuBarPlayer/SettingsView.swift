@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// Settings window: behavior, menu bar composition, popover and playback sources.
+/// Settings window: tabbed pages for behavior, menu bar composition,
+/// popover and playback sources. Tabs keep each page short and let
+/// every Form scroll on its own instead of one long screen.
 struct SettingsView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var coordinator: Coordinator
@@ -9,105 +11,125 @@ struct SettingsView: View {
     @State private var shortcutMonitor: Any?
 
     var body: some View {
+        TabView {
+            behaviorTab
+                .tabItem { Text("Behavior") }
+            menuBarTab
+                .tabItem { Text("Menu Bar") }
+            popoverTab
+                .tabItem { Text("Popover") }
+            sourcesTab
+                .tabItem { Text("Sources") }
+        }
+        .frame(width: 520)
+        .onDisappear { stopShortcutRecording() }
+    }
+
+    private var behaviorTab: some View {
         Form {
-            Section("Behavior") {
-                Toggle("Launch at login", isOn: $settings.launchAtLogin)
-                    .help("Opens MenuBarPlayer automatically when you log in, so the menu bar item (or your shortcut) is ready without launching it by hand.")
-                Toggle("Show menu bar item", isOn: $settings.showMenuBarItem)
-                    .help("Turn off to remove the item from the menu bar entirely. Open the popover with the shortcut below instead.")
-                Toggle("Hide menu bar item when no track is loaded", isOn: $settings.autoHide)
-                    .help("Reopen MenuBarPlayer from Finder or Launchpad to reach Settings while the item is hidden.")
-                HStack {
-                    Text("Popover shortcut")
-                    Spacer()
-                    if recordingShortcut {
-                        Text("Press a key combination…")
-                            .foregroundStyle(.secondary)
-                        Button("Cancel") { stopShortcutRecording() }
-                    } else if settings.hotKeyKeyCode >= 0 {
-                        Text(settings.hotKeyDisplay.isEmpty ? "Set" : settings.hotKeyDisplay)
-                            .foregroundStyle(.secondary)
-                        Button("Record") { startShortcutRecording() }
-                        Button("Clear") {
-                            settings.hotKeyDisplay = ""
-                            settings.hotKeyKeyCode = -1
-                        }
-                    } else {
-                        Button("Record…") { startShortcutRecording() }
+            Toggle("Launch at login", isOn: $settings.launchAtLogin)
+                .help("Opens MenuBarPlayer automatically when you log in, so the menu bar item (or your shortcut) is ready without launching it by hand.")
+            Toggle("Show menu bar item", isOn: $settings.showMenuBarItem)
+                .help("Turn off to remove the item from the menu bar entirely. Open the popover with the shortcut below instead.")
+            Toggle("Hide menu bar item when no track is loaded", isOn: $settings.autoHide)
+                .help("Reopen MenuBarPlayer from Finder or Launchpad to reach Settings while the item is hidden.")
+            HStack {
+                Text("Popover shortcut")
+                Spacer()
+                if recordingShortcut {
+                    Text("Press a key combination…")
+                        .foregroundStyle(.secondary)
+                    Button("Cancel") { stopShortcutRecording() }
+                } else if settings.hotKeyKeyCode >= 0 {
+                    Text(settings.hotKeyDisplay.isEmpty ? "Set" : settings.hotKeyDisplay)
+                        .foregroundStyle(.secondary)
+                    Button("Record") { startShortcutRecording() }
+                    Button("Clear") {
+                        settings.hotKeyDisplay = ""
+                        settings.hotKeyKeyCode = -1
                     }
+                } else {
+                    Button("Record…") { startShortcutRecording() }
                 }
-                .help("Global shortcut that shows or hides the popover, even when the menu bar item is hidden. Needs a modifier key (Command, Control or Option).")
             }
+            .help("Global shortcut that shows or hides the popover, even when the menu bar item is hidden. Needs a modifier key (Command, Control or Option).")
+        }
+        .formStyle(.grouped)
+    }
 
-            Section("Menu Bar") {
-                Toggle("Cover art", isOn: $settings.showArtwork)
-                    .help("Every element can be combined freely with the others. With everything off, the item shows a waveform symbol.")
-                Toggle("Track title", isOn: $settings.showTitle)
-                Picker("Show", selection: $settings.titleDetail) {
-                    ForEach(TitleDetail.allCases) { detail in
-                        Text(detail.displayName).tag(detail)
-                    }
+    private var menuBarTab: some View {
+        Form {
+            Toggle("Cover art", isOn: $settings.showArtwork)
+                .help("Every element can be combined freely with the others. With everything off, the item shows a waveform symbol.")
+            Toggle("Track title", isOn: $settings.showTitle)
+            Picker("Show", selection: $settings.titleDetail) {
+                ForEach(TitleDetail.allCases) { detail in
+                    Text(detail.displayName).tag(detail)
                 }
+            }
+            .disabled(!settings.showTitle)
+            Toggle("Scroll long titles", isOn: $settings.marquee)
                 .disabled(!settings.showTitle)
-                Toggle("Scroll long titles", isOn: $settings.marquee)
-                    .disabled(!settings.showTitle)
-                Toggle("Transport controls", isOn: $settings.showControls)
-                Toggle("Menu bar visualizer", isOn: $settings.menuBarVisualizer)
-                Picker("Menu bar visualizer style", selection: $settings.menuBarVisualizerStyle) {
-                    ForEach(VisualizerStyle.allCases) { style in
-                        Text(style.displayName).tag(style)
-                    }
-                }
-                .disabled(!settings.menuBarVisualizer)
-                .help("Capsule bars, retro LED columns, a wave, or mirrored bars. Uses the live spectrum, synthesized motion when the audio tap is idle.")
-                Picker("Menu bar visualizer color", selection: $settings.menuBarTintMode) {
-                    ForEach(VisualizerTintMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-                .disabled(!settings.menuBarVisualizer || settings.menuBarVisualizerStyle == .retro)
-                .help("Color for Spectrum, Mirror and Wave; Retro keeps its green, yellow and red segments. Cover art uses the album's dominant color. Accent follows the popover accent color.")
-                if settings.menuBarTintMode == .custom, settings.menuBarVisualizerStyle != .retro {
-                    ColorPicker("Custom menu bar visualizer color", selection: Binding(
-                        get: { AppSettings.color(fromHex: settings.menuBarCustomHex) },
-                        set: { settings.menuBarCustomHex = AppSettings.hexString($0) }
-                    ))
-                    .disabled(!settings.menuBarVisualizer)
+            Toggle("Transport controls", isOn: $settings.showControls)
+            Toggle("Menu bar visualizer", isOn: $settings.menuBarVisualizer)
+            Picker("Menu bar visualizer style", selection: $settings.menuBarVisualizerStyle) {
+                ForEach(VisualizerStyle.allCases) { style in
+                    Text(style.displayName).tag(style)
                 }
             }
+            .disabled(!settings.menuBarVisualizer)
+            .help("Capsule bars, retro LED columns, a wave, or mirrored bars. Uses the live spectrum, synthesized motion when the audio tap is idle.")
+            Picker("Menu bar visualizer color", selection: $settings.menuBarTintMode) {
+                ForEach(VisualizerTintMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .disabled(!settings.menuBarVisualizer || settings.menuBarVisualizerStyle == .retro)
+            .help("Color for Spectrum, Mirror and Wave; Retro keeps its green, yellow and red segments. Cover art uses the album's dominant color. Accent follows the popover accent color.")
+            if settings.menuBarTintMode == .custom, settings.menuBarVisualizerStyle != .retro {
+                ColorPicker("Custom menu bar visualizer color", selection: Binding(
+                    get: { AppSettings.color(fromHex: settings.menuBarCustomHex) },
+                    set: { settings.menuBarCustomHex = AppSettings.hexString($0) }
+                ))
+                .disabled(!settings.menuBarVisualizer)
+            }
+        }
+        .formStyle(.grouped)
+    }
 
-            Section("Popover") {
-                Picker("Material", selection: $settings.popoverMaterial) {
-                    ForEach(PopoverMaterial.allCases) { material in
-                        Text(material.displayName).tag(material)
-                    }
+    private var popoverTab: some View {
+        Form {
+            Picker("Material", selection: $settings.popoverMaterial) {
+                ForEach(PopoverMaterial.allCases) { material in
+                    Text(material.displayName).tag(material)
                 }
-                .pickerStyle(.segmented)
-                .help("Glass is the macOS 26 default. Translucent is the older frosted material. Solid is an opaque window-colored background.")
-                Toggle("Tint from artwork", isOn: $settings.adaptiveTint)
-                    .help("Tints the popover surface from the album cover. Works with every material; grey covers tint only faintly.")
-                Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
-                Picker("Popover visualizer style", selection: $settings.popoverVisualizerStyle) {
-                    ForEach(VisualizerStyle.allCases) { style in
-                        Text(style.displayName).tag(style)
-                    }
+            }
+            .pickerStyle(.segmented)
+            .help("Glass is the macOS 26 default. Translucent is the older frosted material. Solid is an opaque window-colored background.")
+            Toggle("Tint from artwork", isOn: $settings.adaptiveTint)
+                .help("Tints the popover surface from the album cover. Works with every material; grey covers tint only faintly.")
+            Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
+            Picker("Popover visualizer style", selection: $settings.popoverVisualizerStyle) {
+                ForEach(VisualizerStyle.allCases) { style in
+                    Text(style.displayName).tag(style)
                 }
+            }
+            .disabled(!settings.popoverVisualizer)
+            .help("Style for the visualizer inside the popover, independent of the menu bar visualizer.")
+            Picker("Popover visualizer color", selection: $settings.popoverTintMode) {
+                ForEach(VisualizerTintMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .disabled(!settings.popoverVisualizer || settings.popoverVisualizerStyle == .retro)
+            .help("Color for Spectrum, Mirror and Wave in the popover; Retro keeps its green, yellow and red segments.")
+            if settings.popoverTintMode == .custom, settings.popoverVisualizerStyle != .retro {
+                ColorPicker("Custom popover visualizer color", selection: Binding(
+                    get: { AppSettings.color(fromHex: settings.popoverCustomHex) },
+                    set: { settings.popoverCustomHex = AppSettings.hexString($0) }
+                ))
                 .disabled(!settings.popoverVisualizer)
-                .help("Style for the visualizer inside the popover, independent of the menu bar visualizer.")
-                Picker("Popover visualizer color", selection: $settings.popoverTintMode) {
-                    ForEach(VisualizerTintMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-                .disabled(!settings.popoverVisualizer || settings.popoverVisualizerStyle == .retro)
-                .help("Color for Spectrum, Mirror and Wave in the popover; Retro keeps its green, yellow and red segments.")
-                if settings.popoverTintMode == .custom, settings.popoverVisualizerStyle != .retro {
-                    ColorPicker("Custom popover visualizer color", selection: Binding(
-                        get: { AppSettings.color(fromHex: settings.popoverCustomHex) },
-                        set: { settings.popoverCustomHex = AppSettings.hexString($0) }
-                    ))
-                    .disabled(!settings.popoverVisualizer)
-                }
+            }
             Picker("Accent", selection: $settings.accentModeRaw) {
                 Text("System").tag("system")
                 Text("Custom").tag("custom")
@@ -120,49 +142,49 @@ struct SettingsView: View {
                     set: { settings.accentHex = AppSettings.hexString($0) }
                 ))
             }
-            }
-
-            Section("Sources") {
-                Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
-                sourceError(.mediaRemote)
-                HStack {
-                    Text("Spotify")
-                    if !AppleScriptSource.isSpotifyLocated {
-                        Button("Choose location…") {
-                            AppleScriptSource.chooseSpotifyApp { path in
-                                if let path { settings.spotifyAppPath = path }
-                            }
-                        }
-                        .help("Spotify was not found automatically. Choose Spotify.app to connect it.")
-                    }
-                    Spacer()
-                    Toggle("", isOn: $settings.spotifyEnabled)
-                        .labelsHidden()
-                }
-                sourceError(.spotify)
-                Toggle("Apple Music", isOn: $settings.musicEnabled)
-                sourceError(.appleMusic)
-                Toggle("MPD", isOn: $settings.mpdEnabled)
-                    .help("Host and port are edited below when enabled.")
-                if settings.mpdEnabled {
-                    HStack {
-                        TextField("Host", text: $settings.mpdHost)
-                            .frame(width: 160)
-                        TextField("Port", value: $settings.mpdPort, format: .number.grouping(.never))
-                            .frame(width: 70)
-                    }
-                    if mpdConfigProblem {
-                        Text(mpdConfigProblemText)
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                }
-                sourceError(.mpd)
-            }
         }
         .formStyle(.grouped)
-        .frame(width: 520)
-        .onDisappear { stopShortcutRecording() }
+    }
+
+    private var sourcesTab: some View {
+        Form {
+            Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
+            sourceError(.mediaRemote)
+            HStack {
+                Text("Spotify")
+                if !AppleScriptSource.isSpotifyLocated {
+                    Button("Choose location…") {
+                        AppleScriptSource.chooseSpotifyApp { path in
+                            if let path { settings.spotifyAppPath = path }
+                        }
+                    }
+                    .help("Spotify was not found automatically. Choose Spotify.app to connect it.")
+                }
+                Spacer()
+                Toggle("", isOn: $settings.spotifyEnabled)
+                    .labelsHidden()
+            }
+            sourceError(.spotify)
+            Toggle("Apple Music", isOn: $settings.musicEnabled)
+            sourceError(.appleMusic)
+            Toggle("MPD", isOn: $settings.mpdEnabled)
+                .help("Host and port are edited below when enabled.")
+            if settings.mpdEnabled {
+                HStack {
+                    TextField("Host", text: $settings.mpdHost)
+                        .frame(width: 160)
+                    TextField("Port", value: $settings.mpdPort, format: .number.grouping(.never))
+                        .frame(width: 70)
+                }
+                if mpdConfigProblem {
+                    Text(mpdConfigProblemText)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+            sourceError(.mpd)
+        }
+        .formStyle(.grouped)
     }
 
     private func startShortcutRecording() {
