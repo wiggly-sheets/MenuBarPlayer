@@ -12,6 +12,8 @@ All notable changes to MenuBarPlayer are documented here.
 - Now Playing is the primary route for Spotify and Apple Music playback; a per-app session only surfaces when Now Playing has no session for that app. Settings > Sources lists just Now Playing, Spotify, Apple Music and MPD.
 - Spotify location picker in Settings > Sources appears only when Spotify.app cannot be found automatically.
 - Hovering the menu bar item shows a simple title tooltip when the track title is not shown in the menu bar.
+- Settings are now tabbed (Behavior, Menu Bar, Popover, Sources) with a top tab bar instead of one long scrolling screen.
+- Popover track line now reads song, album, artist (album omitted when the source provides none).
 
 ### Fixed
 
