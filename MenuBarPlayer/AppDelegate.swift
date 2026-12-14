@@ -185,7 +185,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             popover.performClose(nil)
         } else {
             refreshWidth()
+            NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            // The popover window only exists after show; taking key focus on
+            // the next runloop turn stops the first click being spent on
+            // activating the window instead of reaching the controls.
+            DispatchQueue.main.async { [weak self] in
+                self?.popover?.contentViewController?.view.window?.makeKey()
+            }
         }
     }
 
