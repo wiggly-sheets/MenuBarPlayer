@@ -50,7 +50,7 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .mpd: "MPD"
         case .spotify: "Spotify"
-        case .appleMusic: "Music"
+        case .appleMusic: "Apple Music"
         case .mediaRemote: "Now Playing"
         }
     }

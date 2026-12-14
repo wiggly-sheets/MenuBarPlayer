@@ -123,39 +123,14 @@ struct SettingsView: View {
             }
 
             Section("Sources") {
-                Toggle("System Now Playing (Plexamp, IINA, VLC, QuickTime, browsers)", isOn: $settings.mediaRemoteEnabled)
-                    .help("Reads the system Now Playing session through a bundled mediaremote-adapter helper (BSD 3-Clause), so Plexamp, IINA, VLC, QuickTime, browsers and Music all work.")
+                Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
                 sourceError(.mediaRemote)
-                Toggle("Spotify (AppleScript)", isOn: $settings.spotifyEnabled)
-                    .help("Located automatically by bundle identifier or known install paths. The Finder picker appears only if that fails; your choice is remembered. First use asks macOS for automation permission — approve it once.")
-                if settings.spotifyEnabled {
-                    HStack {
-                        Button("Choose Spotify.app…") {
-                            AppleScriptSource.chooseSpotifyApp { path in
-                                if let path {
-                                    settings.spotifyAppPath = path
-                                }
-                            }
-                        }
-                        if !settings.spotifyAppPath.isEmpty {
-                            Text(settings.spotifyAppPath)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Button("Clear") {
-                                settings.spotifyAppPath = ""
-                            }
-                            .buttonStyle(.link)
-                        }
-                    }
-                }
+                Toggle("Spotify", isOn: $settings.spotifyEnabled)
                 sourceError(.spotify)
-                Toggle("Apple Music (AppleScript)", isOn: $settings.musicEnabled)
-                    .help("First use asks macOS for automation permission — approve it once.")
+                Toggle("Apple Music", isOn: $settings.musicEnabled)
                 sourceError(.appleMusic)
-                Toggle("MPD server (TCP)", isOn: $settings.mpdEnabled)
-                    .help("Connects to an MPD server over TCP. Host and port are edited below when enabled.")
+                Toggle("MPD", isOn: $settings.mpdEnabled)
+                    .help("Host and port are edited below when enabled.")
                 if settings.mpdEnabled {
                     HStack {
                         TextField("Host", text: $settings.mpdHost)

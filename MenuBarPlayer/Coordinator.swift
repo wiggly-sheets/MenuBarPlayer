@@ -100,8 +100,19 @@ final class Coordinator: ObservableObject {
         if let preferredSource {
             winner = candidates.first { $0.id == preferredSource }
         } else if !candidates.isEmpty {
-            let bestRank = candidates.map { rank($0.state) }.max() ?? 0
-            let contenders = candidates.filter { rank($0.state) == bestRank }
+            // Now Playing is primary: a per-app Spotify/Music session only
+            // surfaces when Now Playing has no session for that app.
+            let nowPlayingBundles = Set(candidates.filter { $0.id == .mediaRemote }
+                .compactMap { $0.state.sourceBundleIdentifier })
+            let visible = candidates.filter { candidate in
+                switch candidate.id {
+                case .spotify: return !nowPlayingBundles.contains("com.spotify.client")
+                case .appleMusic: return !nowPlayingBundles.contains("com.apple.Music")
+                case .mpd, .mediaRemote: return true
+                }
+            }
+            let bestRank = visible.map { rank($0.state) }.max() ?? 0
+            let contenders = visible.filter { rank($0.state) == bestRank }
             if let activeSource, let incumbent = contenders.first(where: { $0.id == activeSource }) {
                 winner = incumbent
             } else {
