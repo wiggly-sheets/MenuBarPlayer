@@ -30,7 +30,7 @@ FUNCTION:
   shuffle  Sets the shuffle mode
   repeat   Sets the repeat mode
   speed    Sets the playback speed
-  queue    Prints the playback queue (up to 25 items)
+  queue    Prints the playback queue (up to 100 items)
   test     Tests if the adapter is entitled to use the MediaRemote framework.
            An exit code other than 0 indicates the adapter is non-functional
 
@@ -79,6 +79,9 @@ OPTIONS:
       "artworkData" -> Binary data is truncated to a shorter representation
   send
     --force, -f: Skip validation and always try to send the command
+    --offset=N: Playback queue offset for command 131 (play item in queue)
+    --content-id=ID: Content item identifier for command 131; must be
+      given together with --offset
 
 Examples (script name and framework path omitted):
   stream --no-diff --debounce=100
@@ -200,6 +203,10 @@ if ($function_name eq "send") {
     if ($key eq "force" || $key eq "f") {
       set_env_option($options, "force");
     }
+    elsif ($key eq "offset" || $key eq "content-id") {
+      # Handled below as function parameters, not options.
+      fail "Missing value for option '$key'" unless defined $options->{$key};
+    }
     else {
       fail "Unrecognized option '$key'";
     }
@@ -207,6 +214,12 @@ if ($function_name eq "send") {
   my $id = shift @ARGV;
   fail "Missing ID for '$function_name' command" unless defined $id;
   set_env_param($symbol_name, 0, "command", "$id");
+  if (defined $options->{"offset"}) {
+    set_env_param($symbol_name, 1, "offset", $options->{"offset"});
+  }
+  if (defined $options->{"content-id"}) {
+    set_env_param($symbol_name, 2, "contentID", $options->{"content-id"});
+  }
   $symbol_name = env_func($symbol_name);
 }
 elsif ($function_name eq "stream") {

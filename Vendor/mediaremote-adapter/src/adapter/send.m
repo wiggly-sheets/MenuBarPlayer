@@ -79,7 +79,7 @@ static void validateCommand(int command) {
     }
 }
 
-void adapter_send(int command) {
+void adapter_send(int command, NSDictionary *userInfo) {
 
     // TODO Allow sending a command to a specific application. That's definitely
     //  possible: https://github.com/ungive/mediaremote-adapter/issues/48
@@ -94,7 +94,7 @@ void adapter_send(int command) {
         validateCommand(command);
     }
 
-    bool result = g_mediaRemote.sendCommand((MRCommand)command, nil);
+    bool result = g_mediaRemote.sendCommand((MRCommand)command, userInfo);
     if (!result) {
         failf(@"Failed to send command %d", command);
     }
@@ -106,4 +106,19 @@ static inline int send_0_command() {
     return getEnvFuncParamIntSafe(@"adapter_send", 0, @"command");
 }
 
-void adapter_send_env() { adapter_send(send_0_command()); }
+void adapter_send_env() {
+    int command = send_0_command();
+    // Optional playback-queue jump parameters (command 131,
+    // PlayItemInPlaybackQueue): the offset alone is ambiguous on
+    // Apple Music, so both keys are only sent together.
+    NSNumber *offset = getEnvFuncParamInt(@"adapter_send", 1, @"offset");
+    NSString *contentID = getEnvFuncParam(@"adapter_send", 2, @"contentID");
+    NSDictionary *userInfo = nil;
+    if (offset != nil && contentID != nil && [contentID length] > 0) {
+        userInfo = @{
+            @"kMRMediaRemoteOptionPlaybackQueueOffset": offset,
+            @"kMRMediaRemoteOptionContentItemID": contentID,
+        };
+    }
+    adapter_send(command, userInfo);
+}

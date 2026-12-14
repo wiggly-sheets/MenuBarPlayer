@@ -13,7 +13,7 @@
 
 #define QUEUE_TIMEOUT_MILLIS 3000
 #define JSON_NULL @"null"
-#define QUEUE_MAX_LENGTH 25
+#define QUEUE_MAX_LENGTH 100
 
 @interface MRPlaybackQueueRequest : NSObject
 + (id)defaultPlaybackQueueRequestWithRange:(NSRange)range;
@@ -36,7 +36,7 @@
 - (NSString *)identifier;
 @end
 
-static NSDictionary *queueItemDictionary(id item) {
+static NSDictionary *queueItemDictionary(id item, NSInteger index) {
     if (![item respondsToSelector:@selector(metadata)]) {
         return nil;
     }
@@ -50,6 +50,9 @@ static NSDictionary *queueItemDictionary(id item) {
     }
     NSMutableDictionary *dict = [NSMutableDictionary dictionary];
     dict[@"title"] = titleValue;
+    // Native queue offset: preserved even when title-less items before
+    // this one are dropped, so the offset stays valid for queue jumps.
+    dict[@"index"] = @(index);
     if ([metadata respondsToSelector:@selector(trackArtistName)]) {
         id artist = [metadata trackArtistName];
         if ([artist isKindOfClass:[NSString class]] && [artist length] > 0) {
@@ -97,8 +100,8 @@ void adapter_queue() {
         if (!error && queue && [queue respondsToSelector:@selector(contentItems)]) {
             NSArray *items = [(MRPlaybackQueue *)queue contentItems];
             NSMutableArray *out = [NSMutableArray array];
-            for (id item in items) {
-                NSDictionary *itemDict = queueItemDictionary(item);
+            for (NSUInteger itemIndex = 0; itemIndex < [items count]; itemIndex++) {
+                NSDictionary *itemDict = queueItemDictionary([items objectAtIndex:itemIndex], (NSInteger)itemIndex);
                 if (itemDict) {
                     [out addObject:itemDict];
                 }

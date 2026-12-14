@@ -79,7 +79,7 @@ extern void adapter_stream();
 extern void adapter_stream_env();
 
 // Sends the given MediaRemote command to the current now playing application.
-extern void adapter_send(int command);
+extern void adapter_send(int command, NSDictionary *userInfo);
 extern void adapter_send_env();
 
 // Seeks the timeline of the nowplaying application to the given position.

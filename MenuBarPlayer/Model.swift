@@ -26,6 +26,9 @@ struct QueueItem: Identifiable, Hashable, Sendable {
     let title: String
     let artist: String
     let isCurrent: Bool
+    /// MediaRemote content item identifier, for queue jumps.
+    /// Nil for sources that address items by position alone.
+    var identifier: String? = nil
     var id: Int { position }
 }
 

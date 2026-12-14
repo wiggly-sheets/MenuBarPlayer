@@ -119,6 +119,19 @@ struct MediaRemoteWireTests {
         #expect(items?[1].artist == "Band")
     }
 
+    @Test func queueItemsCarryIdentifiersAndNativeIndex() {
+        // Vendor emits the native queue offset as "index"; a title-less
+        // item dropped upstream must not shift later positions, and
+        // identifiers must survive for queue jumps.
+        let json = #"{"queueItems":[{"identifier":"id-a","title":"One","index":0},{"identifier":"id-x","index":1},{"identifier":"id-c","title":"Three","index":2}]}"#
+        let items = MediaRemoteWire.queueItems(from: Data(json.utf8), currentContentItemIdentifier: "id-a")
+        #expect(items?.count == 2)
+        #expect(items?[0].identifier == "id-a")
+        #expect(items?[1].position == 2)
+        #expect(items?[1].identifier == "id-c")
+        #expect(items?[1].isCurrent == false)
+    }
+
     @Test func queueItemsNilOnMismatchAndNull() {
         let json = #"{"queueItems":[{"identifier":"id-a","title":"One"}]}"#
         #expect(MediaRemoteWire.queueItems(from: Data(json.utf8), currentContentItemIdentifier: "id-x") == nil)

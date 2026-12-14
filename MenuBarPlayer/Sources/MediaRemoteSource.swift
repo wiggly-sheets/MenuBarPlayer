@@ -17,7 +17,17 @@ enum MediaRemoteWire {
         var result: [QueueItem] = []
         for (index, item) in items.enumerated() {
             guard let title = item["title"] as? String, !title.isEmpty else { continue }
-            result.append(QueueItem(position: index, title: title, artist: item["artist"] as? String ?? "", isCurrent: index == 0))
+            // Prefer the vendor's native queue index: title-less items
+            // dropped upstream must not shift positions, because the
+            // offset is what a queue jump sends back.
+            let position = (item["index"] as? NSNumber)?.intValue ?? index
+            result.append(QueueItem(
+                position: position,
+                title: title,
+                artist: item["artist"] as? String ?? "",
+                isCurrent: position == 0,
+                identifier: item["identifier"] as? String
+            ))
         }
         return result
     }
@@ -132,6 +142,7 @@ enum MediaRemoteWire {
 @MainActor
 final class MediaRemoteSource: PlaybackSource {
     var supportsQueue: Bool { true }
+    var supportsQueueJump: Bool { queueJumpSupported }
     let id: SourceID = .mediaRemote
     var onUpdate: ((PlaybackState?) -> Void)?
     var onError: ((String?) -> Void)?
@@ -160,6 +171,12 @@ final class MediaRemoteSource: PlaybackSource {
     private var expectedSeekDate: Date?
     private var seekSupported = false
     private var shuffleRepeatSupported = false
+    /// True only while the elected player advertises command 131
+    /// (PlayItemInPlaybackQueue); only Apple Music does today.
+    private var queueJumpSupported = false
+    /// Position -> content item identifier from the last queue fetch,
+    /// needed for the command-131 options dictionary.
+    private var queueIdentifiers: [Int: String] = [:]
     /// Last on-mode the player reported (2 albums, 3 tracks), reused when
     /// shuffle turns back on so the player's flavour is preserved.
     private var lastShuffleMode = 3
@@ -204,6 +221,8 @@ final class MediaRemoteSource: PlaybackSource {
         streamProcess?.terminate()
         streamProcess = nil
         lastRaw = nil
+        queueJumpSupported = false
+        queueIdentifiers = [:]
         lastLineDate = .distantPast
         lastArtworkKey = nil
         clearContinuity()
@@ -229,8 +248,15 @@ final class MediaRemoteSource: PlaybackSource {
             expectedSeekDate = Date()
             let micros = Int((clamped * 1_000_000).rounded())
             arguments = ["seek", String(micros)]
-        case .seekRelative, .playAtPosition:
+        case .seekRelative:
             return
+        case .playAtPosition(let position):
+            // Command 131 needs both the queue offset and the content
+            // item identifier; the offset alone jumps to the wrong item
+            // on Apple Music. Players without 131 (Plexamp, Spotify)
+            // never reach here: the capability flag stays false.
+            guard queueJumpSupported, let identifier = queueIdentifiers[position] else { return }
+            arguments = ["send", "131", "--offset=\(position)", "--content-id=\(identifier)"]
         case .setShuffle(let on):
             guard shuffleRepeatSupported else { return }
             arguments = ["shuffle", on ? String(lastShuffleMode) : "1"]
@@ -395,6 +421,8 @@ final class MediaRemoteSource: PlaybackSource {
         guard !text.isEmpty else { return }
         if text == "null" {
             lastRaw = nil
+            queueJumpSupported = false
+            queueIdentifiers = [:]
             lastLineDate = Date()
             clearContinuity()
             publish(nil)
@@ -408,6 +436,7 @@ final class MediaRemoteSource: PlaybackSource {
         lastLineDate = Date()
         seekSupported = Self.scrubbingSupported(info)
         shuffleRepeatSupported = Self.shuffleRepeatSupported(info)
+        queueJumpSupported = Self.queueJumpSupported(info)
         if let mode = (info["shuffleMode"] as? NSNumber)?.intValue, mode == 2 || mode == 3 {
             lastShuffleMode = mode
         }
@@ -429,6 +458,18 @@ final class MediaRemoteSource: PlaybackSource {
         return commands.contains { command in
             let cid = (command["id"] as? NSNumber)?.intValue ?? -1
             return cid == 6 || cid == 7
+        }
+    }
+
+    /// True only when the session advertises command 131
+    /// (PlayItemInPlaybackQueue) and it is enabled.
+    private static func queueJumpSupported(_ info: [String: Any]) -> Bool {
+        guard let commands = info["supportedCommands"] as? [[String: Any]] else { return false }
+        return commands.contains { command in
+            let cid = (command["id"] as? NSNumber)?.intValue ?? -1
+            guard cid == 131 else { return false }
+            if let enabled = command["enabled"] as? NSNumber { return enabled.boolValue }
+            return true
         }
     }
 
@@ -570,7 +611,11 @@ final class MediaRemoteSource: PlaybackSource {
             let data = Self.runCapture(args, timeout: 5)
             Task { @MainActor in
                 guard let self, self.started, self.generation == gen else { return }
-                completion(data.flatMap { MediaRemoteWire.queueItems(from: $0, currentContentItemIdentifier: currentID) } ?? [])
+                let items = data.flatMap { MediaRemoteWire.queueItems(from: $0, currentContentItemIdentifier: currentID) } ?? []
+                self.queueIdentifiers = Dictionary(uniqueKeysWithValues: items.compactMap { item in
+                    item.identifier.map { (item.position, $0) }
+                })
+                completion(items)
             }
         }
     }
