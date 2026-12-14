@@ -12,6 +12,8 @@ enum PlexampWire {
         var title: String
         var artist: String
         var album: String
+        var artPath: String? = nil
+        var thumbPath: String? = nil
     }
 
     struct QueueFile {
@@ -87,7 +89,18 @@ enum PlexampWire {
         return nil
     }
 
-    static func state(timeline: Attrs, entries: [Entry], now: Date = Date()) -> PlaybackState? {
+    /// Cover URL on the Plex server named by the timeline attrs, using
+    /// the user's own token read from Plexamp storage at runtime.
+    static func artworkURL(entry: Entry?, timeline: Attrs, token: String?) -> URL? {
+        guard let token, !token.isEmpty,
+              let proto = timeline["protocol"], !proto.isEmpty,
+              let address = timeline["address"], !address.isEmpty,
+              let port = timeline["port"], !port.isEmpty,
+              let path = entry?.artPath ?? entry?.thumbPath, !path.isEmpty else { return nil }
+        let encoded = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token
+        return URL(string: "\(proto)://\(address):\(port)\(path)?X-Plex-Token=\(encoded)")
+    }
+    static func state(timeline: Attrs, entries: [Entry], now: Date = Date(), artworkToken: String? = nil) -> PlaybackState? {
         let status: PlaybackStatus
         switch timeline["state"] {
         case "playing": status = .playing
@@ -111,7 +124,7 @@ enum PlexampWire {
                 artist: entry?.artist ?? timeline["grandparentTitle"] ?? "",
                 album: entry?.album ?? timeline["parentTitle"] ?? "",
                 duration: msToSeconds(timeline["duration"]),
-                artworkURL: nil),
+                artworkURL: artworkURL(entry: entry, timeline: timeline, token: artworkToken)),
             status: status,
             position: max(0, positionMs / 1000),
             updatedAt: now,
@@ -150,7 +163,9 @@ enum PlexampWire {
                 key: key,
                 title: (raw["title"] as? String) ?? "Unknown",
                 artist: (raw["grandparentTitle"] as? String) ?? "",
-                album: (raw["parentTitle"] as? String) ?? ""))
+                album: (raw["parentTitle"] as? String) ?? "",
+                artPath: raw["art"] as? String,
+                thumbPath: raw["thumb"] as? String))
         }
         return QueueFile(
             entries: entries,
@@ -338,6 +353,18 @@ final class PlexampSource: PlaybackSource {
         return PlexampWire.pickTimeline(PlexampWire.parseTimelines(data))
     }
 
+    private var plexToken: String?
+
+    private func plexTokenValue() -> String? {
+        if let plexToken { return plexToken }
+        let path = NSHomeDirectory() + "/Library/Application Support/tv.plex.plexamp/AsyncStorage.json"
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let token = dict["@Plexamp:user:token"] as? String, !token.isEmpty else { return nil }
+        plexToken = token
+        return token
+    }
+
     private func poll() {
         guard running else { return }
         generation += 1
@@ -364,7 +391,7 @@ final class PlexampSource: PlaybackSource {
             }
             self.lastTimeline = timeline
             self.reportError(nil)
-            self.publish(PlexampWire.state(timeline: timeline, entries: self.lastEntries))
+            self.publish(PlexampWire.state(timeline: timeline, entries: self.lastEntries, artworkToken: self.plexTokenValue()))
         }
     }
 

@@ -44,6 +44,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Smooth waveform and Blocks seek bar styles now show peaks precomputed by decoding the local audio file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); sources without a local file keep showing peaks recorded this session.
 ### Fixed
 
+- Plexamp now shows cover art when it is the active source: the artwork URL is built from the entry art path, the server address in the timeline, and the user's token read at runtime from Plexamp storage.
 - Seek bar styles swapped: Blocks now draws the dense mirrored bars, and Waveform (renamed from Smooth waveform) draws a seamless smoothed envelope with no blockiness or separation.
 - Local file paths for waveform precompute are now resolved centrally (configured music folders, mounted volumes, home folders, Spotlight fallback), so relative-path sources populate the full waveform without source-specific hardcoding.
 - Waveform seek bar styles now draw dense mirrored bars like the reference player, and peaks pre-populate from the local file on track change for every source that provides a path (including MPD relative paths resolved via the mpd.conf music_directory or mounted volumes, and JRiver filenames).

@@ -55,6 +55,15 @@ struct PlexampWireTests {
         #expect(state?.repeatMode == .one)
     }
 
+    @Test func artworkURLFromEntryArtAndTimelineServer() {
+        var entry = PlexampWire.Entry(playQueueItemID: "1", ratingKey: "9", key: "/library/metadata/9", title: "T", artist: "A", album: "B")
+        entry.artPath = "/library/metadata/9/art/1"
+        entry.thumbPath = "/library/metadata/9/thumb/2"
+        let timeline: PlexampWire.Attrs = ["protocol": "https", "address": "example.plex.direct", "port": "32400"]
+        #expect(PlexampWire.artworkURL(entry: entry, timeline: timeline, token: "TEST")?.absoluteString == "https://example.plex.direct:32400/library/metadata/9/art/1?X-Plex-Token=TEST")
+        #expect(PlexampWire.artworkURL(entry: entry, timeline: timeline, token: nil) == nil)
+    }
+
     @Test func stateNilWithoutJoinableTitle() {
         let timeline: PlexampWire.Attrs = ["state": "playing", "playQueueItemID": "999"]
         #expect(PlexampWire.state(timeline: timeline, entries: entries) == nil)
