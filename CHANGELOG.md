@@ -9,6 +9,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Popover song title is now larger than album and artist lines for a clearer hierarchy.
 - Popover time display choice (Settings > Popover): elapsed, remaining countdown, or tap the time to toggle between them.
 - Menu bar title width slider (Settings > Menu Bar).
+- Menu bar title font and size (Settings > Menu Bar): pick a family (System, Menlo, Helvetica Neue, Avenir Next, Georgia, Palatino, Courier New) and a size from 9 to 18 pt. Defaults to System 13 pt, as before.
 - Menu bar click action choice (Settings > Behavior): open popover, play/pause, or open the source app.
 - Scrolling on the menu bar item changes system volume (Settings > Behavior, on by default).
 - Expanded right-click menu on the menu bar item: Play/Pause, Next/Previous, Source and Output pickers, and a sleep timer (15/30/60 minutes or end of track).

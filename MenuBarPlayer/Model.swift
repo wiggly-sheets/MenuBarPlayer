@@ -212,6 +212,30 @@ enum TitleDetail: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum MenuBarFontFamily: String, CaseIterable, Identifiable, Sendable {
+    case system = "System"
+    case monospaced = "Menlo"
+    case helveticaNeue = "Helvetica Neue"
+    case avenirNext = "Avenir Next"
+    case georgia = "Georgia"
+    case palatino = "Palatino"
+    case courierNew = "Courier New"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .system: "System"
+        case .monospaced: "Menlo"
+        case .helveticaNeue: "Helvetica Neue"
+        case .avenirNext: "Avenir Next"
+        case .georgia: "Georgia"
+        case .palatino: "Palatino"
+        case .courierNew: "Courier New"
+        }
+    }
+}
+
 extension Track {
     /// The single line the menu bar shows for the configured detail level.
     func menuBarText(_ detail: TitleDetail) -> String {

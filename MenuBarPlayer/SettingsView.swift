@@ -81,6 +81,22 @@ struct SettingsView: View {
             }
             .disabled(!settings.showTitle)
             .help("How wide the scrolling track title in the menu bar can grow. Only applies while Track title is on.")
+            Picker("Font", selection: $settings.menuBarFontFamily) {
+                ForEach(MenuBarFontFamily.allCases) { family in
+                    Text(family.displayName).tag(family)
+                }
+            }
+            .disabled(!settings.showTitle)
+            .help("Font family for the track title in the menu bar. Only applies while Track title is on.")
+            HStack {
+                Text("Font size")
+                Slider(value: Binding(get: { Double(settings.menuBarFontSize) }, set: { settings.menuBarFontSize = Int($0) }), in: 9...18, step: 1)
+                Text("\(settings.menuBarFontSize) pt")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .disabled(!settings.showTitle)
+            .help("Size of the track title in the menu bar, 9 to 18 pt. Larger sizes take more of the 22 pt menu bar height. Only applies while Track title is on.")
             Toggle("Transport controls", isOn: $settings.showControls)
             Picker("When paused", selection: $settings.pausedMenuBarDisplay) {
                 ForEach(PausedMenuBarDisplay.allCases) { mode in

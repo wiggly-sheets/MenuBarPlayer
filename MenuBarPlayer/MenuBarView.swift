@@ -304,7 +304,8 @@ struct MenuBarView: View {
                 MarqueeText(
                     text: track.menuBarText(settings.titleDetail),
                     width: CGFloat(settings.titleWidth),
-                    scrolling: settings.marquee
+                    scrolling: settings.marquee,
+                    font: settings.menuBarFont
                 )
             }
             if settings.menuBarVisualizer {
