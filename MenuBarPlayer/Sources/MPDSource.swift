@@ -129,6 +129,22 @@ final class MPDSource: PlaybackSource {
         request("consume \(preLoopConsume)")
     }
 
+    /// Suspend/restore consume from observed server state, not just
+    /// from this app's own repeat taps: repeat-single may already be
+    /// on (set before an update, or by another client) with consume
+    /// still on, which deletes the looping song at song end.
+    private func reconcileConsume(status: [String: String]) {
+        switch MPDWire.consumeReconcile(single: status["single"], consume: status["consume"], suspended: preLoopConsume != nil) {
+        case .suspend(let consume):
+            preLoopConsume = consume
+            request("consume 0")
+        case .restore:
+            restoreConsume()
+        case .none:
+            break
+        }
+    }
+
     // MARK: - Connection
 
     private func connect() {
@@ -329,6 +345,7 @@ final class MPDSource: PlaybackSource {
 
     private func apply(status: [String: String], song: [String: String]) {
         lastStatus = status
+        reconcileConsume(status: status)
         lastSong = song
         let file = song["file"]
         if let file, artCache[file] == nil {

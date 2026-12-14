@@ -15,6 +15,24 @@ enum MPDWire {
         return values
     }
 
+    /// What consume mode needs while repeat-single is (or is not) on.
+    /// `single == "1"` is repeat-single; "oneshot" plays once and stops,
+    /// so it counts as not looping here even though state() maps both
+    /// to RepeatMode.one for display.
+    enum ConsumeReconcile: Equatable {
+        case none
+        case suspend(String)
+        case restore
+    }
+
+    static func consumeReconcile(single: String?, consume: String?, suspended: Bool) -> ConsumeReconcile {
+        if single == "1" {
+            guard !suspended, let consume, consume != "0" else { return .none }
+            return .suspend(consume)
+        }
+        return suspended ? .restore : .none
+    }
+
     /// Builds the player state from a `status` answer and a `currentsong` answer.
     static func state(status: [String: String], song: [String: String], artworkURL: URL? = nil, now: Date = Date()) -> PlaybackState {
         let statusWord = status["state"] ?? "stop"

@@ -74,6 +74,20 @@ struct MPDWireTests {
         #expect(items[1].isCurrent)
     }
 
+    @Test func consumeReconcileFollowsSingleState() {
+        // Repeat-single on with consume on must suspend, whatever set it.
+        #expect(MPDWire.consumeReconcile(single: "1", consume: "1", suspended: false) == .suspend("1"))
+        #expect(MPDWire.consumeReconcile(single: "1", consume: "oneshot", suspended: false) == .suspend("oneshot"))
+        #expect(MPDWire.consumeReconcile(single: "1", consume: "1", suspended: true) == .none)
+        #expect(MPDWire.consumeReconcile(single: "1", consume: "0", suspended: false) == .none)
+        #expect(MPDWire.consumeReconcile(single: "1", consume: nil, suspended: false) == .none)
+        // Not repeat-single: restore a suspended value once, then leave alone.
+        #expect(MPDWire.consumeReconcile(single: "0", consume: "0", suspended: true) == .restore)
+        #expect(MPDWire.consumeReconcile(single: "oneshot", consume: "0", suspended: true) == .restore)
+        #expect(MPDWire.consumeReconcile(single: nil, consume: nil, suspended: true) == .restore)
+        #expect(MPDWire.consumeReconcile(single: "0", consume: "1", suspended: false) == .none)
+    }
+
     @Test func queueItemsFallsBackToFileName() {
         let lines = ["file: music/band/song.flac", "Pos: 0"]
         let items = MPDWire.queueItems(from: lines, currentPosition: nil)
