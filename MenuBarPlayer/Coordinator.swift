@@ -101,8 +101,7 @@ final class Coordinator: ObservableObject {
     var hasMPDSource: Bool { sources[.mpd] != nil }
 
     func queueItems(completion: @escaping ([QueueItem]) -> Void) {
-        let mpd = (activeSource.flatMap { sources[$0] } as? MPDSource) ?? (sources[.mpd] as? MPDSource)
-        if let mpd {
+        if activeSource == .mpd, let mpd = sources[.mpd] as? MPDSource {
             mpd.fetchQueue(completion: completion)
             return
         }
@@ -183,32 +182,33 @@ final class Coordinator: ObservableObject {
     }
 
     private func updateQueueAvailability(nextSource: SourceID?, state: PlaybackState) {
-        let available: Bool
-        if hasMPDSource {
-            available = true
-        } else if nextSource == .mediaRemote {
-            available = npQueueCapable
-            if let track = state.track {
-                let identity = track.title + "|" + track.artist + "|" + track.album
-                if identity != lastNPProbeIdentity {
-                    lastNPProbeIdentity = identity
-                    if let mr = sources[.mediaRemote] as? MediaRemoteSource {
-                        mr.fetchQueue { [weak self] items in
-                            guard let self else { return }
-                            npQueueCapable = items.count > 1
-                            refreshQueueAvailability()
-                        }
+        if nextSource != .mediaRemote {
+            npQueueCapable = false
+        }
+        if nextSource == .mediaRemote, let track = state.track {
+            let identity = track.title + "|" + track.artist + "|" + track.album
+            if identity != lastNPProbeIdentity {
+                lastNPProbeIdentity = identity
+                npQueueCapable = false
+                if let mr = sources[.mediaRemote] as? MediaRemoteSource {
+                    mr.fetchQueue { [weak self] items in
+                        guard let self else { return }
+                        npQueueCapable = items.count > 1
+                        refreshQueueAvailability()
                     }
                 }
             }
-        } else {
-            available = false
         }
+        // Only the current player governs: an attached-but-inactive MPD
+        // must not enable the queue button under Plexamp playback.
+        let available = (nextSource == .mpd && isAttached(.mpd))
+            || (nextSource == .mediaRemote && npQueueCapable)
         if activeQueueAvailable != available { activeQueueAvailable = available }
     }
 
     private func refreshQueueAvailability() {
-        let available = hasMPDSource || (activeSource == .mediaRemote && npQueueCapable)
+        let available = (activeSource == .mpd && isAttached(.mpd))
+            || (activeSource == .mediaRemote && npQueueCapable)
         if activeQueueAvailable != available { activeQueueAvailable = available }
     }
 
