@@ -14,6 +14,7 @@ final class AppSettings: ObservableObject {
         static let showVisualizer = "showVisualizer"
     static let menuBarVisualizer = "menuBarVisualizer"
     static let popoverVisualizer = "popoverVisualizer"
+    static let popoverMarquee = "popoverMarquee"
         static let autoHide = "autoHideWhenIdle"
         static let spotifyEnabled = "spotifyEnabled"
         static let musicEnabled = "musicEnabled"
@@ -54,6 +55,7 @@ final class AppSettings: ObservableObject {
     @Published var showVisualizer: Bool { didSet { defaults.set(showVisualizer, forKey: Key.showVisualizer) } }
     @Published var menuBarVisualizer: Bool { didSet { defaults.set(menuBarVisualizer, forKey: Key.menuBarVisualizer) } }
     @Published var popoverVisualizer: Bool { didSet { defaults.set(popoverVisualizer, forKey: Key.popoverVisualizer) } }
+    @Published var popoverMarquee: Bool { didSet { defaults.set(popoverMarquee, forKey: Key.popoverMarquee) } }
     @Published var autoHide: Bool { didSet { defaults.set(autoHide, forKey: Key.autoHide) } }
     @Published var showMenuBarItem: Bool { didSet { defaults.set(showMenuBarItem, forKey: Key.showMenuBarItem) } }
     @Published var launchAtLogin: Bool {
@@ -145,6 +147,7 @@ final class AppSettings: ObservableObject {
             Key.showVisualizer: true,
             Key.menuBarVisualizer: true,
             Key.popoverVisualizer: true,
+            Key.popoverMarquee: false,
             Key.autoHide: false,
             Key.spotifyEnabled: true,
             Key.musicEnabled: true,
@@ -181,6 +184,7 @@ final class AppSettings: ObservableObject {
         } else {
             popoverVisualizer = defaults.bool(forKey: Key.popoverVisualizer)
         }
+        popoverMarquee = defaults.bool(forKey: Key.popoverMarquee)
         autoHide = defaults.bool(forKey: Key.autoHide)
         spotifyEnabled = defaults.bool(forKey: Key.spotifyEnabled)
         musicEnabled = defaults.bool(forKey: Key.musicEnabled)

@@ -205,6 +205,8 @@ struct MarqueeText: View {
     var text: String
     var width: CGFloat = 170
     var scrolling: Bool = false
+    var font: Font = .body
+    var textAlignment: Alignment = .leading
 
     @State private var measuredWidth: CGFloat = 0
     @State private var animate = false
@@ -212,6 +214,7 @@ struct MarqueeText: View {
     var body: some View {
         ZStack(alignment: .leading) {
             Text(text)
+                .font(font)
                 .fixedSize(horizontal: true, vertical: false)
                 .background(
                     GeometryReader { proxy in
@@ -224,8 +227,8 @@ struct MarqueeText: View {
 
             if scrolling && measuredWidth > width {
                 HStack(spacing: 40) {
-                    Text(text).fixedSize(horizontal: true, vertical: false).lineLimit(1)
-                    Text(text).fixedSize(horizontal: true, vertical: false).lineLimit(1)
+                    Text(text).font(font).fixedSize(horizontal: true, vertical: false).lineLimit(1)
+                    Text(text).font(font).fixedSize(horizontal: true, vertical: false).lineLimit(1)
                 }
                 .offset(x: animate ? -(measuredWidth + 40) : 0)
                 .animation(
@@ -233,7 +236,8 @@ struct MarqueeText: View {
                     value: animate
                 )
             } else {
-                Text(text).lineLimit(1).truncationMode(.tail)
+                Text(text).font(font).lineLimit(1).truncationMode(.tail)
+                    .frame(width: width, alignment: textAlignment)
             }
         }
         .frame(width: width, alignment: .leading)

@@ -14,6 +14,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Hovering the menu bar item shows a simple one-line Song — Album — Artist hover label (full text, never wrapped or truncated) when the track title is not shown in the menu bar.
 - Settings are now tabbed (Behavior, Menu Bar, Popover, Sources) with a top tab bar instead of one long scrolling screen.
 - Popover track line now reads song in large text, album in medium text below it, artist in smallest text below that (album omitted when the source provides none).
+- Optional scrolling song title in the popover (Settings > Popover): long titles scroll instead of truncating at the end when turned on.
 
 ### Fixed
 

@@ -108,6 +108,8 @@ struct SettingsView: View {
             .help("Glass is the macOS 26 default. Translucent is the older frosted material. Solid is an opaque window-colored background.")
             Toggle("Tint from artwork", isOn: $settings.adaptiveTint)
                 .help("Tints the popover surface from the album cover. Works with every material; grey covers tint only faintly.")
+            Toggle("Scroll long song title", isOn: $settings.popoverMarquee)
+                .help("Scrolls a song title that is too wide for the popover instead of truncating it at the end.")
             Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
             Picker("Popover visualizer style", selection: $settings.popoverVisualizerStyle) {
                 ForEach(VisualizerStyle.allCases) { style in

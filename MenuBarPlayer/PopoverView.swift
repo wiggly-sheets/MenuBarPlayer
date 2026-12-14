@@ -48,10 +48,15 @@ struct PopoverView: View {
             if let track = coordinator.state.track {
                 artworkView
                 VStack(spacing: 1) {
-                    Text(track.title)
-                        .font(.title3.weight(.semibold))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
+                    if settings.popoverMarquee {
+                        MarqueeText(text: track.title, width: 312, scrolling: true, font: .title3.weight(.semibold), textAlignment: .center)
+                    } else {
+                        Text(track.title)
+                            .font(.title3.weight(.semibold))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .multilineTextAlignment(.center)
+                    }
                     if !track.album.isEmpty {
                         Text(track.album)
                             .font(.headline)
