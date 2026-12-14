@@ -208,7 +208,7 @@ enum PopoverMaterial: String, CaseIterable, Identifiable {
 }
 
 enum VisualizerStyle: String, CaseIterable, Identifiable, Sendable {
-    case spectrum, retro, wave, mirror, orbit, scope
+    case spectrum, retro, wave, mirror, orbit, scope, aurora, lava, fireflies, skyline, vinyl, pulsar
     var id: String { rawValue }
     var displayName: String {
         switch self {
@@ -218,6 +218,12 @@ enum VisualizerStyle: String, CaseIterable, Identifiable, Sendable {
         case .mirror: "Mirror"
         case .orbit: "Orbit"
         case .scope: "Scope"
+        case .aurora: "Aurora"
+        case .lava: "Lava Lamp"
+        case .fireflies: "Fireflies"
+        case .skyline: "Skyline"
+        case .vinyl: "Vinyl"
+        case .pulsar: "Pulsar"
         }
     }
 }

@@ -39,6 +39,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Menu bar display while paused is configurable (Settings > Menu Bar): default, greyed out, app icon, or hidden.
 
 - Orbit and Scope visualizer styles (Settings > Menu Bar and Settings > Popover), inspired by retro demo-scene effects: spinning radial tunnel bars and a Lissajous oscilloscope driven by the live spectrum.
+- Aurora, Lava Lamp, Fireflies, Skyline, Vinyl and Pulsar visualizer styles: gradient curtains, drifting metaballs, glowing fireflies, a lit-window skyline, a spinning record, and stacked pulsar-scan lines in the style of the Unknown Pleasures cover, all driven by the live spectrum (Settings > Menu Bar and Settings > Popover).
 - Seek bar style picker (Settings > Popover): Flat slider (default), Smooth waveform envelope, or Blocks. Waveform styles draw audio peaks recorded during this session's playback; sections not played yet stay flat until played through.
 - Smooth waveform and Blocks seek bar styles now show peaks precomputed by decoding the local audio file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); sources without a local file keep showing peaks recorded this session.
 ### Fixed
