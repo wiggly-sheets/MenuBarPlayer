@@ -122,7 +122,9 @@ struct VisualizerView: View {
         guard peaks.count == barCount, peakDates.count == barCount else { return base }
         let elapsed = date.timeIntervalSince(peakDates[index])
         let held = peaks[index] * max(0, 1 - max(0, elapsed - 0.08) * 1.4)
-        return min(1, max(base, held))
+        // Gamma lift so stacks reach higher segments instead of sitting
+        // on the bottom row as a dotted horizontal line.
+        return pow(min(1, max(base, held)), 0.7)
     }
 
     private func level(_ index: Int, date: Date) -> CGFloat {
@@ -151,7 +153,7 @@ struct VisualizerView: View {
                     ForEach([3, 2, 1, 0], id: \.self) { segment in
                         RoundedRectangle(cornerRadius: 0.75)
                             .fill(segmentColor(segment, lit: segment < lit, isPeak: segment == lit - 1))
-                            .frame(width: 2.5, height: max(1, (height - 3) / 4))
+                            .frame(width: max(2.5, height * 0.16), height: max(1, (height - 3) / 4))
                     }
                 }
             }
