@@ -75,17 +75,86 @@ struct MPDWireTests {
     }
 
     @Test func consumeReconcileFollowsSingleState() {
+        let empty = MPDWire.ConsumeState()
         // Repeat-single on with consume on must suspend, whatever set it.
-        #expect(MPDWire.consumeReconcile(single: "1", consume: "1", suspended: false) == .suspend("1"))
-        #expect(MPDWire.consumeReconcile(single: "1", consume: "oneshot", suspended: false) == .suspend("oneshot"))
-        #expect(MPDWire.consumeReconcile(single: "1", consume: "1", suspended: true) == .none)
-        #expect(MPDWire.consumeReconcile(single: "1", consume: "0", suspended: false) == .none)
-        #expect(MPDWire.consumeReconcile(single: "1", consume: nil, suspended: false) == .none)
+        var result = MPDWire.consumeReconcile(single: "1", consume: "1", state: empty)
+        #expect(result.action == .suspend("1"))
+        #expect(result.state.saved == "1")
+        #expect(result.state.suspendedConfirmed == false)
+        result = MPDWire.consumeReconcile(single: "1", consume: "oneshot", state: empty)
+        #expect(result.action == .suspend("oneshot"))
+        // Consume already off: nothing to suspend, and no saved value
+        // is invented (app-restart migration edge).
+        result = MPDWire.consumeReconcile(single: "1", consume: "0", state: empty)
+        #expect(result.action == .none)
+        #expect(result.state.saved == nil)
+        result = MPDWire.consumeReconcile(single: "1", consume: nil, state: empty)
+        #expect(result.action == .none)
         // Not repeat-single: restore a suspended value once, then leave alone.
-        #expect(MPDWire.consumeReconcile(single: "0", consume: "0", suspended: true) == .restore)
-        #expect(MPDWire.consumeReconcile(single: "oneshot", consume: "0", suspended: true) == .restore)
-        #expect(MPDWire.consumeReconcile(single: nil, consume: nil, suspended: true) == .restore)
-        #expect(MPDWire.consumeReconcile(single: "0", consume: "1", suspended: false) == .none)
+        let saved = MPDWire.ConsumeState(saved: "1")
+        result = MPDWire.consumeReconcile(single: "0", consume: "0", state: saved)
+        #expect(result.action == .restore("1"))
+        #expect(result.state.saved == nil)
+        result = MPDWire.consumeReconcile(single: "oneshot", consume: "0", state: saved)
+        #expect(result.action == .restore("1"))
+        result = MPDWire.consumeReconcile(single: nil, consume: nil, state: saved)
+        #expect(result.action == .restore("1"))
+        result = MPDWire.consumeReconcile(single: "0", consume: "1", state: empty)
+        #expect(result.action == .none)
+        // Oneshot is not looping: never suspends with nothing saved.
+        result = MPDWire.consumeReconcile(single: "oneshot", consume: "1", state: empty)
+        #expect(result.action == .none)
+    }
+
+    @Test func consumeReconcileRestoresPersistedValueOnLaunch() {
+        // App restarted mid-loop: saved value came back from defaults,
+        // looping already ended, so restore it and clear.
+        let launched = MPDWire.ConsumeState(saved: "oneshot")
+        let result = MPDWire.consumeReconcile(single: "0", consume: "0", state: launched)
+        #expect(result.action == .restore("oneshot"))
+        #expect(result.state == MPDWire.ConsumeState())
+        // Still looping after relaunch: server still reports the old
+        // suspension (consume 0), which confirms it without re-sending.
+        let looping = MPDWire.consumeReconcile(single: "1", consume: "0", state: MPDWire.ConsumeState(saved: "1"))
+        #expect(looping.action == .none)
+        #expect(looping.state.suspendedConfirmed == true)
+    }
+
+    @Test func consumeReconcileAdoptsManualReenableAfterConfirm() {
+        var state = MPDWire.ConsumeState()
+        var result = MPDWire.consumeReconcile(single: "1", consume: "1", state: state)
+        #expect(result.action == .suspend("1"))
+        state = result.state
+        result = MPDWire.consumeReconcile(single: "1", consume: "0", state: state)
+        #expect(result.action == .none)
+        #expect(result.state.suspendedConfirmed == true)
+        state = result.state
+        // User or another client turned consume back on while looping:
+        // adopt the reported value instead of fighting it.
+        result = MPDWire.consumeReconcile(single: "1", consume: "oneshot", state: state)
+        #expect(result.action == .adopt("oneshot"))
+        #expect(result.state.saved == "oneshot")
+        #expect(result.state.adopted == true)
+        state = result.state
+        result = MPDWire.consumeReconcile(single: "1", consume: "oneshot", state: state)
+        #expect(result.action == .none)
+        #expect(result.state.adopted == true)
+        // Cycling single off ends the adoption and restores the value.
+        result = MPDWire.consumeReconcile(single: "0", consume: "oneshot", state: state)
+        #expect(result.action == .restore("oneshot"))
+        #expect(result.state == MPDWire.ConsumeState())
+    }
+
+    @Test func consumeReconcileResendsWhenSuspendUnconfirmed() {
+        // Our consume 0 send was dropped: server still reports non-zero
+        // before any confirmed 0, so send 0 again (self-heal).
+        var result = MPDWire.consumeReconcile(single: "1", consume: "1", state: MPDWire.ConsumeState())
+        #expect(result.action == .suspend("1"))
+        result = MPDWire.consumeReconcile(single: "1", consume: "1", state: result.state)
+        #expect(result.action == .suspend("1"))
+        #expect(result.state.saved == "1")
+        #expect(result.state.suspendedConfirmed == false)
+        #expect(result.state.adopted == false)
     }
 
     @Test func queueItemsFallsBackToFileName() {

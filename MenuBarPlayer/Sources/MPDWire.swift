@@ -19,18 +19,65 @@ enum MPDWire {
     /// `single == "1"` is repeat-single; "oneshot" plays once and stops,
     /// so it counts as not looping here even though state() maps both
     /// to RepeatMode.one for display.
+    ///
+    /// `saved` is the consume value to bring back when looping ends;
+    /// the caller persists it so an app restart mid-loop can still
+    /// restore it. `suspendedConfirmed` means the server reported
+    /// consume 0 after we sent the suspension, so a non-zero value
+    /// after that is a manual re-enable to adopt, not a fight. A
+    /// non-zero value before confirmation means our send was dropped;
+    /// send consume 0 again instead.
+    struct ConsumeState: Equatable {
+        var saved: String?
+        var suspendedConfirmed = false
+        var adopted = false
+    }
+
     enum ConsumeReconcile: Equatable {
         case none
         case suspend(String)
-        case restore
+        case restore(String)
+        case adopt(String)
     }
 
-    static func consumeReconcile(single: String?, consume: String?, suspended: Bool) -> ConsumeReconcile {
-        if single == "1" {
-            guard !suspended, let consume, consume != "0" else { return .none }
-            return .suspend(consume)
+    static func consumeReconcile(single: String?, consume: String?, state: ConsumeState) -> (state: ConsumeState, action: ConsumeReconcile) {
+        var state = state
+        guard single == "1" else {
+            state.suspendedConfirmed = false
+            state.adopted = false
+            guard let saved = state.saved else { return (state, .none) }
+            state.saved = nil
+            return (state, .restore(saved))
         }
-        return suspended ? .restore : .none
+        if state.adopted {
+            // Manual re-enable adopted: leave the server value alone
+            // until single cycles off and on again.
+            if let consume {
+                if consume == "0" {
+                    state.saved = nil
+                    state.adopted = false
+                } else {
+                    state.saved = consume
+                }
+            }
+            return (state, .none)
+        }
+        if consume == "0" {
+            if state.saved != nil { state.suspendedConfirmed = true }
+            return (state, .none)
+        }
+        guard let consume else { return (state, .none) }
+        if let saved = state.saved {
+            if state.suspendedConfirmed {
+                state.saved = consume
+                state.suspendedConfirmed = false
+                state.adopted = true
+                return (state, .adopt(consume))
+            }
+            return (state, .suspend(saved))
+        }
+        state.saved = consume
+        return (state, .suspend(consume))
     }
 
     /// Builds the player state from a `status` answer and a `currentsong` answer.

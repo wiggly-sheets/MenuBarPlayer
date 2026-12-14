@@ -27,9 +27,12 @@ final class MPDSource: PlaybackSource {
     private var watchdog: Timer?
     private var lastState = PlaybackState.idle
     private var lastStatus: [String: String]?
-    /// Consume value suspended while repeat-one is active (consume
+    /// Consume suspension state while repeat-one is active (consume
     /// deletes the looping song from the playlist; see setRepeat).
-    private var preLoopConsume: String?
+    /// The saved consume value is also persisted (see
+    /// suspendedConsumeKey) so an app restart mid-loop can restore it.
+    private var consumeState = MPDWire.ConsumeState()
+    private static let suspendedConsumeKey = "mpdSuspendedConsume"
     private var lastSong: [String: String]?
     private var artCache: [String: URL] = [:]
     private var artFetchFile: String?
@@ -47,6 +50,17 @@ final class MPDSource: PlaybackSource {
     init(host: String, port: UInt16) {
         self.host = host
         self.port = port
+        if let saved = UserDefaults.standard.string(forKey: Self.suspendedConsumeKey), saved != "0" {
+            consumeState.saved = saved
+        }
+    }
+
+    private func persistSuspendedConsume(_ value: String) {
+        UserDefaults.standard.set(value, forKey: Self.suspendedConsumeKey)
+    }
+
+    private func clearPersistedSuspendedConsume() {
+        UserDefaults.standard.removeObject(forKey: Self.suspendedConsumeKey)
     }
 
     func start() {
@@ -112,8 +126,10 @@ final class MPDSource: PlaybackSource {
                 // MPD restarts it for repeat-single, so looping breaks
                 // after at most one repeat. Suspend it while loop-one
                 // is active; restored when cycling back to off/all.
-                if preLoopConsume == nil, let consume = lastStatus?["consume"], consume != "0" {
-                    preLoopConsume = consume
+                if consumeState.saved == nil, !consumeState.adopted, let consume = lastStatus?["consume"], consume != "0" {
+                    consumeState.saved = consume
+                    consumeState.suspendedConfirmed = false
+                    persistSuspendedConsume(consume)
                     request("consume 0")
                 }
             }
@@ -124,9 +140,10 @@ final class MPDSource: PlaybackSource {
     }
 
     private func restoreConsume() {
-        guard let preLoopConsume else { return }
-        self.preLoopConsume = nil
-        request("consume \(preLoopConsume)")
+        guard let saved = consumeState.saved else { return }
+        consumeState = MPDWire.ConsumeState()
+        request("consume \(saved)")
+        clearPersistedSuspendedConsume()
     }
 
     /// Suspend/restore consume from observed server state, not just
@@ -134,14 +151,27 @@ final class MPDSource: PlaybackSource {
     /// on (set before an update, or by another client) with consume
     /// still on, which deletes the looping song at song end.
     private func reconcileConsume(status: [String: String]) {
-        switch MPDWire.consumeReconcile(single: status["single"], consume: status["consume"], suspended: preLoopConsume != nil) {
-        case .suspend(let consume):
-            preLoopConsume = consume
+        let (state, action) = MPDWire.consumeReconcile(single: status["single"], consume: status["consume"], state: consumeState)
+        consumeState = state
+        switch action {
+        case .suspend(let value):
+            // Persist before sending: a crash after consume 0 lands
+            // must still leave the saved value behind to restore.
+            persistSuspendedConsume(value)
             request("consume 0")
-        case .restore:
-            restoreConsume()
+        case .restore(let value):
+            request("consume \(value)")
+        case .adopt(let value):
+            persistSuspendedConsume(value)
         case .none:
             break
+        }
+        // Keep the persisted value in sync with the pure state (the
+        // restore above clears it; an adopted manual 0 clears it too).
+        if let saved = consumeState.saved {
+            persistSuspendedConsume(saved)
+        } else {
+            clearPersistedSuspendedConsume()
         }
     }
 
