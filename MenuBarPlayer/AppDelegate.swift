@@ -102,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hoverShowWork: DispatchWorkItem?
     private var anchorWindow: NSWindow?
     private var popoverCloseObserver: Any?
+    private var outsideClickMonitors: [Any] = []
     private var lastTintURL: URL?
     private var tintComputed = false
     private var lastVizArtURL: URL?
@@ -116,7 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popoverCloseObserver = NotificationCenter.default.addObserver(
             forName: NSPopover.didCloseNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.hideAnchorWindow() }
+            Task { @MainActor in
+                self?.hideAnchorWindow()
+                self?.removeOutsideClickMonitors()
+            }
         }
         reconcileSources()
         observeState()
@@ -157,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
+        removeOutsideClickMonitors()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -246,6 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let anchor = anchorView()
             popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
         }
+        installOutsideClickMonitors()
         // The popover window only exists after show; taking key focus on
         // the next runloop turn stops the first click being spent on
         // activating the window instead of reaching the controls.
@@ -653,6 +659,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+
+    private func installOutsideClickMonitors() {
+        guard outsideClickMonitors.isEmpty, let popover, popover.isShown else { return }
+        let local = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self, let popover = self.popover, popover.isShown else { return event }
+            let point = NSEvent.mouseLocation
+            if let frame = popover.contentViewController?.view.window?.frame, frame.contains(point) { return event }
+            if let rect = self.statusButtonScreenRect(), rect.contains(point) { return event }
+            self.popover?.performClose(nil)
+            return event
+        }
+        let global = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+            Task { @MainActor in self?.popover?.performClose(nil) }
+        }
+        if let local { outsideClickMonitors.append(local) }
+        if let global { outsideClickMonitors.append(global) }
+    }
+
+    private func removeOutsideClickMonitors() {
+        for monitor in outsideClickMonitors { NSEvent.removeMonitor(monitor) }
+        outsideClickMonitors.removeAll()
+    }
+
+    private func statusButtonScreenRect() -> NSRect? {
+        guard let button = statusItem.button, let window = button.window else { return nil }
+        return window.convertToScreen(button.convert(button.bounds, to: nil))
+    }
 
     private func getPopover() -> NSPopover {
         if let popover { return popover }
