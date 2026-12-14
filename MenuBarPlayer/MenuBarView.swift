@@ -223,7 +223,7 @@ struct MenuBarView: View {
 /// Frames of the transport buttons in the "statusRoot" coordinate space,
 /// reported so AppKit hit-testing can dispatch clicks (SwiftUI buttons inside
 /// a status item hosting view do not reliably receive clicks).
-private struct ControlFramesKey: PreferenceKey {
+struct ControlFramesKey: PreferenceKey {
     static var defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
         value.merge(nextValue()) { $1 }

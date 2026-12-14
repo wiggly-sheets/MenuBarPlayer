@@ -1,5 +1,8 @@
 import AppKit
 import CoreAudio
+import Foundation
+
+
 import SwiftUI
 
 
@@ -31,6 +34,7 @@ struct PopoverView: View {
 
     var onOpenSettings: (() -> Void)?
     var onQuit: (() -> Void)?
+    var onControlFrames: ([String: CGRect]) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -104,6 +108,7 @@ struct PopoverView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .help("Switch audio source")
+                .background(popFrameReader("popSource"))
                 if !outputDevices.isEmpty {
                     Menu {
                         ForEach(outputDevices) { device in
@@ -129,6 +134,7 @@ struct PopoverView: View {
                     }
                     .menuStyle(.borderlessButton)
                     .help("Switch output device")
+                    .background(popFrameReader("popOutput"))
                 }
                 Spacer()
                 Button { onOpenSettings?() } label: {
@@ -136,15 +142,19 @@ struct PopoverView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Settings")
+                .background(popFrameReader("popGear"))
                 Button { onQuit?() } label: {
                     Image(systemName: "power").font(.system(size: 12))
                 }
                 .buttonStyle(.plain)
                 .help("Quit MenuBarPlayer")
+                .background(popFrameReader("popPower"))
             }
         }
         .padding(16)
         .frame(width: 320)
+        .coordinateSpace(name: "popRoot")
+        .onPreferenceChange(ControlFramesKey.self) { onControlFrames($0) }
         .task(id: coordinator.state.track?.artworkURL) {
             let image = await ArtworkStore.shared.image(for: coordinator.state.track?.artworkURL)
             guard !Task.isCancelled else { return }
@@ -178,6 +188,7 @@ struct PopoverView: View {
                             SystemVolume.set(level)
                         }
                     }
+                    .background(popFrameReader("popVolume"))
                     Image(systemName: "speaker.wave.3.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
@@ -239,6 +250,7 @@ struct PopoverView: View {
             }
         }
         .help(coordinator.activeSourceBundleID != nil ? "Open source app" : "")
+        .background(popFrameReader("popArtwork"))
     }
 
     @ViewBuilder
@@ -258,6 +270,7 @@ struct PopoverView: View {
                 }
             }
             .disabled(coordinator.activeSource == nil)
+            .background(popFrameReader("popProgress"))
             HStack {
                 Text(formatTime(seekValue ?? coordinator.state.position))
                 Spacer()
@@ -276,17 +289,20 @@ struct PopoverView: View {
             }
             .buttonStyle(.plain)
             .help("Previous")
+            .background(popFrameReader("popPrev"))
             Button { coordinator.send(.playPause) } label: {
                 Image(systemName: coordinator.state.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                     .font(.system(size: 30))
             }
             .buttonStyle(.plain)
             .help(coordinator.state.isPlaying ? "Pause" : "Play")
+            .background(popFrameReader("popPlay"))
             Button { coordinator.send(.next) } label: {
                 Image(systemName: "forward.fill").font(.system(size: 18))
             }
             .buttonStyle(.plain)
             .help("Next")
+            .background(popFrameReader("popNext"))
         }
         .disabled(coordinator.activeSource == nil)
     }
@@ -314,5 +330,12 @@ struct PopoverView: View {
             }
         }
         .padding(.vertical, 24)
+    }
+}
+
+
+private func popFrameReader(_ name: String) -> some View {
+    GeometryReader { geo in
+        Color.clear.preference(key: ControlFramesKey.self, value: [name: geo.frame(in: .named("popRoot"))])
     }
 }

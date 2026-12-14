@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import Combine
 import SwiftUI
 
@@ -11,6 +12,30 @@ final class StatusHostingView<Content: View>: NSHostingView<Content> {
     override func mouseDown(with event: NSEvent) {
         onMouseDown?(event)
     }
+}
+
+/// Container for the popover hosting view; intercepts every mouse event so
+/// AppKit can hit-test popover controls (SwiftUI ones never fire there).
+final class PopoverContainerView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        guard let hit, hit !== self else { return hit }
+        if let hostingView, hit === hostingView || hit.isDescendant(of: hostingView) {
+            return self
+        }
+        return hit
+    }
+
+    var onMouseDown: ((NSEvent) -> Void)?
+    var onMouseDragged: ((NSEvent) -> Void)?
+    var onMouseUp: ((NSEvent) -> Void)?
+    weak var hostingView: NSView?
+
+    override var fittingSize: NSSize { hostingView?.fittingSize ?? super.fittingSize }
+
+    override func mouseDown(with event: NSEvent) { onMouseDown?(event) }
+    override func mouseDragged(with event: NSEvent) { onMouseDragged?(event) }
+    override func mouseUp(with event: NSEvent) { onMouseUp?(event) }
 }
 
 /// Owns the status item, popover and settings window, and wires the playback
@@ -29,6 +54,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var currentMPDConfig = ""
     private var keyMonitor: Any?
     private var controlFrames: [String: CGRect] = [:]
+    private var popoverFrames: [String: CGRect] = [:]
+    private weak var popoverContainer: PopoverContainerView?
+    private enum PopoverDrag { case volume(CGRect); case seek(CGRect, Double) }
+    private var activePopoverDrag: PopoverDrag?
+    private var pendingSeek: Double?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusItem()
@@ -51,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return event
         }
+
 
         DispatchQueue.main.async { [weak self] in
             Task { @MainActor in self?.refreshWidth() }
@@ -118,10 +149,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func togglePopover() {
         guard let button = statusItem.button else { return }
         let popover = getPopover()
-        // Refit at every show: artwork and error lines change the height.
-        if let controller = popover.contentViewController {
-            popover.contentSize = controller.view.fittingSize
-        }
+        // Fresh content + refit at every show: artwork and error lines
+        // change the height, and a reused hosting controller stops
+        // hit-testing after the first dismissal.
+        popover.contentViewController = makePopoverContent()
+        popover.contentSize = popover.contentViewController!.view.fittingSize
         if popover.isShown {
             popover.performClose(nil)
         } else {
@@ -159,11 +191,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
-    private func getPopover() -> NSPopover {
-        if let popover { return popover }
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.animates = true
+    /// Fresh container + hosting view per show: SwiftUI controls inside the
+    /// popover never receive clicks (same failure as the status item), so
+    /// AppKit hit-tests frames reported via PreferenceKey.
+    private func makePopoverContent() -> NSViewController {
         let view = PopoverView(
             onOpenSettings: { [weak self] in
                 guard let self else { return }
@@ -172,34 +203,200 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.openSettings()
                 }
             },
-            onQuit: { NSApp.terminate(nil) }
+            onQuit: { NSApp.terminate(nil) },
+            onControlFrames: { [weak self] frames in
+                Task { @MainActor in self?.popoverFrames = frames }
+            }
         )
         .environmentObject(coordinator)
         .environmentObject(settings)
         .environmentObject(analyzer)
-        let controller = NSHostingController(rootView: view)
-        popover.contentViewController = controller
-        popover.contentSize = controller.view.fittingSize
+        let hosting = NSHostingView(rootView: view)
+        let container = PopoverContainerView()
+        container.hostingView = hosting
+        container.frame = NSRect(x: 0, y: 0, width: 320, height: hosting.fittingSize.height)
+        hosting.frame = container.bounds
+        hosting.autoresizingMask = [.width, .height]
+        container.addSubview(hosting)
+        container.onMouseDown = { [weak self, weak container] event in
+            guard let container else { return }
+            if let (point, height) = self?.popoverPoint(from: event, in: container) {
+                Task { @MainActor in self?.handlePopoverMouseDown(point: point, height: height, event: event) }
+            }
+        }
+        container.onMouseDragged = { [weak self, weak container] event in
+            guard let container else { return }
+            if let (point, height) = self?.popoverPoint(from: event, in: container) {
+                Task { @MainActor in self?.handlePopoverMouseDragged(point: point, height: height) }
+            }
+        }
+        container.onMouseUp = { [weak self, weak container] event in
+            guard let container else { return }
+            if let (point, height) = self?.popoverPoint(from: event, in: container) {
+                Task { @MainActor in self?.handlePopoverMouseUp(point: point, height: height) }
+            }
+        }
+        popoverContainer = container
         switch settings.popoverMaterial {
         case .glass:
-            // System default popover material (Liquid Glass on macOS 26+).
             break
         case .translucent:
             let backing = NSVisualEffectView()
             backing.material = .popover
             backing.blendingMode = .behindWindow
             backing.state = .active
-            backing.frame = controller.view.bounds
+            backing.frame = container.bounds
             backing.autoresizingMask = [.width, .height]
-            controller.view.addSubview(backing, positioned: .below, relativeTo: nil)
+            container.addSubview(backing, positioned: .below, relativeTo: hosting)
         case .solid:
             let backing = NSView()
             backing.wantsLayer = true
             backing.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            backing.frame = controller.view.bounds
+            backing.frame = container.bounds
             backing.autoresizingMask = [.width, .height]
-            controller.view.addSubview(backing, positioned: .below, relativeTo: nil)
+            container.addSubview(backing, positioned: .below, relativeTo: hosting)
         }
+        let controller = NSViewController()
+        controller.view = container
+        return controller
+    }
+
+    private func popoverPoint(from event: NSEvent, in container: NSView) -> (NSPoint, CGFloat)? {
+        guard let window = container.window else { return nil }
+        let windowPoint = window.convertFromScreen(NSRect(origin: NSEvent.mouseLocation, size: .zero)).origin
+        return (container.convert(windowPoint, from: nil), container.bounds.height)
+    }
+
+    private func sliderFraction(_ point: NSPoint, frame: CGRect) -> Double {
+        guard frame.width > 0 else { return 0 }
+        return min(1, max(0, Double((point.x - frame.minX) / frame.width)))
+    }
+
+    private func handlePopoverMouseDown(point: NSPoint, height: CGFloat, event: NSEvent) {
+        let p = NSPoint(x: point.x, y: height - point.y)
+        let frames = popoverFrames
+        let hasSource = coordinator.activeSource != nil
+        if hasSource, frames["popPlay"]?.contains(p) == true {
+            coordinator.send(.playPause)
+            return
+        }
+        if hasSource, frames["popPrev"]?.contains(p) == true {
+            coordinator.send(.previous)
+            return
+        }
+        if hasSource, frames["popNext"]?.contains(p) == true {
+            coordinator.send(.next)
+            return
+        }
+        if frames["popGear"]?.contains(p) == true {
+            popover?.performClose(nil)
+            openSettings()
+            return
+        }
+        if frames["popPower"]?.contains(p) == true {
+            NSApp.terminate(nil)
+            return
+        }
+        if frames["popArtwork"]?.contains(p) == true {
+            coordinator.openActiveSourceApp()
+            return
+        }
+        if frames["popOutput"]?.contains(p) == true, let container = popoverContainer {
+            presentOutputMenu(with: event, in: container)
+            return
+        }
+        if frames["popSource"]?.contains(p) == true, let container = popoverContainer {
+            presentSourceMenu(with: event, in: container)
+            return
+        }
+        if let frame = frames["popVolume"], frame.contains(p) {
+            activePopoverDrag = .volume(frame)
+            SystemVolume.set(sliderFraction(p, frame: frame))
+            return
+        }
+        if hasSource, let frame = frames["popProgress"], frame.contains(p),
+           let duration = coordinator.state.track?.duration, duration > 0 {
+            activePopoverDrag = .seek(frame, duration)
+            pendingSeek = sliderFraction(p, frame: frame) * duration
+            return
+        }
+    }
+
+    private func handlePopoverMouseDragged(point: NSPoint, height: CGFloat) {
+        guard let drag = activePopoverDrag else { return }
+        let p = NSPoint(x: point.x, y: height - point.y)
+        switch drag {
+        case .volume(let frame):
+            SystemVolume.set(sliderFraction(p, frame: frame))
+        case .seek(let frame, let duration):
+            pendingSeek = sliderFraction(p, frame: frame) * duration
+        }
+    }
+
+    private func handlePopoverMouseUp(point: NSPoint, height: CGFloat) {
+        if case .seek = activePopoverDrag, let seek = pendingSeek {
+            coordinator.send(.seek(seek))
+        }
+        activePopoverDrag = nil
+        pendingSeek = nil
+    }
+
+    private func presentOutputMenu(with event: NSEvent, in view: NSView) {
+        let menu = NSMenu()
+        let current = AudioOutputDevices.currentID
+        for device in AudioOutputDevices.outputs() {
+            let item = NSMenuItem(title: device.name, action: #selector(outputDeviceChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = NSNumber(value: device.id)
+            item.state = device.id == current ? .on : .off
+            menu.addItem(item)
+        }
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+    }
+
+    @objc private func outputDeviceChosen(_ sender: NSMenuItem) {
+        guard let number = sender.representedObject as? NSNumber else { return }
+        AudioOutputDevices.setDefault(AudioDeviceID(number.uint32Value))
+    }
+
+    private func presentSourceMenu(with event: NSEvent, in view: NSView) {
+        let menu = NSMenu()
+        let auto = NSMenuItem(title: "Auto (priority)", action: #selector(sourceChosen(_:)), keyEquivalent: "")
+        auto.target = self
+        auto.representedObject = ""
+        auto.state = settings.preferredSourceID == nil ? .on : .off
+        menu.addItem(auto)
+        for id in SourceID.allCases where isSourceEnabled(id) {
+            let item = NSMenuItem(title: id.displayName, action: #selector(sourceChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = id.rawValue
+            item.state = settings.preferredSourceID == id ? .on : .off
+            menu.addItem(item)
+        }
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+    }
+
+    @objc private func sourceChosen(_ sender: NSMenuItem) {
+        let raw = (sender.representedObject as? String) ?? ""
+        settings.preferredSourceRaw = raw
+        coordinator.setPreferredSource(raw.isEmpty ? nil : SourceID(rawValue: raw))
+    }
+
+    private func isSourceEnabled(_ id: SourceID) -> Bool {
+        switch id {
+        case .mediaRemote: return settings.mediaRemoteEnabled
+        case .spotify: return settings.spotifyEnabled
+        case .appleMusic: return settings.musicEnabled
+        case .mpd: return settings.mpdEnabled
+        }
+    }
+    private func getPopover() -> NSPopover {
+        if let popover { return popover }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentViewController = makePopoverContent()
+        popover.contentSize = popover.contentViewController!.view.fittingSize
         self.popover = popover
         return popover
     }

@@ -7,9 +7,30 @@ struct AudioOutputDevice: Identifiable, Hashable {
     let transportType: UInt32
 
     var symbol: String {
+        // Transport type alone cannot tell AirPods Pro from regular AirPods:
+        // both are Bluetooth. Match on the device name first.
+        let lowered = name.lowercased()
+        if lowered.contains("airpods pro") || lowered.contains("airpodspro") {
+            return "airpodspro"
+        }
+        if lowered.contains("airpods max") || lowered.contains("airpodsmax") {
+            return "airpodsmax"
+        }
+        if lowered.contains("airpods") {
+            return "airpods"
+        }
+        if lowered.contains("beats") {
+            return "beats.headphones"
+        }
+        if lowered.contains("homepod") {
+            return "homepod"
+        }
+        if lowered.contains("headphone") || lowered.contains("headset") || lowered.contains("buds") {
+            return "headphones"
+        }
         switch transportType {
         case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE:
-            return "airpods"
+            return "headphones"
         case kAudioDeviceTransportTypeBuiltIn:
             return "hifispeaker.fill"
         case kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort:
