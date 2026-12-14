@@ -103,7 +103,8 @@ struct PopoverView: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 2) {
+                    HStack(spacing: 4) {
+                        Image(systemName: (coordinator.preferredSource ?? coordinator.activeSource ?? .mediaRemote).symbolName)
                         Text(coordinator.preferredSource?.displayName ?? coordinator.activeSource?.displayName ?? "Auto")
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 8))

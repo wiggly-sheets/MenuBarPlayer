@@ -54,6 +54,15 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         case .mediaRemote: "Now Playing"
         }
     }
+
+    var symbolName: String {
+        switch self {
+        case .mpd: "server.rack"
+        case .spotify: "music.note"
+        case .appleMusic: "music.quarternote.3"
+        case .mediaRemote: "waveform"
+        }
+    }
 }
 
 enum PopoverMaterial: String, CaseIterable, Identifiable {

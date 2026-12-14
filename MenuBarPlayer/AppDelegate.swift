@@ -444,7 +444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 tintView?.layer?.backgroundColor = blended.cgColor
             case .glass:
                 popoverGlassView?.tintColor = color.withAlphaComponent(0.5)
-                tintView?.layer?.backgroundColor = color.withAlphaComponent(0.65).cgColor
+                tintView?.layer?.backgroundColor = color.withAlphaComponent(0.30).cgColor
             }
             tintComputed = true
             tintView?.isHidden = false
