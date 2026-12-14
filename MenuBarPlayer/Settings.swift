@@ -17,6 +17,7 @@ final class AppSettings: ObservableObject {
     static let popoverMarquee = "popoverMarquee"
         static let popoverControls = "popoverControls"
         static let hiddenPopoverControls = "hiddenPopoverControls"
+        static let sourcePriority = "sourcePriority"
         static let autoHide = "autoHideWhenIdle"
         static let spotifyEnabled = "spotifyEnabled"
         static let musicEnabled = "musicEnabled"
@@ -74,6 +75,7 @@ final class AppSettings: ObservableObject {
     @Published var popoverMarquee: Bool { didSet { defaults.set(popoverMarquee, forKey: Key.popoverMarquee) } }
     @Published var popoverControls: [TransportControl] { didSet { defaults.set(popoverControls.map(\.rawValue).joined(separator: ","), forKey: Key.popoverControls) } }
     @Published var hiddenPopoverControls: [TransportControl] { didSet { defaults.set(hiddenPopoverControls.map(\.rawValue).joined(separator: ","), forKey: Key.hiddenPopoverControls) } }
+    @Published var sourcePriority: [SourceID] { didSet { defaults.set(sourcePriority.map(\.rawValue).joined(separator: ","), forKey: Key.sourcePriority) } }
     @Published var titleWidth: Int { didSet { defaults.set(titleWidth, forKey: Key.titleWidth) } }
     @Published var timeDisplayMode: TimeDisplayMode { didSet { defaults.set(timeDisplayMode.rawValue, forKey: Key.timeDisplayMode) } }
     @Published var statusClickAction: StatusClickAction { didSet { defaults.set(statusClickAction.rawValue, forKey: Key.statusClickAction) } }
@@ -175,6 +177,14 @@ final class AppSettings: ObservableObject {
         return parsed.isEmpty ? nil : parsed
     }
 
+    static func parsePriority(_ raw: String?) -> [SourceID] {
+        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd]
+        guard let raw, !raw.isEmpty else { return fallback }
+        var parsed = raw.split(separator: ",").compactMap { SourceID(rawValue: String($0)) }
+        for id in fallback where !parsed.contains(id) { parsed.append(id) }
+        return parsed.isEmpty ? fallback : parsed
+    }
+
     nonisolated static func color(fromHex hex: String) -> Color {
         let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         var value: UInt64 = 0
@@ -246,6 +256,7 @@ final class AppSettings: ObservableObject {
         popoverMarquee = defaults.bool(forKey: Key.popoverMarquee)
         popoverControls = Self.parseControls(defaults.string(forKey: Key.popoverControls)) ?? TransportControl.allCases
         hiddenPopoverControls = Self.parseControls(defaults.string(forKey: Key.hiddenPopoverControls)) ?? [.skipBack, .skipForward, .shuffle, .toggleRepeat, .queue]
+        sourcePriority = Self.parsePriority(defaults.string(forKey: Key.sourcePriority))
         titleWidth = defaults.integer(forKey: Key.titleWidth)
         timeDisplayMode = TimeDisplayMode(rawValue: defaults.string(forKey: Key.timeDisplayMode) ?? "") ?? .elapsed
         statusClickAction = StatusClickAction(rawValue: defaults.string(forKey: Key.statusClickAction) ?? "") ?? .popover

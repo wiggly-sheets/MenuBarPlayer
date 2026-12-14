@@ -43,20 +43,35 @@ struct CoordinatorTests {
         #expect(coordinator.state.track?.title == "S")
         #expect(coordinator.activeSource == .spotify)
     }
-
-    @Test func incumbentDropsOutRivalTakesOver() {
+    @Test func priorityHoldsEvenWhenHigherSourcePaused() {
         let coordinator = Coordinator()
         coordinator.attach(FakeSource(id: .mpd))
         coordinator.attach(FakeSource(id: .spotify))
 
         coordinator.ingest(state("Old", .playing, at: 10), from: .spotify)
         coordinator.ingest(state("New", .playing, at: 20), from: .mpd)
-        // Incumbent holds at equal rank despite the newer rival stamp.
+        // Default priority puts Spotify above MPD: it holds.
         #expect(coordinator.state.track?.title == "Old")
 
         coordinator.ingest(state("Old", .paused, at: 30), from: .spotify)
 
-        #expect(coordinator.state.track?.title == "New")
+        // Paused high-priority still beats the playing lower-priority source.
+        #expect(coordinator.state.track?.title == "Old")
+        #expect(coordinator.activeSource == .spotify)
+    }
+
+    @Test func customPriorityReordersWinner() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .mpd))
+        coordinator.attach(FakeSource(id: .spotify))
+
+        coordinator.ingest(state("S", .playing, at: 10), from: .spotify)
+        coordinator.ingest(state("M", .paused, at: 20), from: .mpd)
+        #expect(coordinator.activeSource == .spotify)
+
+        coordinator.setSourcePriority([.mpd, .mediaRemote, .spotify, .appleMusic])
+
+        #expect(coordinator.state.track?.title == "M")
         #expect(coordinator.activeSource == .mpd)
     }
 

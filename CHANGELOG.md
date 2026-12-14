@@ -19,6 +19,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Popover transport controls are editable (Settings > Popover): choose which appear and drag to reorder. Adds Skip back/forward 10 seconds, Shuffle and Repeat controls (off by default).
 - Shuffle and repeat for Now Playing sources when the player reports them (state keys or toggle commands); controls stay disabled otherwise.
 - Add-to-queue transport control (hidden by default); works with MPD, other sources have no queue API.
+- Auto source priority list (Settings > Sources): in automatic mode the first source with a session wins, playing or paused. Pinning a source in the popover still overrides.
 
 ## [1.1.0] - 2026-12-14
 

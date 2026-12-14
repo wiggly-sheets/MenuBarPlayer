@@ -134,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         observeState()
         observeSettings()
         coordinator.setPreferredSource(settings.preferredSourceID)
+        coordinator.sourcePriority = settings.sourcePriority
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -1120,6 +1121,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .dropFirst()
             .sink { [weak self] _ in
                 Task { @MainActor in self?.coordinator.setPreferredSource(self?.settings.preferredSourceID) }
+            }
+            .store(in: &cancellables)
+
+        settings.$sourcePriority
+            .dropFirst()
+            .sink { [weak self] priority in
+                Task { @MainActor in self?.coordinator.setSourcePriority(priority) }
             }
             .store(in: &cancellables)
 

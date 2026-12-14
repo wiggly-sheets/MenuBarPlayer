@@ -232,6 +232,18 @@ struct SettingsView: View {
 
     private var sourcesTab: some View {
         Form {
+            Text("Auto priority")
+                .help("In automatic mode the first source here with a session wins, playing or paused. Pinning a source in the popover overrides this.")
+            List {
+                ForEach(Array(settings.sourcePriority.enumerated()), id: \.offset) { _, source in
+                    HStack {
+                        Image(systemName: source.symbolName)
+                        Text(source.displayName)
+                    }
+                }
+                .onMove { from, to in settings.sourcePriority.move(fromOffsets: from, toOffset: to) }
+            }
+            .frame(height: 170)
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
             sourceError(.mediaRemote)
             HStack {

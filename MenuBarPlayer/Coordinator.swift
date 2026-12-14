@@ -4,10 +4,10 @@ import SwiftUI
 
 /// Merges the state of every attached source into one active session.
 ///
-/// A playing source wins over a paused one, a paused source wins over a
-/// stopped one. Within one rank the incumbent active source keeps control
-/// until it drops out or a rival outranks it; timestamps only break ties
-/// when there is no incumbent. The active source is the only one that
+/// In automatic mode the first source in `sourcePriority` that has a
+/// session wins, playing or paused. Pinning a source (popover source
+/// switch) overrides the priority list entirely: while pinned, only
+/// that source is ever shown. The active source is the only one that
 /// receives transport commands.
 @MainActor
 final class Coordinator: ObservableObject {
@@ -65,6 +65,14 @@ final class Coordinator: ObservableObject {
         recompute()
     }
 
+    /// Order sources win in automatic mode (first with a session wins).
+    var sourcePriority: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd]
+
+    func setSourcePriority(_ priority: [SourceID]) {
+        sourcePriority = priority
+        recompute()
+    }
+
     func send(_ command: PlaybackCommand) {
         guard let activeSource, let source = sources[activeSource] else { return }
         if case .seekRelative(let delta) = command {
@@ -108,37 +116,18 @@ final class Coordinator: ObservableObject {
         if let preferredSource {
             winner = candidates.first { $0.id == preferredSource }
         } else if !candidates.isEmpty {
-            // Now Playing is primary: a per-app Spotify/Music session only
-            // surfaces when Now Playing has no session for that app.
-            let nowPlayingBundles = Set(candidates.filter { $0.id == .mediaRemote }
-                .compactMap { $0.state.sourceBundleIdentifier })
-            let visible = candidates.filter { candidate in
-                switch candidate.id {
-                case .spotify: return !nowPlayingBundles.contains("com.spotify.client")
-                case .appleMusic: return !nowPlayingBundles.contains("com.apple.Music")
-                case .mpd, .mediaRemote: return true
+            for id in sourcePriority {
+                if let candidate = candidates.first(where: { $0.id == id }) {
+                    winner = candidate
+                    break
                 }
             }
-            let bestRank = visible.map { rank($0.state) }.max() ?? 0
-            let contenders = visible.filter { rank($0.state) == bestRank }
-            if let activeSource, let incumbent = contenders.first(where: { $0.id == activeSource }) {
-                winner = incumbent
-            } else {
-                winner = contenders.max { $0.state.updatedAt < $1.state.updatedAt }
-            }
+            if winner == nil { winner = candidates.first }
         }
 
         let nextState = winner?.state ?? .idle
         let nextSource = winner?.id
         if state != nextState { state = nextState }
         if activeSource != nextSource { activeSource = nextSource }
-    }
-
-    private func rank(_ state: PlaybackState) -> Int {
-        switch state.status {
-        case .playing: 2
-        case .paused: 1
-        case .stopped: 0
-        }
     }
 }
