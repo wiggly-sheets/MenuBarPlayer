@@ -4,6 +4,8 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-14
+
 ### Added
 
 - Source switch in the popover footer: pin the active session to one source or return to automatic priority. The choice is remembered.
