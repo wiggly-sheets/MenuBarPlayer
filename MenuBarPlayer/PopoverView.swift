@@ -54,14 +54,14 @@ struct PopoverView: View {
                         .multilineTextAlignment(.center)
                     if !track.album.isEmpty {
                         Text(track.album)
-                            .font(.callout)
+                            .font(.headline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     if !track.artist.isEmpty {
                         Text(track.artist)
-                            .font(.subheadline)
-                            .foregroundStyle(.tertiary)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 }

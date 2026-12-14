@@ -669,7 +669,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let parts = [track.title, track.album, track.artist]
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        button.toolTip = parts.joined(separator: " — ")
+        var text = parts.joined(separator: " — ")
+        // Native tooltip wraps past ~300pt; truncate to one line instead.
+        let font = NSFont.systemFont(ofSize: 12)
+        func width(_ s: String) -> CGFloat {
+            (s as NSString).size(withAttributes: [.font: font]).width
+        }
+        if width(text) > 300 {
+            while !text.isEmpty && width(text + "…") > 300 { text.removeLast() }
+            text += "…"
+        }
+        button.toolTip = text.isEmpty ? nil : text
     }
 
     private func observeState() {
