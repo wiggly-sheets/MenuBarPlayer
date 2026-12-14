@@ -431,6 +431,17 @@ struct PopoverView: View {
             .help(coordinator.state.repeatMode == .one ? "Repeat one" : coordinator.state.repeatMode == .all ? "Repeat all" : "Repeat off")
             .accessibilityLabel("Repeat")
             .background(popFrameReader("ctl-" + control.rawValue))
+        case .queue:
+            Button { coordinator.send(.queueCurrentTrack) } label: {
+                Image(systemName: "text.badge.plus").font(.system(size: 20))
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(coordinator.activeSource == .mpd ? Color.primary : Color.secondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(coordinator.activeSource != .mpd)
+            .help("Add current track to queue (MPD)")
+            .accessibilityLabel("Add to queue")
+            .background(popFrameReader("ctl-" + control.rawValue))
         }
     }
 

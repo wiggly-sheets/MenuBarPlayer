@@ -10,6 +10,7 @@ enum PlaybackCommand: Equatable, Sendable {
     case seekRelative(TimeInterval)
     case setShuffle(Bool)
     case setRepeat(RepeatMode)
+    case queueCurrentTrack
 }
 
 struct Track: Equatable, Sendable {
@@ -73,7 +74,7 @@ enum StatusClickAction: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum TransportControl: String, CaseIterable, Identifiable, Sendable {
-    case previous, playPause, next, skipBack, skipForward, shuffle, toggleRepeat
+    case previous, playPause, next, skipBack, skipForward, shuffle, toggleRepeat, queue
     var id: String { rawValue }
     var displayName: String {
         switch self {
@@ -84,6 +85,7 @@ enum TransportControl: String, CaseIterable, Identifiable, Sendable {
         case .skipForward: return "Skip forward 10 seconds"
         case .shuffle: return "Shuffle"
         case .toggleRepeat: return "Repeat"
+        case .queue: return "Add to queue"
         }
     }
     var symbolName: String {
@@ -95,6 +97,7 @@ enum TransportControl: String, CaseIterable, Identifiable, Sendable {
         case .skipForward: return "goforward.10"
         case .shuffle: return "shuffle"
         case .toggleRepeat: return "repeat"
+        case .queue: return "text.badge.plus"
         }
     }
 }

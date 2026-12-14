@@ -245,7 +245,7 @@ final class AppSettings: ObservableObject {
         }
         popoverMarquee = defaults.bool(forKey: Key.popoverMarquee)
         popoverControls = Self.parseControls(defaults.string(forKey: Key.popoverControls)) ?? TransportControl.allCases
-        hiddenPopoverControls = Self.parseControls(defaults.string(forKey: Key.hiddenPopoverControls)) ?? [.skipBack, .skipForward, .shuffle, .toggleRepeat]
+        hiddenPopoverControls = Self.parseControls(defaults.string(forKey: Key.hiddenPopoverControls)) ?? [.skipBack, .skipForward, .shuffle, .toggleRepeat, .queue]
         titleWidth = defaults.integer(forKey: Key.titleWidth)
         timeDisplayMode = TimeDisplayMode(rawValue: defaults.string(forKey: Key.timeDisplayMode) ?? "") ?? .elapsed
         statusClickAction = StatusClickAction(rawValue: defaults.string(forKey: Key.statusClickAction) ?? "") ?? .popover

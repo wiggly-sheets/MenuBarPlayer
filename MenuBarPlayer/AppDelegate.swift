@@ -549,6 +549,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case "toggleRepeat":
                     let cur = coordinator.state.repeatMode ?? .off
                     coordinator.send(.setRepeat(cur == .off ? .all : cur == .all ? .one : .off))
+                case "queue":
+                    if coordinator.activeSource == .mpd { coordinator.send(.queueCurrentTrack) }
                 default: break
                 }
                 return

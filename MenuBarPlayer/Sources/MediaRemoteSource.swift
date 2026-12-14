@@ -28,13 +28,28 @@ enum MediaRemoteWire {
         } else {
             position = max(position, 0)
         }
+        let shuffle: Bool?
+        switch double(info["shuffleMode"]) {
+        case 1: shuffle = false
+        case 2, 3: shuffle = true
+        default: shuffle = nil
+        }
+        let repeatMode: RepeatMode?
+        switch double(info["repeatMode"]) {
+        case 1: repeatMode = .off
+        case 2: repeatMode = .one
+        case 3: repeatMode = .all
+        default: repeatMode = nil
+        }
         return PlaybackState(
             track: track,
             status: playing ? .playing : .paused,
             position: position,
             updatedAt: now,
             sourceBundleIdentifier: string(info["bundleIdentifier"])
-                ?? string(info["parentApplicationBundleIdentifier"])
+                ?? string(info["parentApplicationBundleIdentifier"]),
+            shuffle: shuffle,
+            repeatMode: repeatMode
         )
     }
 
@@ -122,6 +137,7 @@ final class MediaRemoteSource: PlaybackSource {
     private var continuityDate: Date = .distantPast
     private var expectedSeekDate: Date?
     private var seekSupported = false
+    private var shuffleRepeatSupported = false
 
     private var helperScript: URL? {
         Bundle.main.url(forResource: "mediaremote-adapter", withExtension: "pl")
@@ -188,8 +204,14 @@ final class MediaRemoteSource: PlaybackSource {
             expectedSeekDate = Date()
             let micros = Int((clamped * 1_000_000).rounded())
             arguments = ["seek", String(micros)]
-        case .seekRelative, .setShuffle, .setRepeat:
+        case .seekRelative, .queueCurrentTrack:
             return
+        case .setShuffle(let on):
+            guard shuffleRepeatSupported else { return }
+            arguments = ["shuffle", on ? "3" : "1"]
+        case .setRepeat(let mode):
+            guard shuffleRepeatSupported else { return }
+            arguments = ["repeat", mode == .one ? "2" : mode == .all ? "3" : "1"]
         }
         let args = baseArguments(testClient: false) + arguments
         let gen = generation
@@ -360,6 +382,7 @@ final class MediaRemoteSource: PlaybackSource {
         restartAttempts = 0
         lastLineDate = Date()
         seekSupported = Self.scrubbingSupported(info)
+        shuffleRepeatSupported = Self.shuffleRepeatSupported(info)
         guard let state = MediaRemoteWire.state(from: info, artworkURL: artworkURL(from: info, decode: true)) else {
             clearContinuity()
             publish(nil)
@@ -368,6 +391,18 @@ final class MediaRemoteSource: PlaybackSource {
         publish(stabilize(state))
     }
 
+
+    /// Shuffle/repeat exists only when the player publishes mode keys or
+    /// advertises the toggle commands (ids 6/7). Sends are gated on this:
+    /// MRMediaRemoteSetShuffleMode silently no-ops on players without it.
+    private static func shuffleRepeatSupported(_ info: [String: Any]) -> Bool {
+        if info["shuffleMode"] != nil || info["repeatMode"] != nil { return true }
+        guard let commands = info["supportedCommands"] as? [[String: Any]] else { return false }
+        return commands.contains { command in
+            let cid = (command["id"] as? NSNumber)?.intValue ?? -1
+            return cid == 6 || cid == 7
+        }
+    }
 
     /// True only when the session advertises scrubbing (SeekToPlaybackPosition
     /// with CanBeControlledByScrubbing). Plexamp advertises false: sending seek

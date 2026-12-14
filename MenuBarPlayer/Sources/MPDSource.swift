@@ -103,6 +103,13 @@ final class MPDSource: PlaybackSource {
             case .one:
                 request("single 1")
             }
+        case .queueCurrentTrack:
+            if let file = lastSong?["file"] {
+                let bs = String(Character(UnicodeScalar(92)!))
+                let quote = String(Character(UnicodeScalar(34)!))
+                let escaped = file.replacingOccurrences(of: bs, with: bs + bs).replacingOccurrences(of: quote, with: bs + quote)
+                request("add \(quote)\(escaped)\(quote)")
+            }
         }
         scheduleQuickPoll()
     }

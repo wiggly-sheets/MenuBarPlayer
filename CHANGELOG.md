@@ -17,6 +17,8 @@ All notable changes to MenuBarPlayer are documented here.
 - Global transport hotkeys (play/pause, next, previous) with a dedicated Hotkeys settings tab; the popover shortcut moved there from Behavior.
 - Shuffle and repeat state from MPD, Spotify and Apple Music (Now Playing sources do not report it, so those controls stay disabled there).
 - Popover transport controls are editable (Settings > Popover): choose which appear and drag to reorder. Adds Skip back/forward 10 seconds, Shuffle and Repeat controls (off by default).
+- Shuffle and repeat for Now Playing sources when the player reports them (state keys or toggle commands); controls stay disabled otherwise.
+- Add-to-queue transport control (hidden by default); works with MPD, other sources have no queue API.
 
 ## [1.1.0] - 2026-12-14
 

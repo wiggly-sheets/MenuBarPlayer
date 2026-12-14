@@ -100,7 +100,7 @@ final class AppleScriptSource: PlaybackSource {
         case .seek(let seconds):
             let clamped = min(max(0, seconds), 86_400_000)
             script = "tell application \(target) to set player position to \(clamped)"
-        case .seekRelative:
+        case .seekRelative, .queueCurrentTrack:
             return
         case .setShuffle(let on):
             if id == .spotify {
