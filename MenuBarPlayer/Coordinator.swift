@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 
@@ -54,6 +55,26 @@ final class Coordinator: ObservableObject {
     func send(_ command: PlaybackCommand) {
         guard let activeSource, let source = sources[activeSource] else { return }
         source.send(command)
+    }
+
+    /// Bundle id of the app behind the active session, when known.
+    /// Now Playing states carry the publishing app; Spotify and Music are
+    /// fixed; MPD has no app.
+    var activeSourceBundleID: String? {
+        guard let activeSource else { return nil }
+        if let bundleID = state.sourceBundleIdentifier { return bundleID }
+        switch activeSource {
+        case .spotify: return "com.spotify.client"
+        case .appleMusic: return "com.apple.Music"
+        case .mpd, .mediaRemote: return nil
+        }
+    }
+
+    /// Opens the app the active audio comes from (cover-art click).
+    func openActiveSourceApp() {
+        guard let bundleID = activeSourceBundleID,
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
     }
 
     private func recompute() {

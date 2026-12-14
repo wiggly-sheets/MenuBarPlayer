@@ -2,6 +2,17 @@ import AppKit
 import Combine
 import SwiftUI
 
+/// Hosting view that intercepts mouseDown so AppKit can hit-test the
+/// transport buttons: SwiftUI buttons inside a status item hosting view do
+/// not reliably receive clicks.
+
+final class StatusHostingView<Content: View>: NSHostingView<Content> {
+    var onMouseDown: ((NSEvent) -> Void)?
+    override func mouseDown(with event: NSEvent) {
+        onMouseDown?(event)
+    }
+}
+
 /// Owns the status item, popover and settings window, and wires the playback
 /// sources into the coordinator.
 @MainActor
@@ -17,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables: Set<AnyCancellable> = []
     private var currentMPDConfig = ""
     private var keyMonitor: Any?
+    private var controlFrames: [String: CGRect] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusItem()
@@ -63,16 +75,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.autosaveName = "MenuBarPlayerMainStatusItem"
         guard let button = statusItem.button else { return }
-        button.target = self
-        button.action = #selector(togglePopover(_:))
         button.image = NSImage()
 
-        let view = MenuBarView()
+        let view = MenuBarView(
+            onControlFrames: { [weak self] frames in
+                Task { @MainActor in self?.controlFrames = frames }
+            }
+        )
             .environmentObject(coordinator)
             .environmentObject(settings)
             .environmentObject(analyzer)
-        let hosting = NSHostingView(rootView: view)
+        let hosting = StatusHostingView(rootView: view)
         hosting.frame = NSRect(x: 0, y: 0, width: 140, height: 22)
+        hosting.onMouseDown = { [weak self, weak hosting] event in
+            guard let hosting, let window = hosting.window else { return }
+            // locationInWindow is bogus inside the menu bar window (stuck at
+            // its center); convert the screen mouse location instead.
+            let windowPoint = window.convertFromScreen(NSRect(origin: NSEvent.mouseLocation, size: .zero)).origin
+            let point = hosting.convert(windowPoint, from: nil)
+            let height = hosting.bounds.height
+            Task { @MainActor in self?.handleStatusMouseDown(point: point, height: height) }
+        }
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(menuOpenSettings), keyEquivalent: ","))
+        menu.addItem(NSMenuItem(title: "Quit MenuBarPlayer", action: #selector(menuQuitApp), keyEquivalent: "q"))
+        menu.items.forEach { $0.target = self }
+        hosting.menu = menu
         button.addSubview(hosting)
         hostingView = hosting
         statusItem.isVisible = true
@@ -80,17 +108,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refreshWidth() {
         guard let hostingView, let button = statusItem?.button else { return }
-        let height = button.bounds.height > 0 ? button.bounds.height : 22
+        let barHeight = button.bounds.height > 0 ? button.bounds.height : 22
         let width = max(hostingView.fittingSize.width, 28)
-        hostingView.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        hostingView.frame = NSRect(x: 0, y: (barHeight - 22) / 2, width: width, height: 22)
         statusItem.length = width
     }
 
-    @objc private func togglePopover(_ sender: Any?) {
-        if NSApp.currentEvent?.type == .rightMouseUp {
-            showContextMenu()
-            return
-        }
+    private func togglePopover() {
         guard let button = statusItem.button else { return }
         let popover = getPopover()
         // Refit at every show: artwork and error lines change the height.
@@ -98,11 +122,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             popover.contentSize = controller.view.fittingSize
         }
         if popover.isShown {
-            popover.performClose(sender)
+            popover.performClose(nil)
         } else {
             refreshWidth()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
+    }
+
+    /// Transport buttons are hit-tested in AppKit because SwiftUI buttons
+    /// inside the status item hosting view never receive the click.
+    private func handleStatusMouseDown(point: NSPoint, height: CGFloat) {
+        let swiftPoint = NSPoint(x: point.x, y: height - point.y)
+        if coordinator.activeSource != nil {
+            if controlFrames["play"]?.contains(swiftPoint) == true {
+                coordinator.send(.playPause)
+                return
+            }
+            if controlFrames["prev"]?.contains(swiftPoint) == true {
+                coordinator.send(.previous)
+                return
+            }
+            if controlFrames["next"]?.contains(swiftPoint) == true {
+                coordinator.send(.next)
+                return
+            }
+        }
+        togglePopover()
+    }
+
+    @objc private func menuOpenSettings() {
+        openSettings()
+    }
+
+    @objc private func menuQuitApp() {
+        NSApp.terminate(nil)
     }
 
     private func getPopover() -> NSPopover {
@@ -128,27 +181,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentSize = controller.view.fittingSize
         self.popover = popover
         return popover
-    }
-
-    private func showContextMenu() {
-        guard let button = statusItem.button else { return }
-        let menu = NSMenu()
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsItem(_:)), keyEquivalent: ",")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
-        menu.addItem(.separator())
-        let quitItem = NSMenuItem(title: "Quit MenuBarPlayer", action: #selector(quitApp(_:)), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height), in: button)
-    }
-
-    @objc private func openSettingsItem(_ sender: Any?) {
-        openSettings()
-    }
-
-    @objc private func quitApp(_ sender: Any?) {
-        NSApp.terminate(nil)
     }
 
     func openSettings() {

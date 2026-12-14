@@ -28,6 +28,9 @@ struct PlaybackState: Equatable, Sendable {
     var status: PlaybackStatus = .stopped
     var position: TimeInterval = 0
     var updatedAt: Date = .distantPast
+    /// Bundle id of the app producing the audio, when the source knows it.
+    /// Clicking cover art opens that app.
+    var sourceBundleIdentifier: String?
 
     var isPlaying: Bool { status == .playing }
     var hasSession: Bool { track != nil }

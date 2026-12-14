@@ -40,6 +40,12 @@ final class AppleScriptSource: PlaybackSource {
         }
     }
 
+    /// In-process running check, so an idle app costs no AppleScript at
+    /// all and can never surface as a spurious error.
+    private var isAppRunning: Bool {
+        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == bundleID }
+    }
+
     private var knownPaths: [String] {
         switch id {
         case .spotify: ["/Applications/Spotify.app", "\(NSHomeDirectory())/Applications/Spotify.app"]
@@ -77,7 +83,7 @@ final class AppleScriptSource: PlaybackSource {
     }
 
     func send(_ command: PlaybackCommand) {
-        guard running, let target = resolveTarget(allowPrompt: false) else { return }
+        guard running, isAppRunning, let target = resolveTarget(allowPrompt: false) else { return }
         let script: String
         switch command {
         case .playPause:
@@ -116,14 +122,14 @@ final class AppleScriptSource: PlaybackSource {
         if let key = storedPathKey,
            let stored = UserDefaults.standard.string(forKey: key),
            Self.isVerifiedSpotifyPath(stored) {
-            return Self.targetExpression(forPath: stored)
+            return Self.applicationExpression(forBundleID: bundleID)
         }
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            return Self.targetExpression(forPath: url.path)
+        if NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil {
+            return Self.applicationExpression(forBundleID: bundleID)
         }
         let files = FileManager.default
         for path in knownPaths where files.fileExists(atPath: path) {
-            return Self.targetExpression(forPath: path)
+            return Self.applicationExpression(forBundleID: bundleID)
         }
         if allowPrompt, allowsPanel, !panelShowing, !pickerDismissed {
             showPicker(auto: true)
@@ -145,11 +151,12 @@ final class AppleScriptSource: PlaybackSource {
         return Bundle(url: URL(fileURLWithPath: path))?.bundleIdentifier == "com.spotify.client"
     }
 
-    nonisolated static func targetExpression(forPath path: String) -> String {
-        let escaped = path
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        return "POSIX file \"\(escaped)\""
+    /// Bundle-id references neither launch the app nor fail while it is
+    /// idle. POSIX-file references do the opposite: they throw -1728
+    /// ("Can't get application") until the app is already running,
+    /// verified live against Music on macOS 27.2.
+    nonisolated static func applicationExpression(forBundleID bundleID: String) -> String {
+        "application id \"\(bundleID)\""
     }
 
     /// The native Finder picker via beginModal: the run loop keeps running,
@@ -207,6 +214,10 @@ final class AppleScriptSource: PlaybackSource {
     private func poll() {
         guard running, !polling else { return }
         guard let target = resolveTarget(allowPrompt: true) else {
+            publish(nil)
+            return
+        }
+        guard isAppRunning else {
             publish(nil)
             return
         }
@@ -276,27 +287,29 @@ final class AppleScriptSource: PlaybackSource {
         switch id {
         case .spotify:
             return """
-            if application \(target) is running then
-                tell application \(target)
-                    set s to (player state as text)
-                    if s is "stopped" then return "state:stopped"
+            tell application \(target)
+                set s to (player state as text)
+                if s is "stopped" then return "state:stopped"
+                try
                     set t to current track
-                    return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) / 1000 as text) & linefeed & "position:" & (player position as text) & linefeed & "artwork:" & (artwork url of t)
-                end tell
-            end if
-            return ""
+                on error
+                    return "state:stopped"
+                end try
+                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) / 1000 as text) & linefeed & "position:" & (player position as text) & linefeed & "artwork:" & (artwork url of t)
+            end tell
             """
         case .appleMusic:
             return """
-            if application \(target) is running then
-                tell application \(target)
-                    set s to (player state as text)
-                    if s is "stopped" then return "state:stopped"
+            tell application \(target)
+                set s to (player state as text)
+                if s is "stopped" then return "state:stopped"
+                try
                     set t to current track
-                    return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text)
-                end tell
-            end if
-            return ""
+                on error
+                    return "state:stopped"
+                end try
+                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text)
+            end tell
             """
         case .mpd, .mediaRemote:
             return ""
@@ -345,7 +358,8 @@ final class AppleScriptSource: PlaybackSource {
             track: track,
             status: status,
             position: fields["position"].flatMap(Double.init) ?? 0,
-            updatedAt: Date()
+            updatedAt: Date(),
+            sourceBundleIdentifier: bundleID
         )
         if state.track == lastState.track, state.status == lastState.status {
             state.updatedAt = lastState.updatedAt

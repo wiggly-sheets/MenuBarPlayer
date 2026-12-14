@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 func formatTime(_ interval: TimeInterval?) -> String {
@@ -75,12 +76,16 @@ struct PopoverView: View {
                 } else {
                     Spacer()
                 }
-                Button("Settings…") { onOpenSettings?() }
-                    .buttonStyle(.link)
-                    .font(.caption)
-                Button("Quit") { onQuit?() }
-                    .buttonStyle(.link)
-                    .font(.caption)
+                Button { onOpenSettings?() } label: {
+                    Image(systemName: "gearshape.fill").font(.system(size: 12))
+                }
+                .buttonStyle(.plain)
+                .help("Settings")
+                Button { onQuit?() } label: {
+                    Image(systemName: "power").font(.system(size: 12))
+                }
+                .buttonStyle(.plain)
+                .help("Quit MenuBarPlayer")
             }
         }
         .padding(16)
@@ -111,6 +116,15 @@ struct PopoverView: View {
         .frame(width: 160, height: 160)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(radius: 6, y: 2)
+        .onTapGesture { coordinator.openActiveSourceApp() }
+        .onHover { hovering in
+            if hovering, coordinator.activeSourceBundleID != nil {
+                NSCursor.pointingHand.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+        }
+        .help(coordinator.activeSourceBundleID != nil ? "Open source app" : "")
     }
 
     @ViewBuilder

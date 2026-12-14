@@ -9,6 +9,7 @@ struct SettingsView: View {
         Form {
             Section("Menu Bar") {
                 Toggle("Cover art", isOn: $settings.showArtwork)
+                    .help("Every element can be combined freely with the others. With everything off, the item shows a waveform symbol.")
                 Toggle("Track title", isOn: $settings.showTitle)
                 Picker("Show", selection: $settings.titleDetail) {
                     ForEach(TitleDetail.allCases) { detail in
@@ -20,22 +21,19 @@ struct SettingsView: View {
                     .disabled(!settings.showTitle)
                 Toggle("Transport controls", isOn: $settings.showControls)
                 Toggle("Audio visualizer", isOn: $settings.showVisualizer)
-                Text("Every element can be combined freely. With everything off the item shows a waveform symbol.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             Section("Behavior") {
                 Toggle("Hide menu bar item when no track is loaded", isOn: $settings.autoHide)
-                Text("Reopen MenuBarPlayer from Finder or Launchpad to reach Settings while the item is hidden.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .help("Reopen MenuBarPlayer from Finder or Launchpad to reach Settings while the item is hidden.")
             }
 
             Section("Sources") {
                 Toggle("System Now Playing (Plexamp, IINA, VLC, QuickTime, browsers)", isOn: $settings.mediaRemoteEnabled)
+                    .help("Reads the system Now Playing session through a bundled mediaremote-adapter helper (BSD 3-Clause), so Plexamp, IINA, VLC, QuickTime, browsers and Music all work.")
                 sourceError(.mediaRemote)
                 Toggle("Spotify (AppleScript)", isOn: $settings.spotifyEnabled)
+                    .help("Located automatically by bundle identifier or known install paths. The Finder picker appears only if that fails; your choice is remembered. First use asks macOS for automation permission — approve it once.")
                 if settings.spotifyEnabled {
                     HStack {
                         Button("Choose Spotify.app…") {
@@ -60,8 +58,10 @@ struct SettingsView: View {
                 }
                 sourceError(.spotify)
                 Toggle("Apple Music (AppleScript)", isOn: $settings.musicEnabled)
+                    .help("First use asks macOS for automation permission — approve it once.")
                 sourceError(.appleMusic)
                 Toggle("MPD server (TCP)", isOn: $settings.mpdEnabled)
+                    .help("Connects to an MPD server over TCP. Host and port are edited below when enabled.")
                 if settings.mpdEnabled {
                     HStack {
                         TextField("Host", text: $settings.mpdHost)
@@ -76,10 +76,6 @@ struct SettingsView: View {
                     }
                 }
                 sourceError(.mpd)
-                Text("Now Playing reads the system session through a bundled helper based on mediaremote-adapter (BSD 3-Clause, see Vendor/mediaremote-adapter/LICENSE), so every app that publishes to it works, including Plexamp, IINA, VLC and QuickTime. Spotify is located automatically by bundle identifier or known install paths; the Finder picker appears only if that fails, and the choice is remembered. The first control request to Spotify or Music asks macOS for automation permission; approve it once.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)

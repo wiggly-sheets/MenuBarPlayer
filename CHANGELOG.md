@@ -4,9 +4,17 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Clicking cover art in the popover opens the app the audio comes from (bundle id travels with the session state; MPD has no app, so its cover does nothing). In the menu bar, cover and title clicks open the popover instead.
+- Menu bar cover and title clicks open the popover, transport buttons keep their own actions, and the popover footer uses Settings (gear) and Quit (power) symbol buttons.
+- Settings explanations moved from caption blurbs to tooltips on the toggles they describe.
+
 ### Fixed
 
 - Cover art from System Now Playing apps (Plexamp, IINA, VLC) now shows: the synthetic artwork URL contained raw `|` separators, which made `URL(string:)` return nil and silently dropped every inline cover.
+- Apple Music no longer reports "isn't responding (error -1728)" while idle: POSIX-file app references throw -1728 until the app runs, so targets are now bundle-id references behind an in-process running check, and a missing current track reads as stopped.
+- Menu bar transport buttons now receive clicks: the status button action was swallowing them (any click toggled the popover instead). The button carries no action now; background taps toggle the popover and a right-click menu offers Settings and Quit.
 - Live spectrum visualizer now moves: the app lacked `NSAudioCaptureUsageDescription`, so macOS silently fed the audio tap zeroed samples. With the usage description in place, the system audio recording prompt appears on first play and the tap delivers real audio after it is allowed.
 
 ## [0.2.1] - 2026-12-13

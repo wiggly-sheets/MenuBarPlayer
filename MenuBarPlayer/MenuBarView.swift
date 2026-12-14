@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The little bars that bounce while music plays, like the waveform badge on
@@ -116,6 +117,8 @@ struct MenuBarView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var analyzer: SpectrumAnalyzer
 
+    var onControlFrames: ([String: CGRect]) -> Void = { _ in }
+
     @State private var artworkImage: NSImage?
 
     var body: some View {
@@ -153,6 +156,8 @@ struct MenuBarView: View {
             guard !Task.isCancelled else { return }
             artworkImage = image
         }
+        .coordinateSpace(name: "statusRoot")
+        .onPreferenceChange(ControlFramesKey.self) { onControlFrames($0) }
     }
 
     private var showsAnything: Bool {
@@ -163,8 +168,8 @@ struct MenuBarView: View {
         return false
     }
 
-    @ViewBuilder
     private var artworkView: some View {
+        Group {
         if let artworkImage {
             Image(nsImage: artworkImage)
                 .resizable()
@@ -182,27 +187,50 @@ struct MenuBarView: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 18, height: 18)
         }
+        }
     }
 
     private var controlsView: some View {
         HStack(spacing: 3) {
             Button { coordinator.send(.previous) } label: {
                 Image(systemName: "backward.fill").font(.system(size: 9))
+                    .background(frameReader("prev"))
             }
             .buttonStyle(.plain)
+            .disabled(coordinator.activeSource == nil)
             .help("Previous")
             Button { coordinator.send(.playPause) } label: {
                 Image(systemName: coordinator.state.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 10))
+                    .background(frameReader("play"))
             }
             .buttonStyle(.plain)
+            .disabled(coordinator.activeSource == nil)
             .help(coordinator.state.isPlaying ? "Pause" : "Play")
             Button { coordinator.send(.next) } label: {
                 Image(systemName: "forward.fill").font(.system(size: 9))
+                    .background(frameReader("next"))
             }
             .buttonStyle(.plain)
+            .disabled(coordinator.activeSource == nil)
             .help("Next")
         }
-        .disabled(coordinator.activeSource == nil)
+    }
+}
+
+
+/// Frames of the transport buttons in the "statusRoot" coordinate space,
+/// reported so AppKit hit-testing can dispatch clicks (SwiftUI buttons inside
+/// a status item hosting view do not reliably receive clicks).
+private struct ControlFramesKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+private func frameReader(_ name: String) -> some View {
+    GeometryReader { geo in
+        Color.clear.preference(key: ControlFramesKey.self, value: [name: geo.frame(in: .named("statusRoot"))])
     }
 }

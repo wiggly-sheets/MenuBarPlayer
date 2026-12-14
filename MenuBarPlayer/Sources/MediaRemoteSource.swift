@@ -32,7 +32,9 @@ enum MediaRemoteWire {
             track: track,
             status: playing ? .playing : .paused,
             position: position,
-            updatedAt: now
+            updatedAt: now,
+            sourceBundleIdentifier: string(info["bundleIdentifier"])
+                ?? string(info["parentApplicationBundleIdentifier"])
         )
     }
 

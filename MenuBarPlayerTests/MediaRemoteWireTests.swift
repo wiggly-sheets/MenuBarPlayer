@@ -98,4 +98,15 @@ struct MediaRemoteWireTests {
         let state = MediaRemoteWire.state(from: info, now: now)
         #expect(state?.position == 60.0)
     }
+
+    @Test("bundle identifier propagates to the state")
+    func bundlePropagates() {
+        let info: [String: Any] = [
+            "title": "Stain",
+            "playing": true,
+            "bundleIdentifier": "tv.plex.plexamp",
+        ]
+        let state = MediaRemoteWire.state(from: info, now: Date())
+        #expect(state?.sourceBundleIdentifier == "tv.plex.plexamp")
+    }
 }
