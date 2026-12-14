@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Settings window: tabbed pages for behavior, menu bar composition,
@@ -13,13 +14,13 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             behaviorTab
-                .tabItem { Text("Behavior") }
+                .tabItem { Label("Behavior", systemImage: "gearshape") }
             menuBarTab
-                .tabItem { Text("Menu Bar") }
+                .tabItem { Label("Menu Bar", systemImage: "menubar.rectangle") }
             popoverTab
-                .tabItem { Text("Popover") }
+                .tabItem { Label("Popover", systemImage: "macwindow") }
             sourcesTab
-                .tabItem { Text("Sources") }
+                .tabItem { Label("Sources", systemImage: "music.note.list") }
         }
         .frame(width: 520)
         .onDisappear { stopShortcutRecording() }
@@ -29,6 +30,11 @@ struct SettingsView: View {
         Form {
             Toggle("Launch at login", isOn: $settings.launchAtLogin)
                 .help("Opens MenuBarPlayer automatically when you log in, so the menu bar item (or your shortcut) is ready without launching it by hand.")
+            if let launchAtLoginError = settings.launchAtLoginError {
+                Label(launchAtLoginError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+            }
             Toggle("Show menu bar item", isOn: $settings.showMenuBarItem)
                 .help("Turn off to remove the item from the menu bar entirely. Open the popover with the shortcut below instead.")
             Toggle("Hide menu bar item when no track is loaded", isOn: $settings.autoHide)
@@ -53,6 +59,11 @@ struct SettingsView: View {
                 }
             }
             .help("Global shortcut that shows or hides the popover, even when the menu bar item is hidden. Needs a modifier key (Command, Control or Option).")
+            if let hotKeyError = settings.hotKeyError {
+                Label(hotKeyError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+            }
         }
         .formStyle(.grouped)
     }
@@ -165,6 +176,7 @@ struct SettingsView: View {
                 Spacer()
                 Toggle("", isOn: $settings.spotifyEnabled)
                     .labelsHidden()
+                    .accessibilityLabel("Spotify")
             }
             sourceError(.spotify)
             Toggle("Apple Music", isOn: $settings.musicEnabled)
@@ -179,12 +191,14 @@ struct SettingsView: View {
                         .frame(width: 70)
                 }
                 if mpdConfigProblem {
-                    Text(mpdConfigProblemText)
+                    Label(mpdConfigProblemText, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.primary)
                 }
             }
             sourceError(.mpd)
+            Button("Copy diagnostics") { copyDiagnostics() }
+                .help("Copies app version, source states and toggles — paste into a bug report.")
         }
         .formStyle(.grouped)
     }
@@ -202,6 +216,7 @@ struct SettingsView: View {
             guard flags.contains(.command) || flags.contains(.control) || flags.contains(.option) else {
                 return event
             }
+            if flags == .command && [12, 13, 43].contains(event.keyCode) { return event }
             let display = shortcutDisplay(flags: flags, event: event)
             Task { @MainActor in
                 settings.hotKeyModifiers = Int(flags.rawValue)
@@ -240,12 +255,33 @@ struct SettingsView: View {
         return text + chars.uppercased()
     }
 
+    private func copyDiagnostics() {
+        var lines = [
+            "MenuBarPlayer \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")",
+            ProcessInfo.processInfo.operatingSystemVersionString,
+            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled)",
+            "Launch at login: \(settings.launchAtLogin)",
+            "Popover shortcut: \(settings.hotKeyDisplay.isEmpty ? "none" : settings.hotKeyDisplay)",
+        ]
+        if let launchAtLoginError = settings.launchAtLoginError {
+            lines.append("Launch at login error: \(launchAtLoginError)")
+        }
+        if let hotKeyError = settings.hotKeyError {
+            lines.append("Shortcut error: \(hotKeyError)")
+        }
+        for id in SourceID.allCases {
+            lines.append("\(id.displayName): \(coordinator.sourceErrors[id] ?? "ok")")
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+    }
+
     @ViewBuilder
     private func sourceError(_ id: SourceID) -> some View {
         if let message = coordinator.sourceErrors[id] {
-            Text(message)
+            Label(message, systemImage: "exclamationmark.triangle.fill")
                 .font(.caption)
-                .foregroundStyle(.orange)
+                .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

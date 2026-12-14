@@ -72,11 +72,12 @@ struct VisualizerView: View {
     var height: CGFloat = 14
     var tint: Color = .primary
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var peaks: [CGFloat] = []
     @State private var peakDates: [Date] = []
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { context in
             switch style {
             case .spectrum:
                 HStack(alignment: .bottom, spacing: 2) {
@@ -104,6 +105,7 @@ struct VisualizerView: View {
             }
         }
         .frame(height: height)
+        .accessibilityHidden(true)
         .onChange(of: bands) { _, newBands in updatePeaks(newBands) }
     }
 
@@ -208,6 +210,7 @@ struct MarqueeText: View {
     var font: Font = .body
     var textAlignment: Alignment = .leading
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var measuredWidth: CGFloat = 0
     @State private var animate = false
 
@@ -225,7 +228,7 @@ struct MarqueeText: View {
                 )
                 .opacity(0)
 
-            if scrolling && measuredWidth > width {
+            if scrolling && measuredWidth > width && !reduceMotion {
                 HStack(spacing: 40) {
                     Text(text).font(font).fixedSize(horizontal: true, vertical: false).lineLimit(1)
                     Text(text).font(font).fixedSize(horizontal: true, vertical: false).lineLimit(1)

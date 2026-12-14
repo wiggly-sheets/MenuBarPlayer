@@ -46,7 +46,9 @@ final class PopoverContainerView: NSView {
     override func mouseDown(with event: NSEvent) {
         onMouseDown?(event)
         guard trackDragLoop, let window else { return }
-        while true {
+        var iterations = 0
+        while iterations < 600, window.isVisible {
+            iterations += 1
             let ev = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: Date(timeIntervalSinceNow: 0.05), inMode: .default, dequeue: true)
                 ?? window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: Date(timeIntervalSinceNow: 0.05), inMode: .eventTracking, dequeue: true)
             guard let ev else { continue }
@@ -144,6 +146,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        for id in SourceID.allCases { coordinator.detach(id) }
+        analyzer.stop()
         popoverHotKey.shutdown()
         if let popoverCloseObserver {
             NotificationCenter.default.removeObserver(popoverCloseObserver)
@@ -276,7 +280,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func positionAnchorWindow(_ window: NSWindow) {
-        guard let screen = NSScreen.main else { return }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
         let frame = screen.frame
         window.setFrame(
             NSRect(x: frame.maxX - 30, y: frame.maxY - 26, width: 24, height: 24),
@@ -291,13 +296,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyPopoverHotKey() {
         guard settings.hotKeyKeyCode >= 0 else {
             popoverHotKey.unregister()
+            settings.hotKeyError = nil
             return
         }
         let flags = NSEvent.ModifierFlags(rawValue: UInt(settings.hotKeyModifiers))
-        popoverHotKey.register(
+        let ok = popoverHotKey.register(
             keyCode: UInt32(settings.hotKeyKeyCode),
             carbonModifiers: PopoverHotKey.carbonModifiers(from: flags)
         )
+        settings.hotKeyError = ok ? nil : "That shortcut could not be registered — it may already be in use by another app."
     }
 
     /// Transport buttons are hit-tested in AppKit because SwiftUI buttons
@@ -342,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             },
             onQuit: { NSApp.terminate(nil) },
+            onToggleMute: { [weak self] in self?.toggleMute() },
             onControlFrames: { [weak self] frames in
                 Task { @MainActor in
                     guard let self else { return }
@@ -407,7 +415,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popoverContainer = container
         switch settings.popoverMaterial {
         case .glass:
-            break
+            let glass = NSGlassEffectView()
+            glass.frame = container.bounds
+            glass.autoresizingMask = [.width, .height]
+            container.addSubview(glass, positioned: .below, relativeTo: hosting)
+            popoverGlassView = glass
         case .translucent:
             let backing = NSVisualEffectView()
             backing.material = .popover
@@ -493,15 +505,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         if frames["popMute"]?.contains(p) == true {
-            if let current = SystemVolume.current, current > 0.001 {
-                dragState.preMute = current
-                SystemVolume.set(0)
-                dragState.volume = 0
-            } else {
-                let restored = dragState.preMute ?? 0.5
-                SystemVolume.set(restored)
-                dragState.volume = restored
-            }
+            toggleMute()
             return
         }
         if let frame = frames["popVolume"], frame.contains(p) {
@@ -621,10 +625,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 tintView?.layer?.backgroundColor = blended.cgColor
             case .glass:
                 popoverGlassView?.tintColor = color.withAlphaComponent(0.5)
-                tintView?.layer?.backgroundColor = color.withAlphaComponent(0.30).cgColor
             }
             tintComputed = true
-            tintView?.isHidden = false
+            tintView?.isHidden = settings.popoverMaterial == .glass
         }
     }
 
@@ -656,8 +659,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
-        popover.contentViewController = makePopoverContent()
-        popover.contentSize = popover.contentViewController!.view.fittingSize
+        popover.contentViewController = NSViewController()
+        popover.contentSize = NSSize(width: 360, height: 420)
         self.popover = popover
         return popover
     }
@@ -672,8 +675,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let controller = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: controller)
             window.title = "Settings"
-            window.styleMask = [.titled, .closable, .resizable]
+            window.styleMask = [.titled, .closable]
             window.setContentSize(NSSize(width: 540, height: 520))
+            window.setFrameAutosaveName("MenuBarPlayerSettings")
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window
@@ -689,6 +693,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // single-line panel sized to the full text avoids both.
         guard let button = statusItem.button else { return }
         button.toolTip = nil
+        let axText = [coordinator.state.track?.title, coordinator.state.track?.album, coordinator.state.track?.artist]
+            .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " — ")
+        button.setAccessibilityLabel(axText.isEmpty ? "MenuBarPlayer" : axText)
         guard !settings.showTitle, let track = coordinator.state.track else {
             hoverText = ""
             hideHoverPanel()
@@ -707,6 +716,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let work = DispatchWorkItem { [weak self] in self?.showHoverPanel() }
         hoverShowWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+    }
+
+    private func toggleMute() {
+        if let current = SystemVolume.current, current > 0.001 {
+            dragState.preMute = current
+            SystemVolume.set(0)
+            dragState.volume = 0
+        } else {
+            let restored = dragState.preMute ?? 0.5
+            SystemVolume.set(restored)
+            dragState.volume = restored
+        }
     }
 
     private func hideHoverPanel() {
@@ -830,6 +851,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .dropFirst()
             .sink { [weak self] _ in
                 Task { @MainActor in self?.coordinator.setPreferredSource(self?.settings.preferredSourceID) }
+            }
+            .store(in: &cancellables)
+
+        coordinator.$preferredSource
+            .dropFirst()
+            .sink { [weak self] pinned in
+                guard let self, pinned == nil, !self.settings.preferredSourceRaw.isEmpty else { return }
+                Task { @MainActor in self.settings.preferredSourceRaw = "" }
             }
             .store(in: &cancellables)
 

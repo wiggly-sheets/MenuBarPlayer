@@ -41,6 +41,7 @@ struct PopoverView: View {
 
     var onOpenSettings: (() -> Void)?
     var onQuit: (() -> Void)?
+    var onToggleMute: (() -> Void)?
     var onControlFrames: ([String: CGRect]) -> Void = { _ in }
 
     var body: some View {
@@ -205,14 +206,14 @@ struct PopoverView: View {
         Group {
             if let shownVolume = dragState.volume ?? volume {
                 HStack(spacing: 8) {
-                    Button {
-                    } label: {
+                    Button { onToggleMute?() } label: {
                         Image(systemName: shownVolume <= 0.001 ? "speaker.slash.fill" : "speaker.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                     .help(shownVolume <= 0.001 ? "Unmute" : "Mute")
+                    .accessibilityLabel(shownVolume <= 0.001 ? "Unmute" : "Mute")
                     .background(popFrameReader("popMute"))
                     Slider(
                         value: Binding(get: { shownVolume }, set: { volume = $0 }),
@@ -289,6 +290,9 @@ struct PopoverView: View {
         }
         .help(coordinator.activeSourceBundleID != nil ? "Open source app" : "")
         .background(popFrameReader("popArtwork"))
+        .accessibilityLabel("Open source app")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { coordinator.openActiveSourceApp() }
     }
 
     private func resetAnchor() {
@@ -343,9 +347,11 @@ struct PopoverView: View {
         HStack(spacing: 40) {
             Button { coordinator.send(.previous) } label: {
                 Image(systemName: "backward.fill").font(.system(size: 22))
+                    .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
             .help("Previous")
+            .accessibilityLabel("Previous track")
             .background(popFrameReader("popPrev"))
             Button { coordinator.send(.playPause) } label: {
                 Image(systemName: coordinator.state.isPlaying ? "pause.circle.fill" : "play.circle.fill")
@@ -353,12 +359,15 @@ struct PopoverView: View {
             }
             .buttonStyle(.plain)
             .help(coordinator.state.isPlaying ? "Pause" : "Play")
+            .accessibilityLabel(coordinator.state.isPlaying ? "Pause" : "Play")
             .background(popFrameReader("popPlay"))
             Button { coordinator.send(.next) } label: {
                 Image(systemName: "forward.fill").font(.system(size: 22))
+                    .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
             .help("Next")
+            .accessibilityLabel("Next track")
             .background(popFrameReader("popNext"))
         }
         .disabled(coordinator.activeSource == nil)
@@ -380,11 +389,14 @@ struct PopoverView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            if onOpenSettings != nil {
+                Button("Open Settings") { onOpenSettings?() }
+            }
             ForEach(SourceID.allCases, id: \.self) { sourceID in
                 if let message = coordinator.sourceErrors[sourceID] {
-                    Text(message)
+                    Label(message, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.primary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }

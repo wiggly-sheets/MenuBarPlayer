@@ -15,6 +15,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Settings are now tabbed (Behavior, Menu Bar, Popover, Sources) with a top tab bar instead of one long scrolling screen.
 - Popover track line now reads song in large text, album in medium text below it, artist in smallest text below that (album omitted when the source provides none).
 - Optional scrolling song title in the popover (Settings > Popover): long titles scroll instead of truncating at the end when turned on.
+- Copy diagnostics button in Settings > Sources for bug reports.
 
 ### Fixed
 
@@ -25,6 +26,8 @@ All notable changes to MenuBarPlayer are documented here.
 - Launch at login toggle in Settings > Behavior (via SMAppService).
 - Hide-menu-bar-item toggle in Settings > Behavior, plus a recordable global shortcut (default Control-Option-Command-Space) that shows or hides the popover even when the menu bar item is hidden; the popover anchors to the top-right of the screen in that case.
 - Apple Music fallback sessions now include the album name.
+- Fixed settings migration for the older shared visualizer toggle, launch-at-login refresh after approval prompts, and a pinned source staying selected after it is turned off.
+- Sources now stop cleanly on quit, stale Now Playing sessions expire, MPD errors surface instead of looking like success, and the spectrum tap follows output-device switches. Popover and menu bar controls gained accessibility labels and honor Reduce Motion.
 
 
 ## [1.0.0] - 2026-12-14

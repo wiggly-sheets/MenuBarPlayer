@@ -58,10 +58,14 @@ final class AppSettings: ObservableObject {
     @Published var popoverMarquee: Bool { didSet { defaults.set(popoverMarquee, forKey: Key.popoverMarquee) } }
     @Published var autoHide: Bool { didSet { defaults.set(autoHide, forKey: Key.autoHide) } }
     @Published var showMenuBarItem: Bool { didSet { defaults.set(showMenuBarItem, forKey: Key.showMenuBarItem) } }
+    private var suppressLaunchApply = false
+    @Published var launchAtLoginError: String?
+    @Published var hotKeyError: String?
     @Published var launchAtLogin: Bool {
         didSet {
             defaults.set(launchAtLogin, forKey: Key.launchAtLogin)
-            Self.applyLaunchAtLogin(launchAtLogin)
+            guard !suppressLaunchApply else { return }
+            launchAtLoginError = Self.applyLaunchAtLogin(launchAtLogin) ? nil : "Launch at login could not be updated. Check System Settings > General > Login Items."
         }
     }
     @Published var hotKeyKeyCode: Int { didSet { defaults.set(hotKeyKeyCode, forKey: Key.hotKeyKeyCode) } }
@@ -71,20 +75,25 @@ final class AppSettings: ObservableObject {
     /// Launch at login goes through SMAppService; a failure (for example
     /// while running an unbundled debug build) leaves the toggle draft
     /// state untouched in defaults but does not crash the app.
-    static func applyLaunchAtLogin(_ enabled: Bool) {
+    static func applyLaunchAtLogin(_ enabled: Bool) -> Bool {
         do {
             if enabled {
                 try SMAppService.mainApp.register()
             } else {
                 try SMAppService.mainApp.unregister()
             }
+            return true
         } catch {
             NSLog("MenuBarPlayer: launch at login update failed: \(error.localizedDescription)")
+            return false
         }
     }
 
     func refreshLaunchAtLogin() {
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        let status = SMAppService.mainApp.status
+        suppressLaunchApply = true
+        launchAtLogin = status == .enabled || status == .requiresApproval
+        suppressLaunchApply = false
     }
     @Published var spotifyEnabled: Bool { didSet { defaults.set(spotifyEnabled, forKey: Key.spotifyEnabled) } }
     @Published var musicEnabled: Bool { didSet { defaults.set(musicEnabled, forKey: Key.musicEnabled) } }
@@ -128,7 +137,7 @@ final class AppSettings: ObservableObject {
     nonisolated static func color(fromHex hex: String) -> Color {
         let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         var value: UInt64 = 0
-        guard cleaned.count == 6, Scanner(string: cleaned).scanHexInt64(&value) else { return .blue }
+        guard cleaned.count == 6, Scanner(string: cleaned).scanHexInt64(&value) else { return .primary }
         return Color(red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
     }
 
@@ -144,9 +153,6 @@ final class AppSettings: ObservableObject {
             Key.titleDetail: TitleDetail.titleAndArtist.rawValue,
             Key.marquee: false,
             Key.showControls: false,
-            Key.showVisualizer: true,
-            Key.menuBarVisualizer: true,
-            Key.popoverVisualizer: true,
             Key.popoverMarquee: false,
             Key.autoHide: false,
             Key.spotifyEnabled: true,
@@ -174,15 +180,22 @@ final class AppSettings: ObservableObject {
         marquee = defaults.bool(forKey: Key.marquee)
         showControls = defaults.bool(forKey: Key.showControls)
         showVisualizer = defaults.bool(forKey: Key.showVisualizer)
-        if defaults.object(forKey: Key.menuBarVisualizer) == nil, defaults.object(forKey: Key.showVisualizer) != nil {
+        // Per-surface keys are deliberately not registered above, so a
+        // missing key means the user never stored it: fall back to the
+        // legacy shared toggle, then to on for fresh installs.
+        if defaults.object(forKey: Key.menuBarVisualizer) != nil {
+            menuBarVisualizer = defaults.bool(forKey: Key.menuBarVisualizer)
+        } else if defaults.object(forKey: Key.showVisualizer) != nil {
             menuBarVisualizer = defaults.bool(forKey: Key.showVisualizer)
         } else {
-            menuBarVisualizer = defaults.bool(forKey: Key.menuBarVisualizer)
+            menuBarVisualizer = true
         }
-        if defaults.object(forKey: Key.popoverVisualizer) == nil, defaults.object(forKey: Key.showVisualizer) != nil {
+        if defaults.object(forKey: Key.popoverVisualizer) != nil {
+            popoverVisualizer = defaults.bool(forKey: Key.popoverVisualizer)
+        } else if defaults.object(forKey: Key.showVisualizer) != nil {
             popoverVisualizer = defaults.bool(forKey: Key.showVisualizer)
         } else {
-            popoverVisualizer = defaults.bool(forKey: Key.popoverVisualizer)
+            popoverVisualizer = true
         }
         popoverMarquee = defaults.bool(forKey: Key.popoverMarquee)
         autoHide = defaults.bool(forKey: Key.autoHide)
@@ -210,7 +223,7 @@ final class AppSettings: ObservableObject {
             : defaults.bool(forKey: Key.showMenuBarItem)
         // Reflect the real login-item state, not our last toggle: the user
         // can change it in System Settings behind our back.
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        launchAtLogin = SMAppService.mainApp.status == .enabled || SMAppService.mainApp.status == .requiresApproval
         hotKeyKeyCode = defaults.integer(forKey: Key.hotKeyKeyCode)
         hotKeyModifiers = defaults.integer(forKey: Key.hotKeyModifiers)
         hotKeyDisplay = defaults.string(forKey: Key.hotKeyDisplay) ?? ""
