@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings window: menu bar composition, behavior and playback sources.
+/// Settings window: behavior, menu bar composition, popover and playback sources.
 struct SettingsView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var coordinator: Coordinator
@@ -10,6 +10,35 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("Behavior") {
+                Toggle("Launch at login", isOn: $settings.launchAtLogin)
+                    .help("Opens MenuBarPlayer automatically when you log in, so the menu bar item (or your shortcut) is ready without launching it by hand.")
+                Toggle("Show menu bar item", isOn: $settings.showMenuBarItem)
+                    .help("Turn off to remove the item from the menu bar entirely. Open the popover with the shortcut below instead.")
+                Toggle("Hide menu bar item when no track is loaded", isOn: $settings.autoHide)
+                    .help("Reopen MenuBarPlayer from Finder or Launchpad to reach Settings while the item is hidden.")
+                HStack {
+                    Text("Popover shortcut")
+                    Spacer()
+                    if recordingShortcut {
+                        Text("Press a key combination…")
+                            .foregroundStyle(.secondary)
+                        Button("Cancel") { stopShortcutRecording() }
+                    } else if settings.hotKeyKeyCode >= 0 {
+                        Text(settings.hotKeyDisplay.isEmpty ? "Set" : settings.hotKeyDisplay)
+                            .foregroundStyle(.secondary)
+                        Button("Record") { startShortcutRecording() }
+                        Button("Clear") {
+                            settings.hotKeyDisplay = ""
+                            settings.hotKeyKeyCode = -1
+                        }
+                    } else {
+                        Button("Record…") { startShortcutRecording() }
+                    }
+                }
+                .help("Global shortcut that shows or hides the popover, even when the menu bar item is hidden. Needs a modifier key (Command, Control or Option).")
+            }
+
             Section("Menu Bar") {
                 Toggle("Cover art", isOn: $settings.showArtwork)
                     .help("Every element can be combined freely with the others. With everything off, the item shows a waveform symbol.")
@@ -45,35 +74,6 @@ struct SettingsView: View {
                     ))
                     .disabled(!settings.menuBarVisualizer)
                 }
-            }
-
-            Section("Behavior") {
-                Toggle("Launch at login", isOn: $settings.launchAtLogin)
-                    .help("Opens MenuBarPlayer automatically when you log in, so the menu bar item (or your shortcut) is ready without launching it by hand.")
-                Toggle("Show menu bar item", isOn: $settings.showMenuBarItem)
-                    .help("Turn off to remove the item from the menu bar entirely. Open the popover with the shortcut below instead.")
-                Toggle("Hide menu bar item when no track is loaded", isOn: $settings.autoHide)
-                    .help("Reopen MenuBarPlayer from Finder or Launchpad to reach Settings while the item is hidden.")
-                HStack {
-                    Text("Popover shortcut")
-                    Spacer()
-                    if recordingShortcut {
-                        Text("Press a key combination…")
-                            .foregroundStyle(.secondary)
-                        Button("Cancel") { stopShortcutRecording() }
-                    } else if settings.hotKeyKeyCode >= 0 {
-                        Text(settings.hotKeyDisplay.isEmpty ? "Set" : settings.hotKeyDisplay)
-                            .foregroundStyle(.secondary)
-                        Button("Record") { startShortcutRecording() }
-                        Button("Clear") {
-                            settings.hotKeyDisplay = ""
-                            settings.hotKeyKeyCode = -1
-                        }
-                    } else {
-                        Button("Record…") { startShortcutRecording() }
-                    }
-                }
-                .help("Global shortcut that shows or hides the popover, even when the menu bar item is hidden. Needs a modifier key (Command, Control or Option).")
             }
 
             Section("Popover") {
