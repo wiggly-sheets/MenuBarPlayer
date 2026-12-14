@@ -59,6 +59,90 @@ enum WaveformBuckets {
     /// slice near each bucket start instead of reading the whole file,
     /// so long tracks stay cheap. Nil when the file cannot be decoded
     /// or yields no audio above silence.
+    /// Resolves a source-supplied path hint to a real local file.
+    /// Absolute paths that exist win; relative and basename hints are
+    /// tried under configured music roots, mounted volumes, and home
+    /// folders, with Spotlight as a last resort. Streams and missing
+    /// files return nil so callers keep session-recorded peaks.
+    static func resolveFile(_ path: String, durationSeconds: Double?) -> String? {
+        guard !path.isEmpty, !path.contains("://") else { return nil }
+        let fm = FileManager.default
+        if path.hasPrefix("/"), fm.fileExists(atPath: path) { return path }
+        let roots = searchRoots()
+        if !path.hasPrefix("/") {
+            for root in roots {
+                let candidate = root + "/" + path
+                if fm.fileExists(atPath: candidate) { return candidate }
+            }
+        }
+        let base = (path as NSString).lastPathComponent
+        guard !base.isEmpty else { return nil }
+        for root in roots {
+            let candidate = root + "/" + base
+            if fm.fileExists(atPath: candidate) { return candidate }
+        }
+        return spotlightMatch(base: base, durationSeconds: durationSeconds)
+    }
+
+    private static func searchRoots() -> [String] {
+        var roots: [String] = []
+        if let configured = configuredMusicDirectory() { roots.append(configured) }
+        let home = NSHomeDirectory()
+        if let volumes = try? FileManager.default.contentsOfDirectory(atPath: "/Volumes") {
+            for volume in volumes.sorted() where !volume.hasPrefix(".") {
+                roots.append("/Volumes/" + volume)
+                roots.append("/Volumes/" + volume + "/Music")
+            }
+        }
+        roots.append(contentsOf: [home + "/Music", home + "/Movies", home + "/Downloads", home])
+        return roots
+    }
+
+    // shortcut: same mpd.conf locations as MPDSource; merge if a third user appears.
+    private static func configuredMusicDirectory() -> String? {
+        let home = NSHomeDirectory()
+        let locations = [home + "/.mpdconf", home + "/.config/mpd/mpd.conf", "/opt/homebrew/etc/mpd.conf", "/usr/local/etc/mpd.conf", "/etc/mpd.conf"]
+        for location in locations {
+            guard let text = try? String(contentsOfFile: location, encoding: .utf8) else { continue }
+            for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
+                let trimmed = String(rawLine).trimmingCharacters(in: .whitespaces)
+                guard trimmed.hasPrefix("music_directory") else { continue }
+                var value = trimmed.dropFirst("music_directory".count).trimmingCharacters(in: .whitespaces)
+                if value.hasPrefix("\""), value.hasSuffix("\""), value.count >= 2 { value = String(value.dropFirst().dropLast()) }
+                else if value.hasPrefix("'"), value.hasSuffix("'"), value.count >= 2 { value = String(value.dropFirst().dropLast()) }
+                if value == "~" { return home }
+                if value.hasPrefix("~/") { return home + String(value.dropFirst()) }
+                return value.hasPrefix("/") ? value : nil
+            }
+        }
+        return nil
+    }
+
+    private static func spotlightMatch(base: String, durationSeconds: Double?) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
+        process.arguments = ["-name", base]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = Pipe()
+        do { try process.run() } catch { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let found = (String(data: data, encoding: .utf8) ?? "")
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .map(String.init)
+            .filter { FileManager.default.fileExists(atPath: $0) }
+        if found.count == 1 { return found.first }
+        guard found.count > 1, let durationSeconds, durationSeconds > 0 else { return nil }
+        let tolerance = max(2.0, durationSeconds * 0.05)
+        for candidate in found {
+            guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: candidate)) else { continue }
+            let seconds = Double(file.length) / file.processingFormat.sampleRate
+            if abs(seconds - durationSeconds) <= tolerance { return candidate }
+        }
+        return nil
+    }
+
     static func decodePeaks(path: String) -> [Float]? {
         guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)), file.length > 0 else { return nil }
         let total = Int(file.length)
@@ -219,8 +303,13 @@ final class SpectrumAnalyzer: ObservableObject {
         precomputeGeneration += 1
         let generation = precomputeGeneration
         Task { @MainActor [weak self] in
-            let peaks = await Task.detached(priority: .utility) { WaveformBuckets.decodePeaks(path: path) }.value
-            guard let self, self.precomputeGeneration == generation, self.precomputedTrackKey == trackKey else { return }
+            guard let self else { return }
+            let duration = self.waveformDuration
+            let peaks = await Task.detached(priority: .utility) { () -> [Float]? in
+                guard let resolved = WaveformBuckets.resolveFile(path, durationSeconds: duration) else { return nil }
+                return WaveformBuckets.decodePeaks(path: resolved)
+            }.value
+            guard self.precomputeGeneration == generation, self.precomputedTrackKey == trackKey else { return }
             if let peaks { self.precomputedWaveform = peaks }
         }
     }

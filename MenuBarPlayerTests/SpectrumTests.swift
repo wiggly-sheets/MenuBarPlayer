@@ -57,4 +57,18 @@ struct SpectrumTests {
         let unchanged = WaveformBuckets.recording(peaks: peaks, position: 10, duration: 0, peak: 1)
         #expect(unchanged == peaks)
     }
+
+    @Test func resolveFileKeepsExistingAbsolutePath() {
+        let path = NSTemporaryDirectory() + "menubarplayer-resolve-" + UUID().uuidString + ".txt"
+        FileManager.default.createFile(atPath: path, contents: Data("x".utf8))
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        #expect(WaveformBuckets.resolveFile(path, durationSeconds: nil) == path)
+    }
+
+    @Test func resolveFileRejectsStreamsAndMissingFiles() {
+        #expect(WaveformBuckets.resolveFile("https://example.com/track.flac", durationSeconds: nil) == nil)
+        #expect(WaveformBuckets.resolveFile("smb://server/share/track.flac", durationSeconds: nil) == nil)
+        let missing = "menubarplayer-missing-" + UUID().uuidString + "/gone.flac"
+        #expect(WaveformBuckets.resolveFile(missing, durationSeconds: nil) == nil)
+    }
 }
