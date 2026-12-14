@@ -128,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { @MainActor in
                 self?.hideAnchorWindow()
                 self?.removeOutsideClickMonitors()
+                self?.settings.popoverQueuePage = false
             }
         }
         reconcileSources()
@@ -545,8 +546,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let pos = Int(name.dropFirst(6)) {
                 coordinator.send(.playAtPosition(pos))
                 settings.popoverQueuePage = false
+                return
             }
-            return
         }
         let hasSource = coordinator.activeSource != nil
         if hasSource {
@@ -1113,8 +1114,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] _ in
                 guard let self, let popover = self.popover, popover.isShown else { return }
                 DispatchQueue.main.async {
-                    popover.contentViewController?.view.layoutSubtreeIfNeeded()
-                    popover.contentSize = popover.contentViewController?.view.fittingSize ?? popover.contentSize
+                    DispatchQueue.main.async {
+                        popover.contentViewController?.view.layoutSubtreeIfNeeded()
+                        popover.contentSize = popover.contentViewController?.view.fittingSize ?? popover.contentSize
+                    }
                 }
             }
             .store(in: &cancellables)

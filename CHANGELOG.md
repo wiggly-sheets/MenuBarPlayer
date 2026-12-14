@@ -27,6 +27,8 @@ All notable changes to MenuBarPlayer are documented here.
 - Auto priority list rows grey out while the priority toggle is off.
 - Queue button now opens an Up Next page inside the popover instead of a context menu.
 - Settings reorder lists sized to their rows, no dead space at the bottom.
+- Queue panel no longer leaves the popover dead after closing: page state resets on dismiss, resize waits for layout, and stale queue-row frames no longer swallow clicks.
+- MPD queue list parses real playlistinfo output (file-first groups, Pos field) so upcoming tracks actually show.
 
 ## [1.1.0] - 2026-12-14
 

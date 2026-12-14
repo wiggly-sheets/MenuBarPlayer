@@ -56,14 +56,14 @@ struct MPDWireTests {
 
     @Test func queueItemsParsesPlaylistinfo() {
         let lines = [
-            "pos: 0",
             "file: music/a.flac",
-            "Title: First",
             "Artist: Band A",
-            "pos: 1",
+            "Title: First",
+            "Pos: 0",
             "file: music/b.flac",
-            "Title: Second",
             "Artist: Band B",
+            "Title: Second",
+            "Pos: 1",
         ]
         let items = MPDWire.queueItems(from: lines, currentPosition: 1)
         #expect(items.count == 2)
@@ -75,7 +75,7 @@ struct MPDWireTests {
     }
 
     @Test func queueItemsFallsBackToFileName() {
-        let lines = ["pos: 0", "file: music/band/song.flac"]
+        let lines = ["file: music/band/song.flac", "Pos: 0"]
         let items = MPDWire.queueItems(from: lines, currentPosition: nil)
         #expect(items.count == 1)
         #expect(items[0].title == "song.flac")

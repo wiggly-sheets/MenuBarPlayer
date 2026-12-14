@@ -39,7 +39,6 @@ struct PopoverView: View {
     @State private var outputDevices: [AudioOutputDevice] = []
     @State private var currentOutputID: AudioDeviceID?
 
-    @State private var showQueue = false
     @State private var queueItems: [QueueItem] = []
     var onOpenSettings: (() -> Void)?
     var onQuit: (() -> Void)?
@@ -48,7 +47,7 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if showQueue {
+            if settings.popoverQueuePage {
                 queuePage
             } else if let track = coordinator.state.track {
                 artworkView
@@ -181,7 +180,6 @@ struct PopoverView: View {
         .padding(.top, 20)
         .padding(.bottom, 10)
         .onChange(of: settings.popoverQueuePage) { _, open in
-            showQueue = open
             if open { coordinator.queueItems { queueItems = $0 } }
         }
         .frame(width: 360)
@@ -456,7 +454,6 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Button {
-                    showQueue = false
                     settings.popoverQueuePage = false
                 } label: {
                     HStack(spacing: 4) {
@@ -471,7 +468,7 @@ struct PopoverView: View {
                 Spacer()
                 Color.clear.frame(width: 44, height: 1)
             }
-            if coordinator.activeSource != .mpd {
+            if !coordinator.hasMPDSource {
                 Text("Up next is not available for this source.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

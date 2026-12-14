@@ -95,8 +95,11 @@ final class Coordinator: ObservableObject {
 
     /// Up-next queue items for the active source (MPD playlist).
     /// Other sources have no queue API and answer empty.
+    var hasMPDSource: Bool { sources[.mpd] != nil }
+
     func queueItems(completion: @escaping ([QueueItem]) -> Void) {
-        guard let activeSource, let mpd = sources[activeSource] as? MPDSource else {
+        let mpd = (activeSource.flatMap { sources[$0] } as? MPDSource) ?? (sources[.mpd] as? MPDSource)
+        guard let mpd else {
             completion([])
             return
         }

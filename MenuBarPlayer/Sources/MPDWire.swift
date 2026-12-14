@@ -66,24 +66,28 @@ enum MPDWire {
         var title: String?
         var file: String?
         var artist: String?
+        // playlistinfo groups start at file: and Pos arrives near the
+        // END of each group, so flush on the next file line, not on Pos.
         func flush() {
-            guard let pos else { return }
+            guard file != nil || pos != nil || title != nil else { return }
+            let position = pos ?? items.count
             let name = title ?? file.map { ($0 as NSString).lastPathComponent } ?? "Unknown title"
-            items.append(QueueItem(position: pos, title: name, artist: artist ?? "", isCurrent: pos == currentPosition))
+            items.append(QueueItem(position: position, title: name, artist: artist ?? "", isCurrent: position == currentPosition))
         }
         for line in lines {
             guard let sep = line.firstIndex(of: ":") else { continue }
-            let key = String(line[..<sep])
+            let key = String(line[..<sep]).lowercased()
             let value = String(line[line.index(after: sep)...]).trimmingCharacters(in: .whitespaces)
             switch key {
-            case "pos":
-                flush()
-                pos = Int(value); title = nil; file = nil; artist = nil
-            case "Title", "Name":
-                if title == nil { title = value }
             case "file":
+                flush()
+                pos = nil; title = nil; artist = nil
                 file = value
-            case "Artist", "AlbumArtist":
+            case "pos":
+                pos = Int(value)
+            case "title", "name":
+                if title == nil { title = value }
+            case "artist", "albumartist":
                 if artist == nil { artist = value }
             default:
                 break

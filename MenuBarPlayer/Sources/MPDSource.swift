@@ -398,8 +398,25 @@ final class MPDSource: PlaybackSource {
     }
 
     func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
+        fetchQueue(completion: completion, attempts: 0)
+    }
+
+    private func fetchQueue(completion: @escaping ([QueueItem]) -> Void, attempts: Int) {
         guard connected else { completion([]); return }
-        let current = lastStatus?["songpos"].flatMap { Int($0) }
+        // playlistinfo shares the serial request queue with the poll;
+        // request() drops silently when it is full, so retry briefly
+        // instead of leaving the panel empty forever.
+        guard pending.count < Self.maxPending else {
+            if attempts < 20 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                    self?.fetchQueue(completion: completion, attempts: attempts + 1)
+                }
+            } else {
+                completion([])
+            }
+            return
+        }
+        let current = lastStatus?["song"].flatMap { Int($0) } ?? lastStatus?["songpos"].flatMap { Int($0) }
         request("playlistinfo") { lines, _ in
             completion(MPDWire.queueItems(from: lines, currentPosition: current))
         }
