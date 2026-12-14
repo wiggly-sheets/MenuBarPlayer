@@ -27,7 +27,7 @@ enum SystemVolume {
     static func set(_ value: Double) {
         guard let device = outputDevice() else { return }
         var level = Float(max(0, min(1, value)))
-        var size = UInt32(MemoryLayout<Float>.size)
+        let size = UInt32(MemoryLayout<Float>.size)
         for element in [1, 2] {
             var address = AudioObjectPropertyAddress(
                 mSelector: kAudioDevicePropertyVolumeScalar,
