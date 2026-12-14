@@ -7,6 +7,7 @@ import SwiftUI
 /// transport buttons: SwiftUI buttons inside a status item hosting view do
 /// not reliably receive clicks.
 
+
 final class StatusHostingView<Content: View>: NSHostingView<Content> {
     var onMouseDown: ((NSEvent) -> Void)?
     override func mouseDown(with event: NSEvent) {
@@ -59,6 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private enum PopoverDrag { case volume(CGRect); case seek(CGRect, Double) }
     private var activePopoverDrag: PopoverDrag?
     private var pendingSeek: Double?
+    private weak var popoverTintView: NSView?
+    private var lastTintURL: URL?
+    private var tintComputed = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusItem()
@@ -205,7 +209,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onQuit: { NSApp.terminate(nil) },
             onControlFrames: { [weak self] frames in
-                Task { @MainActor in self?.popoverFrames = frames }
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.popoverFrames = frames
+                    if let rootFrame = frames["popRootFrame"],
+                       let container = self.popoverContainer,
+                       abs(container.bounds.height - rootFrame.height) > 0.5 {
+                        container.frame.size.height = rootFrame.height
+                        self.popover?.contentSize = NSSize(width: 340, height: rootFrame.height)
+                    }
+                }
             }
         )
         .environmentObject(coordinator)
@@ -214,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hosting = NSHostingView(rootView: view)
         let container = PopoverContainerView()
         container.hostingView = hosting
-        container.frame = NSRect(x: 0, y: 0, width: 320, height: hosting.fittingSize.height)
+        container.frame = NSRect(x: 0, y: 0, width: 340, height: hosting.fittingSize.height)
         hosting.frame = container.bounds
         hosting.autoresizingMask = [.width, .height]
         container.addSubview(hosting)
@@ -239,7 +252,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popoverContainer = container
         switch settings.popoverMaterial {
         case .glass:
-            break
+            let backing = NSGlassEffectView()
+            backing.cornerRadius = 20
+            backing.frame = container.bounds
+            backing.autoresizingMask = [.width, .height]
+            container.addSubview(backing, positioned: .below, relativeTo: hosting)
         case .translucent:
             let backing = NSVisualEffectView()
             backing.material = .popover
@@ -256,6 +273,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backing.autoresizingMask = [.width, .height]
             container.addSubview(backing, positioned: .below, relativeTo: hosting)
         }
+        if settings.popoverMaterial != .glass {
+            let tint = NSView()
+            tint.wantsLayer = true
+            tint.frame = container.bounds
+            tint.autoresizingMask = [.width, .height]
+            tint.isHidden = true
+            container.addSubview(tint, positioned: .below, relativeTo: hosting)
+            popoverTintView = tint
+        }
+        updatePopoverTint()
         let controller = NSViewController()
         controller.view = container
         return controller
@@ -273,7 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handlePopoverMouseDown(point: NSPoint, height: CGFloat, event: NSEvent) {
-        let p = NSPoint(x: point.x, y: height - point.y)
+        let p = NSPoint(x: point.x, y: (popoverFrames["popRootFrame"]?.height ?? height) - point.y)
         let frames = popoverFrames
         let hasSource = coordinator.activeSource != nil
         if hasSource, frames["popPlay"]?.contains(p) == true {
@@ -324,7 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handlePopoverMouseDragged(point: NSPoint, height: CGFloat) {
         guard let drag = activePopoverDrag else { return }
-        let p = NSPoint(x: point.x, y: height - point.y)
+        let p = NSPoint(x: point.x, y: (popoverFrames["popRootFrame"]?.height ?? height) - point.y)
         switch drag {
         case .volume(let frame):
             SystemVolume.set(sliderFraction(p, frame: frame))
@@ -390,6 +417,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .mpd: return settings.mpdEnabled
         }
     }
+    /// Adaptive tint: surface tinted from the album cover. Translucent
+    /// gets a translucent color overlay; Solid gets the cover color
+    /// blended into the window background. Liquid Glass never tints.
+    private func updatePopoverTint() {
+        guard settings.adaptiveTint, settings.popoverMaterial != .glass, let tintView = popoverTintView else {
+            popoverTintView?.isHidden = true
+            return
+        }
+        let url = coordinator.state.track?.artworkURL
+        guard url != lastTintURL || !tintComputed else { return }
+        lastTintURL = url
+        tintComputed = true
+        guard let url else { tintView.isHidden = true; return }
+        Task { @MainActor in
+            guard let image = await ArtworkStore.shared.image(for: url),
+                  coordinator.state.track?.artworkURL == url else { return }
+            let color = await Task.detached { ArtworkStore.dominantColor(of: image) }.value
+            guard let color else { return }
+            switch settings.popoverMaterial {
+            case .translucent:
+                tintView.layer?.backgroundColor = color.withAlphaComponent(0.28).cgColor
+            case .solid:
+                let blended = color.blended(withFraction: 0.45, of: NSColor.windowBackgroundColor) ?? color
+                tintView.layer?.backgroundColor = blended.cgColor
+            case .glass:
+                return
+            }
+            tintView.isHidden = false
+        }
+    }
+
     private func getPopover() -> NSPopover {
         if let popover { return popover }
         let popover = NSPopover()
@@ -430,6 +488,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.updateVisibility()
                     self.updateSpectrumGate()
                     self.refreshWidth()
+                    self.updatePopoverTint()
                 }
             }
             .store(in: &cancellables)
@@ -479,6 +538,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         settings.$popoverMaterial
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.popover?.performClose(nil)
+                    self.popover = nil
+                }
+            }
+            .store(in: &cancellables)
+
+
+        settings.$adaptiveTint
             .dropFirst()
             .sink { [weak self] _ in
                 Task { @MainActor in

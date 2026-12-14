@@ -111,6 +111,36 @@ final class ArtworkStore {
         return NSImage(cgImage: cgImage, size: NSSize(width: 18, height: 18))
     }
 
+    /// Dominant saturated color of the artwork, for popover tinting.
+    /// Samples a 32x32 downscale and averages pixels weighted by
+    /// saturation, so colorful regions win over black/white backgrounds.
+    nonisolated static func dominantColor(of image: NSImage) -> NSColor? {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let size = 32
+        let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
+                            bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        guard let ctx, let data = ctx.data else { return nil }
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+        let pixels = data.assumingMemoryBound(to: UInt8.self)
+        var rSum = 0.0, gSum = 0.0, bSum = 0.0, wSum = 0.0
+        var rAvg = 0.0, gAvg = 0.0, bAvg = 0.0, count = 0.0
+        for i in 0..<(size * size) {
+            let o = i * 4
+            let r = Double(pixels[o]), g = Double(pixels[o + 1]), b = Double(pixels[o + 2])
+            let maxC = max(r, g, b), minC = min(r, g, b)
+            let sat = maxC == 0 ? 0 : (maxC - minC) / maxC
+            let weight = sat * (0.25 + 0.75 * maxC / 255.0)
+            rSum += r * weight; gSum += g * weight; bSum += b * weight; wSum += weight
+            rAvg += r; gAvg += g; bAvg += b; count += 1
+        }
+        if wSum > 0.5 {
+            return NSColor(srgbRed: CGFloat(rSum / wSum / 255.0), green: CGFloat(gSum / wSum / 255.0), blue: CGFloat(bSum / wSum / 255.0), alpha: 1)
+        }
+        guard count > 0 else { return nil }
+        return NSColor(srgbRed: CGFloat(rAvg / count / 255.0), green: CGFloat(gAvg / count / 255.0), blue: CGFloat(bAvg / count / 255.0), alpha: 1)
+    }
+
     static func thumbnail(from image: NSImage) -> NSImage {
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             return image

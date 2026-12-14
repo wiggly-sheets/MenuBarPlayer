@@ -19,6 +19,8 @@ final class AppSettings: ObservableObject {
         static let spotifyAppPath = "spotifyAppPath"
         static let preferredSource = "preferredSource"
         static let popoverMaterial = "popoverMaterial"
+        static let adaptiveTint = "adaptiveTint"
+        static let visualizerStyle = "visualizerStyle"
     }
 
     private let defaults = UserDefaults.standard
@@ -39,6 +41,8 @@ final class AppSettings: ObservableObject {
     @Published var spotifyAppPath: String { didSet { defaults.set(spotifyAppPath, forKey: Key.spotifyAppPath) } }
     @Published var preferredSourceRaw: String { didSet { defaults.set(preferredSourceRaw, forKey: Key.preferredSource) } }
     @Published var popoverMaterial: PopoverMaterial { didSet { defaults.set(popoverMaterial.rawValue, forKey: Key.popoverMaterial) } }
+    @Published var adaptiveTint: Bool { didSet { defaults.set(adaptiveTint, forKey: Key.adaptiveTint) } }
+    @Published var visualizerStyle: VisualizerStyle { didSet { defaults.set(visualizerStyle.rawValue, forKey: Key.visualizerStyle) } }
 
     var preferredSourceID: SourceID? { SourceID(rawValue: preferredSourceRaw) }
 
@@ -60,6 +64,8 @@ final class AppSettings: ObservableObject {
             Key.spotifyAppPath: "",
             Key.preferredSource: "",
             Key.popoverMaterial: PopoverMaterial.glass.rawValue,
+            Key.adaptiveTint: true,
+            Key.visualizerStyle: VisualizerStyle.spectrum.rawValue,
         ])
 
         showArtwork = defaults.bool(forKey: Key.showArtwork)
@@ -78,5 +84,7 @@ final class AppSettings: ObservableObject {
         spotifyAppPath = defaults.string(forKey: Key.spotifyAppPath) ?? ""
         preferredSourceRaw = defaults.string(forKey: Key.preferredSource) ?? ""
         popoverMaterial = PopoverMaterial(rawValue: defaults.string(forKey: Key.popoverMaterial) ?? "") ?? .glass
+        adaptiveTint = defaults.bool(forKey: Key.adaptiveTint)
+        visualizerStyle = VisualizerStyle(rawValue: defaults.string(forKey: Key.visualizerStyle) ?? "") ?? .spectrum
     }
 }

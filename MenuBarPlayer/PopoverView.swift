@@ -37,47 +37,47 @@ struct PopoverView: View {
     var onControlFrames: ([String: CGRect]) -> Void = { _ in }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             if let track = coordinator.state.track {
                 artworkView
-                VStack(spacing: 2) {
+                VStack(spacing: 1) {
                     Text(track.title)
-                        .font(.headline)
+                        .font(.system(size: 15, weight: .semibold))
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                     if !track.artist.isEmpty {
                         Text(track.artist)
-                            .font(.subheadline)
+                            .font(.system(size: 13))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     if !track.album.isEmpty {
                         Text(track.album)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
                 }
+                .padding(.top, 14)
 
                 if settings.showVisualizer {
-                    Group {
-                        if analyzer.isRunning {
-                            SpectrumBars(bands: analyzer.bands, barCount: 24, height: 36)
-                        } else {
-                            WaveBars(playing: coordinator.state.isPlaying, barCount: 24, height: 36)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
+                    VisualizerView(style: settings.visualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 24, height: 30)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
                 }
 
                 progressView(track: track)
+                    .padding(.top, 4)
                 volumeView
+                    .padding(.top, 6)
                 transportView
             } else {
                 emptyView
             }
 
             Divider()
+                .padding(.top, 14)
+                .padding(.bottom, 2)
 
             HStack {
                 Menu {
@@ -125,7 +125,7 @@ struct PopoverView: View {
                                 .font(.system(size: 10))
                             Text(currentOutput?.name ?? "Output")
                                 .lineLimit(1)
-                                .frame(maxWidth: 110, alignment: .leading)
+                                .frame(maxWidth: 96, alignment: .leading)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 8))
                         }
@@ -138,22 +138,27 @@ struct PopoverView: View {
                 }
                 Spacer()
                 Button { onOpenSettings?() } label: {
-                    Image(systemName: "gearshape.fill").font(.system(size: 12))
+                    Image(systemName: "gearshape.fill").font(.system(size: 13))
+                        .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.plain)
                 .help("Settings")
                 .background(popFrameReader("popGear"))
                 Button { onQuit?() } label: {
-                    Image(systemName: "power").font(.system(size: 12))
+                    Image(systemName: "power").font(.system(size: 13))
+                        .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.plain)
                 .help("Quit MenuBarPlayer")
                 .background(popFrameReader("popPower"))
             }
         }
-        .padding(16)
-        .frame(width: 320)
+        .padding(.horizontal, 16)
+        .padding(.top, 20)
+        .padding(.bottom, 10)
+        .frame(width: 340)
         .coordinateSpace(name: "popRoot")
+        .background(popFrameReader("popRootFrame"))
         .onPreferenceChange(ControlFramesKey.self) { onControlFrames($0) }
         .task(id: coordinator.state.track?.artworkURL) {
             let image = await ArtworkStore.shared.image(for: coordinator.state.track?.artworkURL)
@@ -231,16 +236,16 @@ struct PopoverView: View {
                     .scaledToFit()
             } else {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12).fill(.quaternary)
+                    RoundedRectangle(cornerRadius: 18).fill(.quaternary)
                     Image(systemName: "music.note")
-                        .font(.system(size: 44))
+                        .font(.system(size: 56))
                         .foregroundStyle(.secondary)
                 }
             }
         }
-        .frame(width: 160, height: 160)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(radius: 6, y: 2)
+        .frame(width: 200, height: 200)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .shadow(radius: 10, y: 4)
         .onTapGesture { coordinator.openActiveSourceApp() }
         .onHover { hovering in
             if hovering, coordinator.activeSourceBundleID != nil {
@@ -283,35 +288,39 @@ struct PopoverView: View {
     }
 
     private var transportView: some View {
-        HStack(spacing: 28) {
+        HStack(spacing: 40) {
             Button { coordinator.send(.previous) } label: {
-                Image(systemName: "backward.fill").font(.system(size: 18))
+                Image(systemName: "backward.fill").font(.system(size: 22))
             }
             .buttonStyle(.plain)
             .help("Previous")
             .background(popFrameReader("popPrev"))
             Button { coordinator.send(.playPause) } label: {
                 Image(systemName: coordinator.state.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 30))
+                    .font(.system(size: 40))
             }
             .buttonStyle(.plain)
             .help(coordinator.state.isPlaying ? "Pause" : "Play")
             .background(popFrameReader("popPlay"))
             Button { coordinator.send(.next) } label: {
-                Image(systemName: "forward.fill").font(.system(size: 18))
+                Image(systemName: "forward.fill").font(.system(size: 22))
             }
             .buttonStyle(.plain)
             .help("Next")
             .background(popFrameReader("popNext"))
         }
         .disabled(coordinator.activeSource == nil)
+        .padding(.vertical, 12)
     }
 
     private var emptyView: some View {
         VStack(spacing: 8) {
-            Image(systemName: "music.note.slash")
-                .font(.system(size: 36))
-                .foregroundStyle(.secondary)
+            ZStack {
+                Circle().fill(.quaternary).frame(width: 72, height: 72)
+                Image(systemName: "music.note.slash")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.secondary)
+            }
             Text("Nothing playing")
                 .font(.headline)
             Text("Play something in any app that publishes to Now Playing (Plexamp, IINA, VLC, QuickTime, a browser), in Spotify or Music, or on your MPD server. Enable more sources in Settings.")
@@ -329,7 +338,7 @@ struct PopoverView: View {
                 }
             }
         }
-        .padding(.vertical, 24)
+        .padding(.vertical, 32)
     }
 }
 

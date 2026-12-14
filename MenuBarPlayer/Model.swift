@@ -72,6 +72,19 @@ enum PopoverMaterial: String, CaseIterable, Identifiable {
     }
 }
 
+enum VisualizerStyle: String, CaseIterable, Identifiable, Sendable {
+    case spectrum, retro, wave, mirror
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .spectrum: "Spectrum"
+        case .retro: "Retro"
+        case .wave: "Wave"
+        case .mirror: "Mirror"
+        }
+    }
+}
+
 enum TitleDetail: String, CaseIterable, Identifiable, Sendable {
     case titleAndArtist
     case artistAndTitle

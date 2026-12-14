@@ -21,6 +21,13 @@ struct SettingsView: View {
                     .disabled(!settings.showTitle)
                 Toggle("Transport controls", isOn: $settings.showControls)
                 Toggle("Audio visualizer", isOn: $settings.showVisualizer)
+                Picker("Visualizer style", selection: $settings.visualizerStyle) {
+                    ForEach(VisualizerStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .disabled(!settings.showVisualizer)
+                .help("Capsule bars, retro LED columns, a wave, or mirrored bars. Uses the live spectrum, synthesized motion when the audio tap is idle.")
             }
 
             Section("Behavior") {
@@ -36,6 +43,9 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .help("Glass is the macOS 26 default. Translucent is the older frosted material. Solid is an opaque window-colored background.")
+                Toggle("Tint from artwork", isOn: $settings.adaptiveTint)
+                    .disabled(settings.popoverMaterial == .glass)
+                    .help("Tints the popover surface from the album cover. Works with Translucent and Solid materials; Liquid Glass always uses the system material.")
             }
 
             Section("Sources") {

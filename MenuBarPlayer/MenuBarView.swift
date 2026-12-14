@@ -61,6 +61,101 @@ struct SpectrumBars: View {
     }
 }
 
+
+/// One visualizer, four styles. Live spectrum bands when the tap runs,
+/// synthesized motion otherwise.
+struct VisualizerView: View {
+    var style: VisualizerStyle
+    var bands: [Float]
+    var playing: Bool
+    var barCount: Int = 5
+    var height: CGFloat = 14
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            switch style {
+            case .spectrum:
+                HStack(alignment: .bottom, spacing: 2) {
+                    ForEach(0..<barCount, id: \.self) { index in
+                        Capsule().fill(.primary)
+                            .frame(width: 2.5, height: max(2, height * level(index, date: context.date)))
+                    }
+                }
+            case .mirror:
+                HStack(alignment: .center, spacing: 2) {
+                    ForEach(0..<barCount, id: \.self) { index in
+                        Capsule().fill(.primary)
+                            .frame(width: 2.5, height: max(2, height * level(index, date: context.date)))
+                    }
+                }
+            case .retro:
+                retroRow(context.date)
+            case .wave:
+                wavePath(context.date)
+            }
+        }
+        .frame(height: height)
+    }
+
+    private func level(_ index: Int, date: Date) -> CGFloat {
+        if !bands.isEmpty, barCount > 1 {
+            let position = Double(index) * Double(bands.count - 1) / Double(barCount - 1)
+            let lower = bands[Int(position.rounded(.down))]
+            let upper = bands[min(bands.count - 1, Int(position.rounded(.up)))]
+            let value = position.truncatingRemainder(dividingBy: 1) == 0 ? lower : (lower + upper) / 2
+            return min(1, max(0.08, CGFloat(value)))
+        }
+        guard playing else { return 0.18 }
+        let phase = date.timeIntervalSinceReferenceDate
+        let wave = abs(sin(phase * 2.6 + Double(index) * 1.25)) * 0.65
+            + abs(sin(phase * 5.1 + Double(index) * 0.7)) * 0.35
+        return CGFloat(max(0.18, min(1, 0.18 + 0.82 * wave)))
+    }
+
+    private func retroRow(_ date: Date) -> some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<barCount, id: \.self) { index in
+                let lit = Int((level(index, date: date) * 5).rounded())
+                VStack(spacing: 1) {
+                    ForEach((0..<5).reversed(), id: \.self) { segment in
+                        RoundedRectangle(cornerRadius: 0.75)
+                            .fill(segmentColor(segment, lit: segment < lit))
+                            .frame(width: 2.5, height: max(1, (height - 4) / 5))
+                    }
+                }
+            }
+        }
+    }
+
+    private func segmentColor(_ segment: Int, lit: Bool) -> Color {
+        guard lit else { return Color.primary.opacity(0.15) }
+        switch segment {
+        case 0, 1: return .green
+        case 2, 3: return .yellow
+        default: return .red
+        }
+    }
+
+    private func wavePath(_ date: Date) -> some View {
+        let width = CGFloat(barCount) * 4.5
+        let mid = height / 2
+        let steps = max(2, barCount * 4)
+        let phase = date.timeIntervalSinceReferenceDate * 3.0
+        let path = Path { path in
+            for step in 0...steps {
+                let fraction = Double(step) / Double(steps)
+                let index = min(barCount - 1, Int(fraction * Double(barCount)))
+                let amplitude = level(index, date: date)
+                let y = mid + CGFloat(sin(fraction * Double.pi * 4 + phase) * Double(amplitude) * Double(height / 2 - 1))
+                let point = CGPoint(x: CGFloat(fraction) * width, y: y)
+                if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
+            }
+        }
+        return path.stroke(Color.primary, lineWidth: 1.5)
+            .frame(width: width, height: height)
+    }
+}
+
 /// One line of track text, optionally scrolling when it overflows its slot.
 struct MarqueeText: View {
     var text: String
@@ -134,11 +229,7 @@ struct MenuBarView: View {
                 )
             }
             if settings.showVisualizer {
-                if analyzer.isRunning {
-                    SpectrumBars(bands: analyzer.bands, barCount: 5, height: 14)
-                } else {
-                    WaveBars(playing: coordinator.state.isPlaying, barCount: 5, height: 14)
-                }
+                VisualizerView(style: settings.visualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 5, height: 14)
             }
             if settings.showControls {
                 controlsView
