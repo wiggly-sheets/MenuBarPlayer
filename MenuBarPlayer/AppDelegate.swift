@@ -217,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                        let container = self.popoverContainer,
                        abs(container.bounds.height - rootFrame.height) > 0.5 {
                         container.frame.size.height = rootFrame.height
-                        self.popover?.contentSize = NSSize(width: 340, height: rootFrame.height)
+                        self.popover?.contentSize = NSSize(width: 360, height: rootFrame.height)
                     }
                 }
             }
@@ -230,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
         let container = PopoverContainerView()
         container.hostingView = hosting
-        container.frame = NSRect(x: 0, y: 0, width: 340, height: hosting.fittingSize.height)
+        container.frame = NSRect(x: 0, y: 0, width: 360, height: hosting.fittingSize.height)
         hosting.frame = container.bounds
         hosting.autoresizingMask = [.width, .height]
         container.addSubview(hosting)
@@ -614,7 +614,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateSpectrumGate() {
-        let shouldRun = settings.showVisualizer && coordinator.state.isPlaying
+        let shouldRun = (settings.menuBarVisualizer || settings.popoverVisualizer) && coordinator.state.isPlaying
         if shouldRun && !analyzer.isRunning {
             analyzer.start()
         } else if !shouldRun && analyzer.isRunning {

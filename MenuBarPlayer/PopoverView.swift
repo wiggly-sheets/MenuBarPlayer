@@ -65,7 +65,7 @@ struct PopoverView: View {
                 }
                 .padding(.top, 14)
 
-                if settings.showVisualizer {
+                if settings.popoverVisualizer {
                     VisualizerView(style: settings.visualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 24, height: 30)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
@@ -84,7 +84,7 @@ struct PopoverView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 2)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Menu {
                     Button {
                         coordinator.setPreferredSource(nil)
@@ -118,8 +118,6 @@ struct PopoverView: View {
                 if !outputDevices.isEmpty {
                     Divider()
                         .frame(height: 16)
-                }
-                if !outputDevices.isEmpty {
                     Menu {
                         ForEach(outputDevices) { device in
                             Button {
@@ -132,10 +130,10 @@ struct PopoverView: View {
                     } label: {
                         HStack(spacing: 2) {
                             Image(systemName: currentOutput?.symbol ?? "speaker.fill")
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                             Text(currentOutput?.name ?? "Output")
                                 .lineLimit(1)
-                                .frame(maxWidth: 110, alignment: .leading)
+                                .frame(maxWidth: 120, alignment: .leading)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 8))
                         }
@@ -143,7 +141,7 @@ struct PopoverView: View {
                         .foregroundStyle(.primary)
                     }
                     .menuStyle(.borderlessButton)
-                    .help("Switch output device")
+                    .help(currentOutput?.name ?? "Switch output device")
                     .background(popFrameReader("popOutput"))
                 }
                 Spacer()
@@ -170,7 +168,7 @@ struct PopoverView: View {
         .padding(.horizontal, 24)
         .padding(.top, 20)
         .padding(.bottom, 10)
-        .frame(width: 340)
+        .frame(width: 360)
         .coordinateSpace(name: "popRoot")
         .background(popFrameReader("popRootFrame"))
         .onPreferenceChange(ControlFramesKey.self) { onControlFrames($0) }
@@ -213,6 +211,7 @@ struct PopoverView: View {
                         }
                     }
                     .background(popFrameReader("popVolume"))
+            .tint(settings.accentColor)
                     Image(systemName: "speaker.wave.3.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
@@ -314,6 +313,7 @@ struct PopoverView: View {
                 }
                 .disabled(coordinator.activeSource == nil)
                 .background(popFrameReader("popProgress"))
+            .tint(settings.accentColor)
                 HStack {
                     Text(formatTime(shown))
                     Spacer()

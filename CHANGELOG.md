@@ -16,6 +16,9 @@ All notable changes to MenuBarPlayer are documented here.
 - Adaptive tint (Settings > Popover): for the Translucent and Solid materials, the popover surface is tinted from the current cover art. Liquid Glass ignores the tint.
 - Adaptive tint from the cover art now works on Liquid Glass and Translucent popovers too (was Translucent/Solid only)
 - Visualizer styles in Settings: Spectrum bars, Retro segmented LED columns, Wave, or Mirror, shown in the popover and (small) in the menu bar.
+- Popover footer is stacked — source menu on one row, output device menu on its own row — so neither label is truncated at popover width.
+- Accent color for the popover sliders: follows the macOS system accent by default, or a custom color chosen in Settings > Popover.
+- Menu bar and popover have separate visualizer toggles in Settings; the chosen visualizer style applies to whichever is on.
 
 ### Fixed
 
