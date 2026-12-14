@@ -325,7 +325,7 @@ final class AppleScriptSource: PlaybackSource {
                 on error
                     return "state:stopped"
                 end try
-                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text)
+                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text)
             end tell
             """
         case .mpd, .mediaRemote:

@@ -24,6 +24,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Visualizers are smoother and more responsive (faster spectrum updates, 60fps rendering), and the Retro style is now a bottom-up LED stack with a peak-hold bump per band.
 - Launch at login toggle in Settings > Behavior (via SMAppService).
 - Hide-menu-bar-item toggle in Settings > Behavior, plus a recordable global shortcut (default Control-Option-Command-Space) that shows or hides the popover even when the menu bar item is hidden; the popover anchors to the top-right of the screen in that case.
+- Apple Music fallback sessions now include the album name.
 
 
 ## [1.0.0] - 2026-12-14
