@@ -126,7 +126,7 @@ struct SettingsView: View {
                 Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
                 sourceError(.mediaRemote)
                 HStack {
-                    Toggle("Spotify", isOn: $settings.spotifyEnabled)
+                    Text("Spotify")
                     if !AppleScriptSource.isSpotifyLocated {
                         Button("Choose location…") {
                             AppleScriptSource.chooseSpotifyApp { path in
@@ -135,6 +135,9 @@ struct SettingsView: View {
                         }
                         .help("Spotify was not found automatically. Choose Spotify.app to connect it.")
                     }
+                    Spacer()
+                    Toggle("", isOn: $settings.spotifyEnabled)
+                        .labelsHidden()
                 }
                 sourceError(.spotify)
                 Toggle("Apple Music", isOn: $settings.musicEnabled)
