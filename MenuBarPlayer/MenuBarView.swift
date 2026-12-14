@@ -85,6 +85,10 @@ struct VisualizerView: View {
                             .frame(width: 2.5, height: barHeight(level(index, date: context.date)))
                     }
                 }
+                // Pin the row to the frame floor: without an explicit height
+                // the HStack sizes to the tallest bar and centers, so the
+                // bottoms drift up and down with the loudest band.
+                .frame(height: height, alignment: .bottom)
             case .mirror:
                 HStack(alignment: .center, spacing: 2) {
                     ForEach(0..<barCount, id: \.self) { index in
@@ -92,6 +96,7 @@ struct VisualizerView: View {
                             .frame(width: 2.5, height: barHeight(level(index, date: context.date)))
                     }
                 }
+                .frame(height: height, alignment: .center)
             case .retro:
                 retroRow(context.date)
             case .wave:
@@ -166,6 +171,7 @@ struct VisualizerView: View {
                 }
             }
         }
+        .frame(height: height, alignment: .bottom)
     }
 
     private func segmentColor(_ segment: Int, lit: Bool, isPeak: Bool) -> Color {
