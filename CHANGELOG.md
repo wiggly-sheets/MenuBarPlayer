@@ -14,6 +14,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Menu bar cover and title clicks open the popover, transport buttons keep their own actions, and the popover footer uses Settings (gear) and Quit (power) symbol buttons.
 - Settings explanations moved from caption blurbs to tooltips on the toggles they describe.
 - Adaptive tint (Settings > Popover): for the Translucent and Solid materials, the popover surface is tinted from the current cover art. Liquid Glass ignores the tint.
+- Adaptive tint from the cover art now works on Liquid Glass and Translucent popovers too (was Translucent/Solid only)
 - Visualizer styles in Settings: Spectrum bars, Retro segmented LED columns, Wave, or Mirror, shown in the popover and (small) in the menu bar.
 
 ### Fixed

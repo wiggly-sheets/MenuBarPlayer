@@ -27,6 +27,8 @@ struct PopoverView: View {
 
     @State private var artworkImage: NSImage?
     @State private var seekValue: Double?
+    @State private var gearHovered = false
+    @State private var powerHovered = false
     @State private var volume: Double?
     @State private var volumeDragging = false
     @State private var outputDevices: [AudioOutputDevice] = []
@@ -79,7 +81,7 @@ struct PopoverView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 2)
 
-            HStack {
+            HStack(spacing: 10) {
                 Menu {
                     Button {
                         coordinator.setPreferredSource(nil)
@@ -103,12 +105,16 @@ struct PopoverView: View {
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 8))
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary)
                 }
                 .menuStyle(.borderlessButton)
                 .help("Switch audio source")
                 .background(popFrameReader("popSource"))
+                if !outputDevices.isEmpty {
+                    Divider()
+                        .frame(height: 16)
+                }
                 if !outputDevices.isEmpty {
                     Menu {
                         ForEach(outputDevices) { device in
@@ -125,12 +131,12 @@ struct PopoverView: View {
                                 .font(.system(size: 10))
                             Text(currentOutput?.name ?? "Output")
                                 .lineLimit(1)
-                                .frame(maxWidth: 96, alignment: .leading)
+                                .frame(maxWidth: 110, alignment: .leading)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 8))
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
                     }
                     .menuStyle(.borderlessButton)
                     .help("Switch output device")
@@ -140,6 +146,8 @@ struct PopoverView: View {
                 Button { onOpenSettings?() } label: {
                     Image(systemName: "gearshape.fill").font(.system(size: 13))
                         .frame(width: 26, height: 26)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(gearHovered ? 0.1 : 0)))
+                        .onHover { gearHovered = $0 }
                 }
                 .buttonStyle(.plain)
                 .help("Settings")
@@ -147,6 +155,8 @@ struct PopoverView: View {
                 Button { onQuit?() } label: {
                     Image(systemName: "power").font(.system(size: 13))
                         .frame(width: 26, height: 26)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(powerHovered ? 0.1 : 0)))
+                        .onHover { powerHovered = $0 }
                 }
                 .buttonStyle(.plain)
                 .help("Quit MenuBarPlayer")

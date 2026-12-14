@@ -44,8 +44,7 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
                 .help("Glass is the macOS 26 default. Translucent is the older frosted material. Solid is an opaque window-colored background.")
                 Toggle("Tint from artwork", isOn: $settings.adaptiveTint)
-                    .disabled(settings.popoverMaterial == .glass)
-                    .help("Tints the popover surface from the album cover. Works with Translucent and Solid materials; Liquid Glass always uses the system material.")
+                    .help("Tints the popover surface from the album cover. Works with every material; grey covers tint only faintly.")
             }
 
             Section("Sources") {

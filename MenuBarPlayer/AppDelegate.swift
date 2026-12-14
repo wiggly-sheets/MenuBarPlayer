@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activePopoverDrag: PopoverDrag?
     private var pendingSeek: Double?
     private weak var popoverTintView: NSView?
+    private weak var popoverGlassView: NSGlassEffectView?
     private var lastTintURL: URL?
     private var tintComputed = false
 
@@ -254,6 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .glass:
             let backing = NSGlassEffectView()
             backing.cornerRadius = 20
+            popoverGlassView = backing
             backing.frame = container.bounds
             backing.autoresizingMask = [.width, .height]
             container.addSubview(backing, positioned: .below, relativeTo: hosting)
@@ -419,17 +421,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     /// Adaptive tint: surface tinted from the album cover. Translucent
     /// gets a translucent color overlay; Solid gets the cover color
-    /// blended into the window background. Liquid Glass never tints.
+    /// blended into the window background; Liquid Glass uses the
+    /// glass view's own tintColor so the refraction survives.
     private func updatePopoverTint() {
-        guard settings.adaptiveTint, settings.popoverMaterial != .glass, let tintView = popoverTintView else {
+        guard settings.adaptiveTint else {
             popoverTintView?.isHidden = true
+            popoverGlassView?.tintColor = nil
             return
         }
+        let tintView = popoverTintView
         let url = coordinator.state.track?.artworkURL
         guard url != lastTintURL || !tintComputed else { return }
         lastTintURL = url
         tintComputed = true
-        guard let url else { tintView.isHidden = true; return }
+        guard let url else { tintView?.isHidden = true; return }
         Task { @MainActor in
             guard let image = await ArtworkStore.shared.image(for: url),
                   coordinator.state.track?.artworkURL == url else { return }
@@ -437,14 +442,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let color else { return }
             switch settings.popoverMaterial {
             case .translucent:
-                tintView.layer?.backgroundColor = color.withAlphaComponent(0.28).cgColor
+                tintView?.layer?.backgroundColor = color.withAlphaComponent(0.42).cgColor
             case .solid:
                 let blended = color.blended(withFraction: 0.45, of: NSColor.windowBackgroundColor) ?? color
-                tintView.layer?.backgroundColor = blended.cgColor
+                tintView?.layer?.backgroundColor = blended.cgColor
             case .glass:
-                return
+                popoverGlassView?.tintColor = color.withAlphaComponent(0.5)
             }
-            tintView.isHidden = false
+            tintView?.isHidden = false
         }
     }
 
