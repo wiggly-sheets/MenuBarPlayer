@@ -342,13 +342,16 @@ struct PopoverView: View {
             let trackKey = coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? ""
             let resolvedPeaks = analyzer.displayPeaks(trackKey: trackKey)
             let peaks = resolvedPeaks.isEmpty ? Array(repeating: Float(0), count: WaveformBuckets.count) : resolvedPeaks
+            let peakMax = peaks.max() ?? 0
+            let gain: Float = peakMax > 0.001 ? min(4, 1 / max(peakMax, 0.25)) : 1
+            let displayPeaks = peaks.map { sqrt(min(1, $0 * gain)) }
             Canvas { ctx, size in
                 let fraction = CGFloat(min(1, max(0, shown / max(duration, 0.01))))
                 if settings.seekBarStyle == .blocks {
                     let n = max(1, peaks.count)
                     let slot = size.width / CGFloat(n)
                     for i in 0..<n {
-                        let h = max(1.5, CGFloat(peaks[i]) * (size.height - 2))
+                        let h = max(1.5, CGFloat(displayPeaks[i]) * (size.height - 2))
                         let rect = CGRect(x: CGFloat(i) * slot + slot * 0.2, y: (size.height - h) / 2, width: max(1, slot * 0.6), height: h)
                         let played = (CGFloat(i) + 0.5) / CGFloat(n) <= fraction
                         ctx.fill(Path(rect), with: .color(played ? settings.accentColor : Color.secondary.opacity(0.35)))
@@ -356,9 +359,9 @@ struct PopoverView: View {
                 } else {
                     let n = max(2, peaks.count)
                     func smoothed(_ i: Int) -> CGFloat {
-                        let a = CGFloat(peaks[max(0, i - 1)])
-                        let b = CGFloat(peaks[min(peaks.count - 1, i)])
-                        let d = CGFloat(peaks[min(peaks.count - 1, i + 1)])
+                        let a = CGFloat(displayPeaks[max(0, i - 1)])
+                        let b = CGFloat(displayPeaks[min(displayPeaks.count - 1, i)])
+                        let d = CGFloat(displayPeaks[min(displayPeaks.count - 1, i + 1)])
                         return (a + b + d) / 3
                     }
                     let midY = size.height / 2

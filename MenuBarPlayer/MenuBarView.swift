@@ -86,9 +86,8 @@ struct VisualizerView: View {
             let path = Path { path in
                 for step in 0...steps {
                     let fraction = Double(step) / Double(steps)
-                    let index = min(barCount - 1, Int(fraction * Double(barCount)))
-                    let amplitude = levels[index]
-                    let y = mid + CGFloat(sin(fraction * Double.pi * 4 + phase) * Double(amplitude) * Double(height / 2 - 1))
+                    let amplitude = levelAt(fraction, levels: levels)
+                    let y = mid + CGFloat(sin(fraction * Double.pi * 4 + phase) * sqrt(Double(amplitude)) * Double(height / 2 - 1))
                     let point = CGPoint(x: CGFloat(fraction) * size.width, y: y)
                     if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
                 }
