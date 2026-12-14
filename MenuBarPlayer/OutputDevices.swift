@@ -28,6 +28,18 @@ struct AudioOutputDevice: Identifiable, Hashable {
         if lowered.contains("headphone") || lowered.contains("headset") || lowered.contains("buds") {
             return "headphones"
         }
+        if lowered.contains("macbook") {
+            return "laptopcomputer"
+        }
+        if lowered.contains("imac") {
+            return "desktopcomputer"
+        }
+        if lowered.contains("mac mini") || lowered.contains("macmini") {
+            return "macmini"
+        }
+        if lowered.contains("mac studio") || lowered.contains("mac pro") {
+            return "pc"
+        }
         switch transportType {
         case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE:
             return "headphones"

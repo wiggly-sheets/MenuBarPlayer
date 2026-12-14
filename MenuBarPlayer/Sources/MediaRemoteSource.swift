@@ -116,6 +116,11 @@ final class MediaRemoteSource: PlaybackSource {
     private var lastRaw: [String: Any]?
     private var lastState = PlaybackState.idle
     private var lastArtworkKey: String?
+    private var continuityKey: String?
+    private var continuityPos: Double = 0
+    private var continuityDate: Date = .distantPast
+    private var expectedSeekDate: Date?
+    private var seekSupported = false
 
     private var helperScript: URL? {
         Bundle.main.url(forResource: "mediaremote-adapter", withExtension: "pl")
@@ -154,6 +159,7 @@ final class MediaRemoteSource: PlaybackSource {
         streamProcess = nil
         lastRaw = nil
         lastArtworkKey = nil
+        clearContinuity()
         buffer = Data()
         discardingOversizedLine = false
         restartAttempts = 0
@@ -171,7 +177,9 @@ final class MediaRemoteSource: PlaybackSource {
         case .next: arguments = ["send", "4"]
         case .previous: arguments = ["send", "5"]
         case .seek(let seconds):
+            guard seekSupported else { return }
             let clamped = min(max(0, seconds), 86_400_000)
+            expectedSeekDate = Date()
             let micros = Int((clamped * 1_000_000).rounded())
             arguments = ["seek", String(micros)]
         }
@@ -281,10 +289,11 @@ final class MediaRemoteSource: PlaybackSource {
         // Never extrapolate from a dead stream: no ghost tracks.
         guard streamProcess != nil, let lastRaw else { return }
         guard let state = MediaRemoteWire.state(from: lastRaw, artworkURL: artworkURL(from: lastRaw, decode: false)) else {
+            clearContinuity()
             publish(nil)
             return
         }
-        publish(state)
+        publish(stabilize(state))
     }
 
     // MARK: - Consuming
@@ -317,6 +326,7 @@ final class MediaRemoteSource: PlaybackSource {
         restartAttempts = 0
         if text == "null" {
             lastRaw = nil
+            clearContinuity()
             publish(nil)
             return
         }
@@ -324,11 +334,30 @@ final class MediaRemoteSource: PlaybackSource {
               let raw = object as? [String: Any] else { return }
         let info = MediaRemoteWire.unwrapped(raw)
         lastRaw = info
+        seekSupported = Self.scrubbingSupported(info)
         guard let state = MediaRemoteWire.state(from: info, artworkURL: artworkURL(from: info, decode: true)) else {
+            clearContinuity()
             publish(nil)
             return
         }
-        publish(state)
+        publish(stabilize(state))
+    }
+
+
+    /// True only when the session advertises scrubbing (SeekToPlaybackPosition
+    /// with CanBeControlledByScrubbing). Plexamp advertises false: sending seek
+    /// anyway moves our display but not its audio.
+    private static func scrubbingSupported(_ info: [String: Any]) -> Bool {
+        guard let commands = info["supportedCommands"] as? [[String: Any]] else { return false }
+        for command in commands {
+            let cid = (command["id"] as? NSNumber)?.intValue ?? -1
+            guard cid == 24, let options = command["options"] as? [String: Any] else { continue }
+            let key = "kMRMediaRemoteCommandInfoCanBeControlledByScrubbingKey"
+            if let flag = options[key] as? NSNumber { return flag.boolValue }
+            if let flag = options[key] as? Bool { return flag }
+            return false
+        }
+        return false
     }
 
     /// Decodes inline artwork once per item and seeds the shared cache, so
@@ -360,6 +389,46 @@ final class MediaRemoteSource: PlaybackSource {
         lastArtworkKey = key
         ArtworkStore.shared.seed(data: data, for: url)
         return url
+    }
+
+    /// Monotonic position continuity for timestamp-only payloads (Plexamp
+    /// sends no elapsedTime, so each fresh payload computes position ~0).
+    /// While the same track keeps playing, never publish a position that
+    /// runs backward more than 2s behind the prediction. An explicit seek
+    /// suspends the clamp for a few seconds.
+    private func stabilize(_ state: PlaybackState) -> PlaybackState {
+        guard let track = state.track else {
+            continuityKey = nil
+            return state
+        }
+        let key = [track.title, track.artist, track.album, state.sourceBundleIdentifier ?? ""].joined(separator: "|")
+        var next = state
+        let now = state.updatedAt
+        if continuityKey == key {
+            let seekWindow = expectedSeekDate.map { now.timeIntervalSince($0) < 4 } ?? false
+            if next.isPlaying {
+                let predicted = continuityPos + now.timeIntervalSince(continuityDate)
+                if next.position < predicted - 2, !seekWindow {
+                    next.position = predicted
+                }
+            } else if next.position < continuityPos - 2, !seekWindow {
+                next.position = continuityPos
+            }
+            if let duration = track.duration {
+                next.position = min(max(0, next.position), duration)
+            }
+        }
+        continuityKey = key
+        continuityPos = next.position
+        continuityDate = now
+        return next
+    }
+
+    private func clearContinuity() {
+        continuityKey = nil
+        continuityPos = 0
+        continuityDate = .distantPast
+        expectedSeekDate = nil
     }
 
     private func publish(_ state: PlaybackState?) {

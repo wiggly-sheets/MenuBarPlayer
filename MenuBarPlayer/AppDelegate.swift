@@ -226,6 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         .environmentObject(settings)
         .environmentObject(analyzer)
         let hosting = NSHostingView(rootView: view)
+        hosting.wantsLayer = true
+        hosting.layer?.backgroundColor = NSColor.clear.cgColor
         let container = PopoverContainerView()
         container.hostingView = hosting
         container.frame = NSRect(x: 0, y: 0, width: 340, height: hosting.fittingSize.height)
@@ -253,12 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popoverContainer = container
         switch settings.popoverMaterial {
         case .glass:
-            let backing = NSGlassEffectView()
-            backing.cornerRadius = 20
-            popoverGlassView = backing
-            backing.frame = container.bounds
-            backing.autoresizingMask = [.width, .height]
-            container.addSubview(backing, positioned: .below, relativeTo: hosting)
+            break
         case .translucent:
             let backing = NSVisualEffectView()
             backing.material = .popover
@@ -275,15 +272,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backing.autoresizingMask = [.width, .height]
             container.addSubview(backing, positioned: .below, relativeTo: hosting)
         }
-        if settings.popoverMaterial != .glass {
-            let tint = NSView()
-            tint.wantsLayer = true
-            tint.frame = container.bounds
-            tint.autoresizingMask = [.width, .height]
-            tint.isHidden = true
-            container.addSubview(tint, positioned: .below, relativeTo: hosting)
-            popoverTintView = tint
-        }
+        let tint = NSView()
+        tint.wantsLayer = true
+        tint.frame = container.bounds
+        tint.autoresizingMask = [.width, .height]
+        tint.isHidden = true
+        container.addSubview(tint, positioned: .below, relativeTo: hosting)
+        popoverTintView = tint
+        lastTintURL = nil
+        tintComputed = false
         updatePopoverTint()
         let controller = NSViewController()
         controller.view = container
@@ -433,8 +430,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let url = coordinator.state.track?.artworkURL
         guard url != lastTintURL || !tintComputed else { return }
         lastTintURL = url
-        tintComputed = true
-        guard let url else { tintView?.isHidden = true; return }
+        guard let url else { tintView?.isHidden = true; tintComputed = true; return }
         Task { @MainActor in
             guard let image = await ArtworkStore.shared.image(for: url),
                   coordinator.state.track?.artworkURL == url else { return }
@@ -448,7 +444,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 tintView?.layer?.backgroundColor = blended.cgColor
             case .glass:
                 popoverGlassView?.tintColor = color.withAlphaComponent(0.5)
+                tintView?.layer?.backgroundColor = color.withAlphaComponent(0.65).cgColor
             }
+            tintComputed = true
             tintView?.isHidden = false
         }
     }

@@ -166,7 +166,7 @@ struct PopoverView: View {
                 .background(popFrameReader("popPower"))
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 24)
         .padding(.top, 20)
         .padding(.bottom, 10)
         .frame(width: 340)

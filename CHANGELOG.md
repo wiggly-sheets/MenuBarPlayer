@@ -8,7 +8,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 - Source switch in the popover footer: pin the active session to one source or return to automatic priority. The choice is remembered.
 - System volume slider in the popover, like the Apple Music popup.
-- Output device switcher in the popover footer (AirPods, speakers, wired headphones): changes the system default output, like the Control Center sound picker.
+- Per-device output icons matched by name (AirPods Pro/Max, Beats, HomePod, MacBook, iMac, Mac mini), with transport-type fallback in the popover footer (AirPods, speakers, wired headphones): changes the system default output, like the Control Center sound picker.
 - Popover material choice in Settings: Liquid Glass (system default), older Translucent frosted material, or Solid.
 - Clicking cover art in the popover opens the app the audio comes from (bundle id travels with the session state; MPD has no app, so its cover does nothing). In the menu bar, cover and title clicks open the popover instead.
 - Menu bar cover and title clicks open the popover, transport buttons keep their own actions, and the popover footer uses Settings (gear) and Quit (power) symbol buttons.
@@ -23,6 +23,8 @@ All notable changes to MenuBarPlayer are documented here.
 - Apple Music no longer reports "isn't responding (error -1728)" while idle: POSIX-file app references throw -1728 until the app runs, so targets are now bundle-id references behind an in-process running check, and a missing current track reads as stopped.
 - Menu bar transport buttons now receive clicks: the status button action was swallowing them (any click toggled the popover instead). The button carries no action now; background taps toggle the popover and a right-click menu offers Settings and Quit.
 - Popover footer buttons (Settings gear, Quit power, source and output menus) now respond: hit-testing flipped Y against the container height captured before the volume row appeared, so footer frames sat outside the tested range. Y now flips by the reported root height and the container resizes with the content.
+- Playback position stays steady for apps that publish no elapsed time (Plexamp): the Now Playing source carries the position forward monotonically instead of snapping back toward zero on every stream update, and the popover interpolates between updates.
+- Seeking is ignored for apps that report no scrubbing support, so clicking the time bar no longer jumps the display while audio keeps playing from the real position.
 - Live spectrum visualizer now moves: the app lacked `NSAudioCaptureUsageDescription`, so macOS silently fed the audio tap zeroed samples. With the usage description in place, the system audio recording prompt appears on first play and the tap delivers real audio after it is allowed.
 
 ## [0.2.1] - 2026-12-13
