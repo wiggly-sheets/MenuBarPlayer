@@ -258,6 +258,23 @@ struct MarqueeText: View {
 
 /// The status item itself: artwork, scrolling title, visualizer and transport
 /// buttons, each independently switchable in Settings.
+/// Captured SwiftUI openSettings action so AppKit code can open the
+/// Settings scene. sendAction(showSettingsWindow:) has no responder in
+/// an agent app with no main menu, so AppKit alone cannot open it.
+enum SettingsOpener {
+    static var open: (() -> Void)?
+}
+
+struct SettingsOpenCapture: View {
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onAppear { SettingsOpener.open = { openSettings() } }
+    }
+}
+
 struct MenuBarView: View {
     @EnvironmentObject private var coordinator: Coordinator
     @EnvironmentObject private var settings: AppSettings
@@ -307,6 +324,7 @@ struct MenuBarView: View {
         .opacity(settings.pausedMenuBarDisplay == .dim && pausedWithTrack ? 0.45 : 1)
         .grayscale(settings.pausedMenuBarDisplay == .dim && pausedWithTrack ? 1 : 0)
         .padding(.horizontal, 4)
+        .background(SettingsOpenCapture())
         .frame(height: 22)
         .task(id: coordinator.state.track?.artworkURL) {
             let image = await ArtworkStore.shared.smallImage(for: coordinator.state.track?.artworkURL)

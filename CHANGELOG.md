@@ -38,6 +38,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Custom accent and visualizer colors adapt to light and dark appearance.
 - Apple Music shuffle state now reads correctly (the shuffle enabled property).
 - Up Next panel captions note shuffle and repeat-one state for MPD.
+- Settings now use the standard SwiftUI Settings scene.
 
 ## [1.1.0] - 2026-12-14
 
