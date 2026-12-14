@@ -385,6 +385,12 @@ final class MPDSource: PlaybackSource {
         }
         var state = MPDWire.state(status: status, song: song, artworkURL: file.flatMap { artCache[$0] })
         // A file path on a remote MPD host does not exist on this Mac.
+        if host == "127.0.0.1" || host == "localhost",
+           state.track?.localPath == nil,
+           let file, !file.isEmpty, !file.hasPrefix("/"),
+           FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Music/" + file) {
+            state.track?.localPath = NSHomeDirectory() + "/Music/" + file
+        }
         if host != "127.0.0.1", host != "localhost" {
             state.track?.localPath = nil
         }

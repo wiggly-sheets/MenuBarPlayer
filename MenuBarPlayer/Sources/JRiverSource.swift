@@ -39,7 +39,8 @@ enum JRiverWire {
                 title: title,
                 artist: info["Artist"] ?? "",
                 album: info["Album"] ?? "",
-                duration: durationMS > 0 ? durationMS / 1000 : nil
+                duration: durationMS > 0 ? durationMS / 1000 : nil,
+                localPath: info["Filename"].flatMap { $0.hasPrefix("/") ? $0 : nil }
             ),
             status: stateValue == 2 ? .playing : .paused,
             position: positionMS / 1000,

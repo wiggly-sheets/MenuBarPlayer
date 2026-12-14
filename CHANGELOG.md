@@ -44,6 +44,8 @@ All notable changes to MenuBarPlayer are documented here.
 - Smooth waveform and Blocks seek bar styles now show peaks precomputed by decoding the local audio file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); sources without a local file keep showing peaks recorded this session.
 ### Fixed
 
+- Waveform seek bar styles now draw dense mirrored bars like the reference player, and peaks pre-populate from the local file on track change for every source that provides a path (including MPD relative paths resolved under ~/Music and JRiver filenames).
+- Orbit ring is larger, Pulsar rows are taller and denser, Lava Lamp droplets drift further with stronger rims, and Vinyl no longer clips at top and bottom.
 - Pulsar rebuilt as stacked level contours with upward-only displacement and amplitude growing toward the top rows, matching the reference contour stack instead of ripple scribbles.
 
 - Vinyl tonearm now holds still at a fixed rest position while the record spins beneath it, instead of sweeping and changing length with the rotation.

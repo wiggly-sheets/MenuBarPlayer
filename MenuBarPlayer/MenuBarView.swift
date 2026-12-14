@@ -24,7 +24,7 @@ struct VisualizerView: View {
         switch style {
         case .wave: return CGFloat(barCount) * 4.5
         case .pulsar: return max(CGFloat(barCount) * 5, height * 2.0)
-        case .orbit: return height * 1.4
+        case .orbit: return height * 2.2
         case .vinyl: return height * 1.5
         case .scope: return height * 2.4
         case .aurora: return height * 2.4
@@ -98,7 +98,7 @@ struct VisualizerView: View {
             // circle, arc length follows each band's level.
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let maxRadius = min(size.width, size.height) / 2 - 1
-            let ringRadius = maxRadius * 0.62
+            let ringRadius = maxRadius * 0.70
             let segments = barCount * 3
             let rotation = date.timeIntervalSinceReferenceDate * 0.9
             let baseRing = Path(ellipseIn: CGRect(x: center.x - ringRadius, y: center.y - ringRadius, width: ringRadius * 2, height: ringRadius * 2))
@@ -171,17 +171,17 @@ struct VisualizerView: View {
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
             for blob in 0..<4 {
                 let seed = hash01(blob * 7 + 3)
-                let speed = 0.04 + 0.09 * seed
+                let speed = 0.06 + 0.14 * seed
                 let centerY = size.height * CGFloat(0.18 + 0.64 * hash01(blob * 11 + 2))
-                let cy = centerY + CGFloat(sin(now * speed + seed * 6.28)) * size.height * (0.10 + 0.08 * CGFloat(hash01(blob * 19 + 9)))
-                let cx = size.width * CGFloat(0.12 + 0.76 * hash01(blob * 13 + 5)) + CGFloat(sin(now * 0.03 + Double(blob) * 2.2)) * size.width * 0.01
-                let radius = size.height * (0.32 + 0.12 * avg) * (0.7 + 0.55 * CGFloat(hash01(blob * 29 + 4))) * CGFloat(1 + 0.05 * sin(now * 0.25 + seed * 6.28))
+                let cy = centerY + CGFloat(sin(now * speed + seed * 6.28)) * size.height * (0.14 + 0.10 * CGFloat(hash01(blob * 19 + 9)))
+                let cx = size.width * CGFloat(0.12 + 0.76 * hash01(blob * 13 + 5)) + CGFloat(sin(now * 0.07 + Double(blob) * 2.2)) * size.width * 0.03
+                let radius = size.height * (0.32 + 0.12 * avg) * (0.62 + 0.72 * CGFloat(hash01(blob * 29 + 4))) * CGFloat(1 + 0.05 * sin(now * 0.25 + seed * 6.28))
                 let color = colors[blob % colors.count]
                 let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
                 let gradient = Gradient(colors: [color.opacity(0.75), color.opacity(0)])
                 let shading = GraphicsContext.Shading.radialGradient(gradient, center: CGPoint(x: cx, y: cy), startRadius: 0, endRadius: radius)
                 context.fill(Path(ellipseIn: rect), with: shading)
-                context.stroke(Path(ellipseIn: rect), with: .color(color.opacity(0.4)), lineWidth: 1)
+                context.stroke(Path(ellipseIn: rect), with: .color(color.opacity(0.65)), lineWidth: 1.25)
             }
         case .fireflies:
             let now = date.timeIntervalSinceReferenceDate
@@ -201,7 +201,7 @@ struct VisualizerView: View {
         case .vinyl:
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
-            let radius = min(size.width, size.height) / 2 - 0.25 + avg * 0.75
+            let radius = min(size.width, size.height) / 2 - 1.25 + avg * 0.4
             let rotation = date.timeIntervalSinceReferenceDate * 1.4
             let discColor = Color(red: 0.1, green: 0.1, blue: 0.11)
             let record = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
@@ -239,12 +239,12 @@ struct VisualizerView: View {
             // Stacked contour lines, Unknown Pleasures style: each row
             // is the level contour shifted one step, displacement up
             // only, top rows peak tallest like the reference stack.
-            let rows = max(10, Int(size.height / 1.15))
+            let rows = max(12, Int(size.height / 1.0))
             let steps = 72
             for row in 0..<rows {
                 let rowT = rows > 1 ? Double(row) / Double(rows - 1) : 0
-                let baseline = size.height * CGFloat(0.38 + 0.57 * rowT)
-                let amplitude = size.height * CGFloat(0.04 + 0.34 * pow(1 - rowT, 1.4))
+                let baseline = size.height * CGFloat(0.30 + 0.65 * rowT)
+                let amplitude = size.height * CGFloat(0.02 + 0.40 * pow(1 - rowT, 1.4))
                 let path = Path { path in
                     for step in 0...steps {
                         let fraction = Double(step) / Double(steps)

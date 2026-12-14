@@ -1071,6 +1071,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     guard let self else { return }
                     self.updateVisibility()
                     self.updateSpectrumGate()
+                    let trackKey = self.coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? ""
+                    self.analyzer.notePlayback(trackKey: trackKey, position: self.coordinator.state.position, duration: self.coordinator.state.track?.duration)
+                    self.analyzer.preparePrecompute(trackKey: trackKey, path: self.coordinator.state.track?.localPath)
                     self.refreshWidth()
                     self.updateHoverToolTip()
                     self.updatePopoverTint()
