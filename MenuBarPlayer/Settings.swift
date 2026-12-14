@@ -42,6 +42,10 @@ final class AppSettings: ObservableObject {
         static let kodiHost = "kodiHost"
         static let kodiPort = "kodiPort"
         static let kodiUsername = "kodiUsername"
+        static let jriverEnabled = "jriverEnabled"
+        static let jriverHost = "jriverHost"
+        static let jriverPort = "jriverPort"
+        static let jriverUsername = "jriverUsername"
         static let spotifyAppPath = "spotifyAppPath"
         static let preferredSource = "preferredSource"
         static let popoverMaterial = "popoverMaterial"
@@ -177,6 +181,10 @@ final class AppSettings: ObservableObject {
     @Published var kodiHost: String { didSet { defaults.set(kodiHost, forKey: Key.kodiHost) } }
     @Published var kodiPort: Int { didSet { defaults.set(kodiPort, forKey: Key.kodiPort) } }
     @Published var kodiUsername: String { didSet { defaults.set(kodiUsername, forKey: Key.kodiUsername) } }
+    @Published var jriverEnabled: Bool { didSet { defaults.set(jriverEnabled, forKey: Key.jriverEnabled) } }
+    @Published var jriverHost: String { didSet { defaults.set(jriverHost, forKey: Key.jriverHost) } }
+    @Published var jriverPort: Int { didSet { defaults.set(jriverPort, forKey: Key.jriverPort) } }
+    @Published var jriverUsername: String { didSet { defaults.set(jriverUsername, forKey: Key.jriverUsername) } }
     @Published var spotifyAppPath: String { didSet { defaults.set(spotifyAppPath, forKey: Key.spotifyAppPath) } }
     @Published var preferredSourceRaw: String { didSet { defaults.set(preferredSourceRaw, forKey: Key.preferredSource) } }
     @Published var popoverMaterial: PopoverMaterial { didSet { defaults.set(popoverMaterial.rawValue, forKey: Key.popoverMaterial) } }
@@ -232,7 +240,7 @@ final class AppSettings: ObservableObject {
     }
 
     static func parsePriority(_ raw: String?) -> [SourceID] {
-        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin, .plexamp, .iina, .swinsian, .kodi]
+        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin, .plexamp, .iina, .swinsian, .kodi, .jriver]
         guard let raw, !raw.isEmpty else { return fallback }
         var parsed = raw.split(separator: ",").compactMap { SourceID(rawValue: String($0)) }
         for id in fallback where !parsed.contains(id) { parsed.append(id) }
@@ -298,6 +306,10 @@ final class AppSettings: ObservableObject {
             Key.kodiHost: "127.0.0.1",
             Key.kodiPort: 8080,
             Key.kodiUsername: "kodi",
+            Key.jriverEnabled: false,
+            Key.jriverHost: "127.0.0.1",
+            Key.jriverPort: 52199,
+            Key.jriverUsername: "",
             Key.spotifyAppPath: "",
             Key.preferredSource: "",
             Key.popoverMaterial: PopoverMaterial.glass.rawValue,
@@ -370,6 +382,10 @@ final class AppSettings: ObservableObject {
         kodiHost = defaults.string(forKey: Key.kodiHost) ?? "127.0.0.1"
         kodiPort = defaults.integer(forKey: Key.kodiPort)
         kodiUsername = defaults.string(forKey: Key.kodiUsername) ?? "kodi"
+        jriverEnabled = defaults.bool(forKey: Key.jriverEnabled)
+        jriverHost = defaults.string(forKey: Key.jriverHost) ?? "127.0.0.1"
+        jriverPort = defaults.integer(forKey: Key.jriverPort)
+        jriverUsername = defaults.string(forKey: Key.jriverUsername) ?? ""
         spotifyAppPath = defaults.string(forKey: Key.spotifyAppPath) ?? ""
         preferredSourceRaw = defaults.string(forKey: Key.preferredSource) ?? ""
         popoverMaterial = PopoverMaterial(rawValue: defaults.string(forKey: Key.popoverMaterial) ?? "") ?? .glass

@@ -76,6 +76,10 @@ to reach Settings while it is hidden.
 - **Kodi** over its JSON-RPC HTTP interface (Settings > Sources): queue
   with click-to-jump, shuffle and repeat. Enable remote control over HTTP
   in Kodi and set host, port, username and password in Settings.
+- **JRiver** over its MCWS web interface (Settings > Sources): now playing,
+  shuffle, repeat and queue browsing (display-only; JRiver has no verified
+  jump-to-queue-item endpoint). Enable Media Network in JRiver and set host,
+  port and credentials in Settings.
 
 A playback coordinator picks the active session: a playing source wins over a
 paused one, a paused one over a stopped one, and the newest update wins a

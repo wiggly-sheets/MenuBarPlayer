@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var vlcPasswordDraft = ""
     @State private var jellyfinTokenDraft = ""
     @State private var kodiPasswordDraft = ""
+    @State private var jriverPasswordDraft = ""
 
     var body: some View {
         TabView {
@@ -32,7 +33,7 @@ struct SettingsView: View {
         }
         .frame(width: 520)
         .onDisappear { stopShortcutRecording() }
-        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? ""; jellyfinTokenDraft = JellyfinKeychain.token() ?? ""; kodiPasswordDraft = KodiKeychain.password() ?? "" }
+        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? ""; jellyfinTokenDraft = JellyfinKeychain.token() ?? ""; kodiPasswordDraft = KodiKeychain.password() ?? ""; jriverPasswordDraft = JRiverKeychain.password() ?? "" }
     }
 
     private var behaviorTab: some View {
@@ -286,7 +287,7 @@ struct SettingsView: View {
                 }
                 .onMove { from, to in settings.sourcePriority.move(fromOffsets: from, toOffset: to) }
             }
-            .frame(height: 264)
+            .frame(height: 288)
             .opacity(settings.sourcePriorityEnabled ? 1 : 0.45)
             .disabled(!settings.sourcePriorityEnabled)
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
@@ -390,6 +391,21 @@ struct SettingsView: View {
                 }
             }
             sourceError(.kodi)
+            Toggle("JRiver", isOn: $settings.jriverEnabled)
+                .help("Control JRiver Media Center over its web interface (MCWS). Enable Media Network in JRiver; credentials are only needed if you set them there.")
+            if settings.jriverEnabled {
+                HStack {
+                    TextField("Host", text: $settings.jriverHost).frame(width: 160)
+                    TextField("Port", value: $settings.jriverPort, format: .number).frame(width: 70)
+                    TextField("Username", text: $settings.jriverUsername).frame(width: 110)
+                }
+                HStack {
+                    SecureField("Password (blank for none)", text: $jriverPasswordDraft)
+                    Button("Save") { _ = JRiverKeychain.save(jriverPasswordDraft) }
+                        .help("Stored in Keychain. Leave blank and save to remove.")
+                }
+            }
+            sourceError(.jriver)
             Button("Copy diagnostics") { copyDiagnostics() }
                 .help("Copies app version, source states and toggles — paste into a bug report.")
         }
@@ -484,7 +500,7 @@ struct SettingsView: View {
         var lines = [
             "MenuBarPlayer \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")",
             ProcessInfo.processInfo.operatingSystemVersionString,
-            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled), mpv: \(settings.mpvEnabled), VLC: \(settings.vlcEnabled), Jellyfin: \(settings.jellyfinEnabled), Plexamp: \(settings.plexampEnabled), IINA: \(settings.iinaEnabled), Swinsian: \(settings.swinsianEnabled), Kodi: \(settings.kodiEnabled)",
+            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled), mpv: \(settings.mpvEnabled), VLC: \(settings.vlcEnabled), Jellyfin: \(settings.jellyfinEnabled), Plexamp: \(settings.plexampEnabled), IINA: \(settings.iinaEnabled), Swinsian: \(settings.swinsianEnabled), Kodi: \(settings.kodiEnabled), JRiver: \(settings.jriverEnabled)",
             "Launch at login: \(settings.launchAtLogin)",
             "Popover shortcut: \(settings.hotKeyDisplay.isEmpty ? "none" : settings.hotKeyDisplay)",
             "Play/pause shortcut: \(settings.playPauseHotKeyDisplay.isEmpty ? "none" : settings.playPauseHotKeyDisplay)",

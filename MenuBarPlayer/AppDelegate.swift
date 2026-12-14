@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var currentPlexampConfig = ""
     private var currentIINAConfig = ""
     private var currentKodiConfig = ""
+    private var currentJRiverConfig = ""
     private var keyMonitor: Any?
     private var controlFrames: [String: CGRect] = [:]
     private var popoverFrames: [String: CGRect] = [:]
@@ -698,6 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .iina: return settings.iinaEnabled
         case .swinsian: return settings.swinsianEnabled
         case .kodi: return settings.kodiEnabled
+        case .jriver: return settings.jriverEnabled
         }
     }
     /// Adaptive tint: surface tinted from the album cover. Translucent
@@ -1200,6 +1202,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
+        settings.$jriverEnabled
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$jriverUsername
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$jriverHost.combineLatest(settings.$jriverPort)
+            .dropFirst()
+            .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
         settings.$popoverQueuePage
             .dropFirst()
             .sink { [weak self] _ in
@@ -1402,6 +1426,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if coordinator.isAttached(.kodi) {
             coordinator.detach(.kodi)
             currentKodiConfig = ""
+        }
+        let jriverPort = settings.jriverPort == 0 ? 52199 : settings.jriverPort
+        let desiredJRiverConfig = "\(settings.jriverHost):\(jriverPort):\(settings.jriverUsername)"
+        if settings.jriverEnabled {
+            if coordinator.isAttached(.jriver) && currentJRiverConfig != desiredJRiverConfig {
+                coordinator.detach(.jriver)
+            }
+            if !coordinator.isAttached(.jriver) {
+                coordinator.attach(JRiverSource(host: settings.jriverHost, port: jriverPort, username: settings.jriverUsername))
+                currentJRiverConfig = desiredJRiverConfig
+            }
+        } else if coordinator.isAttached(.jriver) {
+            coordinator.detach(.jriver)
+            currentJRiverConfig = ""
         }
     }
 
