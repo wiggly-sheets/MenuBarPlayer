@@ -25,6 +25,8 @@ struct PopoverView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var analyzer: SpectrumAnalyzer
 
+    @EnvironmentObject private var dragState: PopoverDragState
+
     @State private var artworkImage: NSImage?
     @State private var seekValue: Double?
     @State private var anchorPos: Double = 0
@@ -179,7 +181,7 @@ struct PopoverView: View {
         }
         .task {
             while !Task.isCancelled {
-                if !volumeDragging, let current = SystemVolume.current {
+                if dragState.volume == nil && !volumeDragging, let current = SystemVolume.current {
                     volume = current
                 }
                 outputDevices = AudioOutputDevices.outputs()
@@ -196,7 +198,7 @@ struct PopoverView: View {
 
     private var volumeView: some View {
         Group {
-            if let shownVolume = volume {
+            if let shownVolume = dragState.volume ?? volume {
                 HStack(spacing: 8) {
                     Image(systemName: "speaker.fill")
                         .font(.system(size: 11))
@@ -295,7 +297,7 @@ struct PopoverView: View {
         let duration = max(track.duration ?? 0, 1)
         return TimelineView(.periodic(from: .now, by: 0.25)) { context in
             let predicted = anchorPos + (coordinator.state.isPlaying ? context.date.timeIntervalSince(anchorDate) : 0)
-            let shown = seekValue ?? min(max(predicted, 0), duration)
+            let shown = dragState.seek ?? seekValue ?? min(max(predicted, 0), duration)
             VStack(spacing: 2) {
                 Slider(
                     value: Binding(

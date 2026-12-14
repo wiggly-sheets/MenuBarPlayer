@@ -31,16 +31,36 @@ final class PopoverContainerView: NSView {
     var onMouseDragged: ((NSEvent) -> Void)?
     var onMouseUp: ((NSEvent) -> Void)?
     weak var hostingView: NSView?
+    var trackDragLoop = false
 
     override var fittingSize: NSSize { hostingView?.fittingSize ?? super.fittingSize }
 
-    override func mouseDown(with event: NSEvent) { onMouseDown?(event) }
+    override func mouseDown(with event: NSEvent) {
+        onMouseDown?(event)
+        guard trackDragLoop, let window else { return }
+        while true {
+            let ev = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: Date(timeIntervalSinceNow: 0.05), inMode: .default, dequeue: true)
+                ?? window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: Date(timeIntervalSinceNow: 0.05), inMode: .eventTracking, dequeue: true)
+            guard let ev else { continue }
+            if ev.type == .leftMouseUp {
+                onMouseUp?(ev)
+                break
+            }
+            onMouseDragged?(ev)
+        }
+        trackDragLoop = false
+    }
     override func mouseDragged(with event: NSEvent) { onMouseDragged?(event) }
     override func mouseUp(with event: NSEvent) { onMouseUp?(event) }
 }
 
 /// Owns the status item, popover and settings window, and wires the playback
 /// sources into the coordinator.
+@MainActor final class PopoverDragState: ObservableObject {
+    @Published var volume: Double?
+    @Published var seek: Double?
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let coordinator = Coordinator()
@@ -60,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private enum PopoverDrag { case volume(CGRect); case seek(CGRect, Double) }
     private var activePopoverDrag: PopoverDrag?
     private var pendingSeek: Double?
+    private let dragState = PopoverDragState()
     private weak var popoverTintView: NSView?
     private weak var popoverGlassView: NSGlassEffectView?
     private var lastTintURL: URL?
@@ -225,6 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         .environmentObject(coordinator)
         .environmentObject(settings)
         .environmentObject(analyzer)
+        .environmentObject(dragState)
         let hosting = NSHostingView(rootView: view)
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
@@ -235,21 +257,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hosting.autoresizingMask = [.width, .height]
         container.addSubview(hosting)
         container.onMouseDown = { [weak self, weak container] event in
-            guard let container else { return }
-            if let (point, height) = self?.popoverPoint(from: event, in: container) {
-                Task { @MainActor in self?.handlePopoverMouseDown(point: point, height: height, event: event) }
+            guard let container, let self else { return }
+            if let (point, height) = self.popoverPoint(from: event, in: container) {
+                let handle = {
+                    self.handlePopoverMouseDown(point: point, height: height, event: event)
+                    container.trackDragLoop = self.activePopoverDrag != nil
+                }
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { handle() }
+                } else {
+                    Task { @MainActor in handle() }
+                }
             }
         }
         container.onMouseDragged = { [weak self, weak container] event in
-            guard let container else { return }
-            if let (point, height) = self?.popoverPoint(from: event, in: container) {
-                Task { @MainActor in self?.handlePopoverMouseDragged(point: point, height: height) }
+            guard let container, let self else { return }
+            if let (point, height) = self.popoverPoint(from: event, in: container) {
+                let handle = { self.handlePopoverMouseDragged(point: point, height: height) }
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { handle() }
+                } else {
+                    Task { @MainActor in handle() }
+                }
             }
         }
         container.onMouseUp = { [weak self, weak container] event in
-            guard let container else { return }
-            if let (point, height) = self?.popoverPoint(from: event, in: container) {
-                Task { @MainActor in self?.handlePopoverMouseUp(point: point, height: height) }
+            guard let container, let self else { return }
+            if let (point, height) = self.popoverPoint(from: event, in: container) {
+                let handle = { self.handlePopoverMouseUp(point: point, height: height) }
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { handle() }
+                } else {
+                    Task { @MainActor in handle() }
+                }
             }
         }
         popoverContainer = container
@@ -300,6 +340,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handlePopoverMouseDown(point: NSPoint, height: CGFloat, event: NSEvent) {
         let p = NSPoint(x: point.x, y: (popoverFrames["popRootFrame"]?.height ?? height) - point.y)
+        dragState.volume = nil
+        dragState.seek = nil
         let frames = popoverFrames
         let hasSource = coordinator.activeSource != nil
         if hasSource, frames["popPlay"]?.contains(p) == true {
@@ -337,13 +379,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let frame = frames["popVolume"], frame.contains(p) {
             activePopoverDrag = .volume(frame)
-            SystemVolume.set(sliderFraction(p, frame: frame))
+            let fraction = sliderFraction(p, frame: frame)
+            dragState.volume = fraction
+            SystemVolume.set(fraction)
             return
         }
         if hasSource, let frame = frames["popProgress"], frame.contains(p),
            let duration = coordinator.state.track?.duration, duration > 0 {
             activePopoverDrag = .seek(frame, duration)
             pendingSeek = sliderFraction(p, frame: frame) * duration
+            dragState.seek = pendingSeek
             return
         }
     }
@@ -353,9 +398,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let p = NSPoint(x: point.x, y: (popoverFrames["popRootFrame"]?.height ?? height) - point.y)
         switch drag {
         case .volume(let frame):
-            SystemVolume.set(sliderFraction(p, frame: frame))
+            let fraction = sliderFraction(p, frame: frame)
+            dragState.volume = fraction
+            SystemVolume.set(fraction)
         case .seek(let frame, let duration):
             pendingSeek = sliderFraction(p, frame: frame) * duration
+            dragState.seek = pendingSeek
         }
     }
 
@@ -365,6 +413,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         activePopoverDrag = nil
         pendingSeek = nil
+        dragState.volume = nil
+        dragState.seek = nil
     }
 
     private func presentOutputMenu(with event: NSEvent, in view: NSView) {
