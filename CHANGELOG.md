@@ -46,6 +46,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 - Reworked new menu bar visualizers after hands-on testing: Orbit and Vinyl are larger, Scope no longer jumps, Aurora is flipped and larger, Lava Lamp motion is smooth, Pulsar draws far fewer, thinner lines so the contour stack stays readable at menu bar size.
 - Orbit is larger and more defined, Scope is larger, and Lava Lamp is slower and calmer after further hands-on testing.
+- Vinyl is larger with full groove rings and a single sheen arc instead of staggered partial arcs, and Pulsar has taller, bolder contour lines.
 - Auto priority list rows grey out while the priority toggle is off.
 - Queue button now opens an Up Next page inside the popover instead of a context menu.
 - Settings reorder lists sized to their rows, no dead space at the bottom.

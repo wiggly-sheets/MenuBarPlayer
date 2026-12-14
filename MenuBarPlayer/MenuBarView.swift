@@ -23,9 +23,9 @@ struct VisualizerView: View {
     private var canvasWidth: CGFloat {
         switch style {
         case .wave: return CGFloat(barCount) * 4.5
-        case .pulsar: return CGFloat(barCount) * 5
+        case .pulsar: return max(CGFloat(barCount) * 5, height * 2.0)
         case .orbit: return height * 3.0
-        case .vinyl: return height * 2.2
+        case .vinyl: return height * 1.15
         case .scope: return height * 2.4
         case .aurora: return height * 2.4
         default: return CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
@@ -197,23 +197,24 @@ struct VisualizerView: View {
         case .vinyl:
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
-            let radius = min(size.width, size.height) / 2 - 0.5 + avg * 0.5
+            let radius = min(size.width, size.height) / 2 - 0.25 + avg * 0.75
             let rotation = date.timeIntervalSinceReferenceDate * 1.4
             let discColor = Color(red: 0.1, green: 0.1, blue: 0.11)
             let record = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
             context.fill(record, with: .color(discColor))
-            context.stroke(record, with: .color(tint.opacity(0.4)), lineWidth: 1)
-            for groove in 0..<4 {
-                let grooveRadius = radius * (0.58 + 0.1 * CGFloat(groove))
-                let start = rotation + Double(groove) * 1.7
-                let arc = Path { path in path.addArc(center: center, radius: grooveRadius, startAngle: .radians(start), endAngle: .radians(start + 4.4), clockwise: false) }
-                context.stroke(arc, with: .color(Color.white.opacity(0.4)), lineWidth: 1)
+            context.stroke(record, with: .color(tint.opacity(0.6)), lineWidth: 1.25)
+            for groove in 0..<3 {
+                let grooveRadius = radius * (0.55 + 0.13 * CGFloat(groove))
+                let ring = Path(ellipseIn: CGRect(x: center.x - grooveRadius, y: center.y - grooveRadius, width: grooveRadius * 2, height: grooveRadius * 2))
+                context.stroke(ring, with: .color(Color.white.opacity(0.22)), lineWidth: 0.75)
             }
+            let sheen = Path { path in path.addArc(center: center, radius: radius * 0.88, startAngle: .radians(rotation), endAngle: .radians(rotation + 1.1), clockwise: false) }
+            context.stroke(sheen, with: .color(Color.white.opacity(0.5)), lineWidth: 1.25)
             let labelRadius = radius * 0.38
             let label = Path(ellipseIn: CGRect(x: center.x - labelRadius, y: center.y - labelRadius, width: labelRadius * 2, height: labelRadius * 2))
             context.fill(label, with: .color(tint))
             let marker = CGPoint(x: center.x + cos(CGFloat(rotation)) * labelRadius * 0.7, y: center.y + sin(CGFloat(rotation)) * labelRadius * 0.7)
-            context.fill(Path(ellipseIn: CGRect(x: marker.x - 1.25, y: marker.y - 1.25, width: 2.5, height: 2.5)), with: .color(Color.white.opacity(0.8)))
+            context.fill(Path(ellipseIn: CGRect(x: marker.x - 0.8, y: marker.y - 0.8, width: 1.6, height: 1.6)), with: .color(Color.white.opacity(0.55)))
             let holeRadius = max(1, radius * 0.09)
             context.fill(Path(ellipseIn: CGRect(x: center.x - holeRadius, y: center.y - holeRadius, width: holeRadius * 2, height: holeRadius * 2)), with: .color(discColor))
         case .pulsar:
@@ -221,10 +222,10 @@ struct VisualizerView: View {
             // row is the level contour shifted one step, peaks merge
             // into a solid mass in the middle rows.
             let now = date.timeIntervalSinceReferenceDate
-            let rows = max(6, Int(size.height / 1.6))
+            let rows = max(8, Int(size.height / 1.25))
             let steps = 72
             let rowSpacing = size.height / CGFloat(rows)
-            let amplitude = rowSpacing * 1.6
+            let amplitude = rowSpacing * 2.8
             for row in 0..<rows {
                 let baseline = CGFloat(row) * rowSpacing + rowSpacing * 0.8
                 let phase = now * 1.1 + Double(row) * 0.55
@@ -235,13 +236,13 @@ struct VisualizerView: View {
                         let wrapped = shifted - floor(shifted)
                         let level = Double(levelAt(wrapped, levels: levels))
                         let envelope = pow(sin(fraction * Double.pi), 1.2)
-                        let ripple = 0.18 * sin(fraction * Double.pi * 5 + phase) + 0.1 * sin(fraction * Double.pi * 11 - phase * 1.3)
-                        let disp = (level * 0.9 + 0.1 + ripple * 0.15) * envelope * Double(amplitude)
+                        let ripple = 0.28 * sin(fraction * Double.pi * 5 + phase) + 0.16 * sin(fraction * Double.pi * 11 - phase * 1.3)
+                        let disp = (level * 1.35 + 0.05 + ripple * 0.3) * envelope * Double(amplitude)
                         let point = CGPoint(x: CGFloat(fraction) * size.width, y: baseline - CGFloat(disp))
                         if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
                     }
                 }
-                context.stroke(path, with: .color(Color.primary.opacity(0.9)), lineWidth: 0.6)
+                context.stroke(path, with: .color(.primary), lineWidth: 0.9)
             }
         }
     }
