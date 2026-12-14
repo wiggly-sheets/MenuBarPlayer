@@ -106,7 +106,7 @@ final class AppleScriptSource: PlaybackSource {
             if id == .spotify {
                 script = "tell application \(target) to set shuffling to \(on)"
             } else {
-                script = "tell application \(target) to set shuffle to \(on)"
+                script = "tell application \(target) to set shuffle enabled to \(on)"
             }
         case .setRepeat(let mode):
             if id == .spotify {
@@ -355,7 +355,7 @@ final class AppleScriptSource: PlaybackSource {
                 end try
                 set shuf to ""
                 try
-                    set shuf to (shuffle as text)
+                    set shuf to (shuffle enabled as text)
                 end try
                 set rep to ""
                 try

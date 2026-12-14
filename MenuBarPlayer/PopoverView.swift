@@ -476,6 +476,14 @@ struct PopoverView: View {
                 Text("Queue is empty.")
                     .foregroundStyle(.secondary)
             } else {
+                if coordinator.state.shuffle == true {
+                    Text("Shuffle on: play order differs from playlist order.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if coordinator.state.repeatMode == .one {
+                    Text("Repeat one: current track repeats.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 ForEach(queueItems) { item in
                     HStack(spacing: 8) {
                         if item.isCurrent {
