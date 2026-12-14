@@ -70,6 +70,7 @@ struct VisualizerView: View {
     var playing: Bool
     var barCount: Int = 5
     var height: CGFloat = 14
+    var tint: Color = .primary
 
     @State private var peaks: [CGFloat] = []
     @State private var peakDates: [Date] = []
@@ -80,15 +81,15 @@ struct VisualizerView: View {
             case .spectrum:
                 HStack(alignment: .bottom, spacing: 2) {
                     ForEach(0..<barCount, id: \.self) { index in
-                        Capsule().fill(.primary)
-                            .frame(width: 2.5, height: max(2, height * level(index, date: context.date)))
+                        Capsule().fill(tint)
+                            .frame(width: 2.5, height: barHeight(level(index, date: context.date)))
                     }
                 }
             case .mirror:
                 HStack(alignment: .center, spacing: 2) {
                     ForEach(0..<barCount, id: \.self) { index in
-                        Capsule().fill(.primary)
-                            .frame(width: 2.5, height: max(2, height * level(index, date: context.date)))
+                        Capsule().fill(tint)
+                            .frame(width: 2.5, height: barHeight(level(index, date: context.date)))
                     }
                 }
             case .retro:
@@ -125,6 +126,13 @@ struct VisualizerView: View {
         // Gamma lift so stacks reach higher segments instead of sitting
         // on the bottom row as a dotted horizontal line.
         return pow(min(1, max(base, held)), 0.7)
+    }
+
+    /// Solid floor under every bar: the base 30% never moves, only the
+    /// part above it dances, so bars never collapse to nothing.
+    private func barHeight(_ level: CGFloat) -> CGFloat {
+        let base = height * 0.3
+        return max(2, base + (height - base) * level)
     }
 
     private func level(_ index: Int, date: Date) -> CGFloat {
@@ -181,7 +189,7 @@ struct VisualizerView: View {
                 if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
         }
-        return path.stroke(Color.primary, lineWidth: 1.5)
+        return path.stroke(tint, lineWidth: 1.5)
             .frame(width: width, height: height)
     }
 }
@@ -259,7 +267,7 @@ struct MenuBarView: View {
                 )
             }
             if settings.menuBarVisualizer {
-                VisualizerView(style: settings.visualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 5, height: 14)
+                VisualizerView(style: settings.visualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 5, height: 14, tint: settings.visualizerTintColor)
             }
             if settings.showControls {
                 controlsView

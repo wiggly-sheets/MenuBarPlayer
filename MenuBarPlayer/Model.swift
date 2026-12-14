@@ -94,6 +94,19 @@ enum VisualizerStyle: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum VisualizerTintMode: String, CaseIterable, Identifiable, Sendable {
+    case primary, artwork, accent, custom
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .primary: "White"
+        case .artwork: "Cover art"
+        case .accent: "Accent"
+        case .custom: "Custom"
+        }
+    }
+}
+
 enum TitleDetail: String, CaseIterable, Identifiable, Sendable {
     case titleAndArtist
     case artistAndTitle

@@ -4,12 +4,19 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Spectrum and Mirror bars keep a solid base that stays put while playing instead of collapsing toward nothing.
+- Visualizer color choice in Settings: white (default), cover-art dominant color, accent color, or a custom color. Applies to Spectrum, Mirror and Wave; Retro keeps its segment colors.
+
 ### Fixed
 
 - Smoother popover sliders that track the pointer while dragging: progress and volume thumbs now follow the drag directly instead of jumping on release or fighting the position poll.
 - Clicking the speaker icon in the popover mutes to zero and clicking again restores the previous level.
 - Design polish: popover text uses semantic text styles, footer icon buttons get full 28pt hit areas, and the Settings window uses the standard 520pt width.
 - Visualizers are smoother and more responsive (faster spectrum updates, 60fps rendering), and the Retro style is now a bottom-up LED stack with a peak-hold bump per band.
+- Launch at login toggle in Settings > Behavior (via SMAppService).
+- Hide-menu-bar-item toggle in Settings > Behavior, plus a recordable global shortcut (default Control-Option-Command-Space) that shows or hides the popover even when the menu bar item is hidden; the popover anchors to the top-right of the screen in that case.
 
 
 ## [1.0.0] - 2026-12-14

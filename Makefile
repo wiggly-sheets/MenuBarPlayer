@@ -7,7 +7,10 @@ BUNDLE_ID    = com.zm.menubarplayer
 BUILD_DIR    = build
 DIST_DIR     = dist
 RELEASE_DIR  = release
-INSTALL_DIR ?= $(HOME)/Applications
+# /Applications, not ~/Applications: on macOS 27 an app launched outside
+# /Applications can get menu bar items with no height, and Thaw then
+# cannot place them.
+INSTALL_DIR ?= /Applications
 VERSION      := $(shell cat VERSION 2>/dev/null || echo 0.0.0)
 APP_ARM_PATH   = $(DIST_DIR)/$(APP_NAME)-arm64.app
 APP_INTEL_PATH = $(DIST_DIR)/$(APP_NAME)-x86_64.app
@@ -87,8 +90,8 @@ help:
 		'  release-artifacts    Build both disk images and release/checksums.txt, then verify the checksums.' \
 		'  release-notes VERSION=x.y.z  Print the changelog section of a version.' \
 		'  release VERSION=x.y.z  Bump the changelog and VERSION, test, build, verify, commit and tag.' \
-		'  install              Build and copy the host architecture app into ~/Applications.' \
-		'  run                  Install and launch the app from ~/Applications.' \
+		'  install              Build and copy the host architecture app into /Applications.' \
+		'  run                  Install and launch the app from /Applications.' \
 		'  icon                 Regenerate Resources/AppIcon.icns.' \
 		'  clean                Remove the build output, dist and release directories.' \
 		'' \

@@ -5,6 +5,9 @@ struct SettingsView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var coordinator: Coordinator
 
+    @State private var recordingShortcut = false
+    @State private var shortcutMonitor: Any?
+
     var body: some View {
         Form {
             Section("Menu Bar") {
@@ -29,11 +32,48 @@ struct SettingsView: View {
                 }
                 .disabled(!(settings.menuBarVisualizer || settings.popoverVisualizer))
                 .help("Capsule bars, retro LED columns, a wave, or mirrored bars. Uses the live spectrum, synthesized motion when the audio tap is idle.")
+                Picker("Visualizer color", selection: $settings.visualizerTintMode) {
+                    ForEach(VisualizerTintMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .disabled(!(settings.menuBarVisualizer || settings.popoverVisualizer) || settings.visualizerStyle == .retro)
+                .help("Color for Spectrum, Mirror and Wave; Retro keeps its green, yellow and red segments. Cover art uses the album's dominant color. Accent follows the popover accent color below.")
+                if settings.visualizerTintMode == .custom, settings.visualizerStyle != .retro {
+                    ColorPicker("Custom visualizer color", selection: Binding(
+                        get: { AppSettings.color(fromHex: settings.visualizerCustomHex) },
+                        set: { settings.visualizerCustomHex = AppSettings.hexString($0) }
+                    ))
+                }
             }
 
             Section("Behavior") {
+                Toggle("Launch at login", isOn: $settings.launchAtLogin)
+                    .help("Opens MenuBarPlayer automatically when you log in, so the menu bar item (or your shortcut) is ready without launching it by hand.")
+                Toggle("Show menu bar item", isOn: $settings.showMenuBarItem)
+                    .help("Turn off to remove the item from the menu bar entirely. Open the popover with the shortcut below instead.")
                 Toggle("Hide menu bar item when no track is loaded", isOn: $settings.autoHide)
                     .help("Reopen MenuBarPlayer from Finder or Launchpad to reach Settings while the item is hidden.")
+                HStack {
+                    Text("Popover shortcut")
+                    Spacer()
+                    if recordingShortcut {
+                        Text("Press a key combination…")
+                            .foregroundStyle(.secondary)
+                        Button("Cancel") { stopShortcutRecording() }
+                    } else if settings.hotKeyKeyCode >= 0 {
+                        Text(settings.hotKeyDisplay.isEmpty ? "Set" : settings.hotKeyDisplay)
+                            .foregroundStyle(.secondary)
+                        Button("Record") { startShortcutRecording() }
+                        Button("Clear") {
+                            settings.hotKeyDisplay = ""
+                            settings.hotKeyKeyCode = -1
+                        }
+                    } else {
+                        Button("Record…") { startShortcutRecording() }
+                    }
+                }
+                .help("Global shortcut that shows or hides the popover, even when the menu bar item is hidden. Needs a modifier key (Command, Control or Option).")
             }
 
             Section("Popover") {
@@ -112,6 +152,58 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 520)
+        .onDisappear { stopShortcutRecording() }
+    }
+
+    private func startShortcutRecording() {
+        stopShortcutRecording()
+        recordingShortcut = true
+        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { // Escape cancels
+                Task { @MainActor in stopShortcutRecording() }
+                return nil
+            }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            // Plain keys and Shift-only combos would hijack typing everywhere.
+            guard flags.contains(.command) || flags.contains(.control) || flags.contains(.option) else {
+                return event
+            }
+            let display = shortcutDisplay(flags: flags, event: event)
+            Task { @MainActor in
+                settings.hotKeyModifiers = Int(flags.rawValue)
+                settings.hotKeyDisplay = display
+                settings.hotKeyKeyCode = Int(event.keyCode)
+                stopShortcutRecording()
+            }
+            return nil
+        }
+    }
+
+    private func stopShortcutRecording() {
+        if let shortcutMonitor {
+            NSEvent.removeMonitor(shortcutMonitor)
+            self.shortcutMonitor = nil
+        }
+        recordingShortcut = false
+    }
+
+    private func shortcutDisplay(flags: NSEvent.ModifierFlags, event: NSEvent) -> String {
+        var text = ""
+        if flags.contains(.control) { text += "⌃" }
+        if flags.contains(.option) { text += "⌥" }
+        if flags.contains(.shift) { text += "⇧" }
+        if flags.contains(.command) { text += "⌘" }
+        let special: [UInt16: String] = [
+            49: "Space", 36: "Return", 76: "Return", 48: "Tab", 51: "Delete",
+            53: "Escape", 123: "←", 124: "→", 125: "↓", 126: "↑",
+            122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6",
+            98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12",
+        ]
+        if let name = special[event.keyCode] {
+            return text + name
+        }
+        let chars = event.charactersIgnoringModifiers ?? ""
+        return text + chars.uppercased()
     }
 
     @ViewBuilder

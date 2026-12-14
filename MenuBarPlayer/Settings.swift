@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -25,8 +26,15 @@ final class AppSettings: ObservableObject {
         static let popoverMaterial = "popoverMaterial"
         static let adaptiveTint = "adaptiveTint"
         static let visualizerStyle = "visualizerStyle"
+        static let visualizerTintMode = "visualizerTintMode"
+        static let visualizerCustomHex = "visualizerCustomHex"
         static let accentMode = "accentMode"
         static let accentHex = "accentHex"
+        static let showMenuBarItem = "showMenuBarItem"
+        static let launchAtLogin = "launchAtLogin"
+        static let hotKeyKeyCode = "popoverHotKeyKeyCode"
+        static let hotKeyModifiers = "popoverHotKeyModifiers"
+        static let hotKeyDisplay = "popoverHotKeyDisplay"
     }
 
     private let defaults = UserDefaults.standard
@@ -40,6 +48,35 @@ final class AppSettings: ObservableObject {
     @Published var menuBarVisualizer: Bool { didSet { defaults.set(menuBarVisualizer, forKey: Key.menuBarVisualizer) } }
     @Published var popoverVisualizer: Bool { didSet { defaults.set(popoverVisualizer, forKey: Key.popoverVisualizer) } }
     @Published var autoHide: Bool { didSet { defaults.set(autoHide, forKey: Key.autoHide) } }
+    @Published var showMenuBarItem: Bool { didSet { defaults.set(showMenuBarItem, forKey: Key.showMenuBarItem) } }
+    @Published var launchAtLogin: Bool {
+        didSet {
+            defaults.set(launchAtLogin, forKey: Key.launchAtLogin)
+            Self.applyLaunchAtLogin(launchAtLogin)
+        }
+    }
+    @Published var hotKeyKeyCode: Int { didSet { defaults.set(hotKeyKeyCode, forKey: Key.hotKeyKeyCode) } }
+    @Published var hotKeyModifiers: Int { didSet { defaults.set(hotKeyModifiers, forKey: Key.hotKeyModifiers) } }
+    @Published var hotKeyDisplay: String { didSet { defaults.set(hotKeyDisplay, forKey: Key.hotKeyDisplay) } }
+
+    /// Launch at login goes through SMAppService; a failure (for example
+    /// while running an unbundled debug build) leaves the toggle draft
+    /// state untouched in defaults but does not crash the app.
+    static func applyLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            NSLog("MenuBarPlayer: launch at login update failed: \(error.localizedDescription)")
+        }
+    }
+
+    func refreshLaunchAtLogin() {
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
     @Published var spotifyEnabled: Bool { didSet { defaults.set(spotifyEnabled, forKey: Key.spotifyEnabled) } }
     @Published var musicEnabled: Bool { didSet { defaults.set(musicEnabled, forKey: Key.musicEnabled) } }
     @Published var mpdEnabled: Bool { didSet { defaults.set(mpdEnabled, forKey: Key.mpdEnabled) } }
@@ -51,11 +88,26 @@ final class AppSettings: ObservableObject {
     @Published var popoverMaterial: PopoverMaterial { didSet { defaults.set(popoverMaterial.rawValue, forKey: Key.popoverMaterial) } }
     @Published var adaptiveTint: Bool { didSet { defaults.set(adaptiveTint, forKey: Key.adaptiveTint) } }
     @Published var visualizerStyle: VisualizerStyle { didSet { defaults.set(visualizerStyle.rawValue, forKey: Key.visualizerStyle) } }
+    @Published var visualizerTintMode: VisualizerTintMode { didSet { defaults.set(visualizerTintMode.rawValue, forKey: Key.visualizerTintMode) } }
+    @Published var visualizerCustomHex: String { didSet { defaults.set(visualizerCustomHex, forKey: Key.visualizerCustomHex) } }
+    /// Transient: dominant cover color for artwork-tinted visualizers, fed by AppDelegate.
+    @Published var artworkTint: Color?
 
     var preferredSourceID: SourceID? { SourceID(rawValue: preferredSourceRaw) }
 
     var accentColor: Color {
         accentModeRaw == "custom" ? Self.color(fromHex: accentHex) : Color(nsColor: .controlAccentColor)
+    }
+
+    /// Resolved visualizer color for the white-based styles (Spectrum,
+    /// Mirror, Wave). Retro ignores this and keeps its segment colors.
+    var visualizerTintColor: Color {
+        switch visualizerTintMode {
+        case .primary: return .primary
+        case .artwork: return artworkTint ?? .primary
+        case .accent: return accentColor
+        case .custom: return Self.color(fromHex: visualizerCustomHex)
+        }
     }
 
     nonisolated static func color(fromHex hex: String) -> Color {
@@ -92,8 +144,15 @@ final class AppSettings: ObservableObject {
             Key.popoverMaterial: PopoverMaterial.glass.rawValue,
             Key.adaptiveTint: true,
             Key.visualizerStyle: VisualizerStyle.spectrum.rawValue,
+            Key.visualizerTintMode: VisualizerTintMode.primary.rawValue,
+            Key.visualizerCustomHex: "FFFFFF",
             Key.accentMode: "system",
             Key.accentHex: "0A84FF",
+            Key.showMenuBarItem: true,
+            Key.launchAtLogin: false,
+            Key.hotKeyKeyCode: 49,
+            Key.hotKeyModifiers: Int(NSEvent.ModifierFlags.control.rawValue | NSEvent.ModifierFlags.option.rawValue | NSEvent.ModifierFlags.command.rawValue),
+            Key.hotKeyDisplay: "⌃⌥⌘Space",
         ])
 
         showArtwork = defaults.bool(forKey: Key.showArtwork)
@@ -124,6 +183,17 @@ final class AppSettings: ObservableObject {
         popoverMaterial = PopoverMaterial(rawValue: defaults.string(forKey: Key.popoverMaterial) ?? "") ?? .glass
         adaptiveTint = defaults.bool(forKey: Key.adaptiveTint)
         visualizerStyle = VisualizerStyle(rawValue: defaults.string(forKey: Key.visualizerStyle) ?? "") ?? .spectrum
+        visualizerTintMode = VisualizerTintMode(rawValue: defaults.string(forKey: Key.visualizerTintMode) ?? "") ?? .primary
+        visualizerCustomHex = defaults.string(forKey: Key.visualizerCustomHex) ?? "FFFFFF"
+        showMenuBarItem = defaults.object(forKey: Key.showMenuBarItem) == nil
+            ? true
+            : defaults.bool(forKey: Key.showMenuBarItem)
+        // Reflect the real login-item state, not our last toggle: the user
+        // can change it in System Settings behind our back.
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+        hotKeyKeyCode = defaults.integer(forKey: Key.hotKeyKeyCode)
+        hotKeyModifiers = defaults.integer(forKey: Key.hotKeyModifiers)
+        hotKeyDisplay = defaults.string(forKey: Key.hotKeyDisplay) ?? ""
         accentModeRaw = defaults.string(forKey: Key.accentMode) ?? "system"
         accentHex = defaults.string(forKey: Key.accentHex) ?? "0A84FF"
     }

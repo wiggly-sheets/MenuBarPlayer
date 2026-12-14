@@ -68,7 +68,7 @@ struct PopoverView: View {
                 .padding(.top, 14)
 
                 if settings.popoverVisualizer {
-                    VisualizerView(style: settings.visualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 24, height: 30)
+                    VisualizerView(style: settings.visualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 24, height: 30, tint: settings.visualizerTintColor)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
                 }

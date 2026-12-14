@@ -84,11 +84,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let dragState = PopoverDragState()
     private weak var popoverTintView: NSView?
     private weak var popoverGlassView: NSGlassEffectView?
+    private let popoverHotKey = PopoverHotKey()
+    private var anchorWindow: NSWindow?
+    private var popoverCloseObserver: Any?
     private var lastTintURL: URL?
     private var tintComputed = false
+    private var lastVizArtURL: URL?
+    private var vizArtComputed = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusItem()
+        popoverHotKey.onPress = { [weak self] in
+            Task { @MainActor in self?.togglePopover() }
+        }
+        applyPopoverHotKey()
+        popoverCloseObserver = NotificationCenter.default.addObserver(
+            forName: NSPopover.didCloseNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.hideAnchorWindow() }
+        }
         reconcileSources()
         observeState()
         observeSettings()
@@ -117,6 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        popoverHotKey.shutdown()
+        if let popoverCloseObserver {
+            NotificationCenter.default.removeObserver(popoverCloseObserver)
+            self.popoverCloseObserver = nil
+        }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
@@ -132,8 +151,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.autosaveName = "MenuBarPlayerMainStatusItem"
+        // Thaw and other menu bar managers tell items apart by this name.
+        statusItem.autosaveName = "com.zm.menubarplayer.main"
         guard let button = statusItem.button else { return }
+        button.setAccessibilityIdentifier("com.zm.menubarplayer.main")
+        button.setAccessibilityLabel("MenuBarPlayer")
         button.image = NSImage()
 
         let view = MenuBarView(
@@ -174,7 +196,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func togglePopover() {
-        guard let button = statusItem.button else { return }
         let popover = getPopover()
         // Fresh content + refit at every show: artwork and error lines
         // change the height, and a reused hosting controller stops
@@ -183,17 +204,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentSize = popover.contentViewController!.view.fittingSize
         if popover.isShown {
             popover.performClose(nil)
-        } else {
-            refreshWidth()
-            NSApp.activate(ignoringOtherApps: true)
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            // The popover window only exists after show; taking key focus on
-            // the next runloop turn stops the first click being spent on
-            // activating the window instead of reaching the controls.
-            DispatchQueue.main.async { [weak self] in
-                self?.popover?.contentViewController?.view.window?.makeKey()
-            }
+            return
         }
+        refreshWidth()
+        NSApp.activate(ignoringOtherApps: true)
+        if statusItem.isVisible, let button = statusItem.button {
+            hideAnchorWindow()
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        } else {
+            // No status item to anchor to (hidden in Settings): anchor to an
+            // invisible 24pt window pinned to the top-right of the main
+            // screen, so the popover lands where the item would have been.
+            let anchor = anchorView()
+            popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        }
+        // The popover window only exists after show; taking key focus on
+        // the next runloop turn stops the first click being spent on
+        // activating the window instead of reaching the controls.
+        DispatchQueue.main.async { [weak self] in
+            self?.popover?.contentViewController?.view.window?.makeKey()
+        }
+    }
+
+    private func anchorView() -> NSView {
+        if let anchorWindow {
+            positionAnchorWindow(anchorWindow)
+            anchorWindow.orderFrontRegardless()
+            if let view = anchorWindow.contentView { return view }
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 24, height: 24),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.hasShadow = false
+        window.level = .statusBar
+        window.contentView = NSView()
+        positionAnchorWindow(window)
+        window.orderFrontRegardless()
+        anchorWindow = window
+        return window.contentView!
+    }
+
+    private func positionAnchorWindow(_ window: NSWindow) {
+        guard let screen = NSScreen.main else { return }
+        let frame = screen.frame
+        window.setFrame(
+            NSRect(x: frame.maxX - 30, y: frame.maxY - 26, width: 24, height: 24),
+            display: true
+        )
+    }
+
+    private func hideAnchorWindow() {
+        anchorWindow?.orderOut(nil)
+    }
+
+    private func applyPopoverHotKey() {
+        guard settings.hotKeyKeyCode >= 0 else {
+            popoverHotKey.unregister()
+            return
+        }
+        let flags = NSEvent.ModifierFlags(rawValue: UInt(settings.hotKeyModifiers))
+        popoverHotKey.register(
+            keyCode: UInt32(settings.hotKeyKeyCode),
+            carbonModifiers: PopoverHotKey.carbonModifiers(from: flags)
+        )
     }
 
     /// Transport buttons are hit-tested in AppKit because SwiftUI buttons
@@ -329,7 +409,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popoverTintView = tint
         lastTintURL = nil
         tintComputed = false
+        lastVizArtURL = nil
+        vizArtComputed = false
         updatePopoverTint()
+        updateVisualizerArtworkTint()
         let controller = NSViewController()
         controller.view = container
         return controller
@@ -521,6 +604,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Dominant cover color for artwork-tinted visualizers; mirrors
+    /// updatePopoverTint but only runs in artwork mode.
+    private func updateVisualizerArtworkTint() {
+        guard settings.visualizerTintMode == .artwork else {
+            settings.artworkTint = nil
+            return
+        }
+        let url = coordinator.state.track?.artworkURL
+        guard url != lastVizArtURL || !vizArtComputed else { return }
+        lastVizArtURL = url
+        vizArtComputed = false
+        guard let url else { settings.artworkTint = nil; vizArtComputed = true; return }
+        Task { @MainActor in
+            guard let image = await ArtworkStore.shared.image(for: url),
+                  coordinator.state.track?.artworkURL == url else { return }
+            let color = await Task.detached { ArtworkStore.dominantColor(of: image) }.value
+            guard let color else { return }
+            settings.artworkTint = Color(nsColor: color)
+            vizArtComputed = true
+        }
+    }
+
+
     private func getPopover() -> NSPopover {
         if let popover { return popover }
         let popover = NSPopover()
@@ -533,6 +639,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func openSettings() {
+        settings.refreshLaunchAtLogin()
         if settingsWindow == nil {
             let view = SettingsView()
                 .environmentObject(settings)
@@ -562,6 +669,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.updateSpectrumGate()
                     self.refreshWidth()
                     self.updatePopoverTint()
+                    self.updateVisualizerArtworkTint()
                 }
             }
             .store(in: &cancellables)
@@ -603,6 +711,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
+        settings.$hotKeyKeyCode
+            .combineLatest(settings.$hotKeyModifiers)
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.applyPopoverHotKey() }
+            }
+            .store(in: &cancellables)
+
         settings.$preferredSourceRaw
             .dropFirst()
             .sink { [weak self] _ in
@@ -629,6 +745,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard let self else { return }
                     self.popover?.performClose(nil)
                     self.popover = nil
+                }
+            }
+            .store(in: &cancellables)
+
+        settings.$visualizerTintMode
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.lastVizArtURL = nil
+                    self.vizArtComputed = false
+                    self.updateVisualizerArtworkTint()
                 }
             }
             .store(in: &cancellables)
@@ -673,7 +801,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateVisibility() {
         guard let statusItem else { return }
-        let shouldHide = settings.autoHide && !coordinator.state.hasSession
+        let shouldHide = !settings.showMenuBarItem || (settings.autoHide && !coordinator.state.hasSession)
         if shouldHide && statusItem.isVisible {
             popover?.performClose(nil)
             statusItem.isVisible = false

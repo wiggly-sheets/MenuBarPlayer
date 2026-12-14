@@ -74,7 +74,7 @@ MPD cover art and volume, queue browsing and lyrics are out of scope for now.
 
 ```sh
 make test    # changelog check + unit tests
-make run     # build and launch from ~/Applications
+make run     # build and launch from /Applications
 make app     # arm64 + x86_64 bundles in dist/
 make dmg     # disk images in release/
 make icon    # regenerate Resources/AppIcon.icns
