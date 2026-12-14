@@ -28,8 +28,8 @@ enum MPDWire {
         let title = song["Title"] ?? song["Name"] ?? song["file"]?.split(separator: "/").last.map(String.init)
         let shuffle: Bool? = status["random"].map { $0 == "1" }
         let repeatMode: RepeatMode?
-        if status["single"] != nil {
-            repeatMode = status["single"] == "1" ? .one : (status["repeat"] == "1" ? .all : .off)
+        if status["single"] == "1" || status["single"] == "oneshot" {
+            repeatMode = .one
         } else if status["repeat"] != nil {
             repeatMode = status["repeat"] == "1" ? .all : .off
         } else {

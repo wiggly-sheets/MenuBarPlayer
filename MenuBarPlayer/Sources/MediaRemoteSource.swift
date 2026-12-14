@@ -137,6 +137,11 @@ final class MediaRemoteSource: PlaybackSource {
 
     private let queue = DispatchQueue(label: "com.zm.menubarplayer.mediaremote")
     private var streamProcess: Process?
+
+    deinit {
+        streamProcess?.terminationHandler = nil
+        streamProcess?.terminate()
+    }
     private var restartTimer: Timer?
     private var tickTimer: Timer?
     private var started = false

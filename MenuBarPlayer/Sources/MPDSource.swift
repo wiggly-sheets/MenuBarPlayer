@@ -101,6 +101,7 @@ final class MPDSource: PlaybackSource {
                 request("repeat 1")
                 request("single 0")
             case .one:
+                request("repeat 1")
                 request("single 1")
             }
         case .playAtPosition(let pos):

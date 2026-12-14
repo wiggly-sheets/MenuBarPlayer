@@ -85,7 +85,7 @@ final class AppleScriptSource: PlaybackSource {
 
     func send(_ command: PlaybackCommand) {
         guard running, isAppRunning, let target = resolveTarget(allowPrompt: false) else { return }
-        let script: String
+        var script: String
         switch command {
         case .playPause:
             script = "tell application \(target) to playpause"
@@ -117,6 +117,7 @@ final class AppleScriptSource: PlaybackSource {
                 script = "tell application \(target) to set song repeat to \(word)"
             }
         }
+        script = "with timeout of 5 seconds\n" + script + "\nend timeout"
         let gen = generation
         run(script) { [weak self] output, errorCode in
             guard let self, self.running, self.generation == gen else { return }
@@ -325,6 +326,7 @@ final class AppleScriptSource: PlaybackSource {
         case .spotify:
             return """
             tell application \(target)
+                with timeout of 5 seconds
                 set s to (player state as text)
                 if s is "stopped" then return "state:stopped"
                 try
@@ -341,11 +343,13 @@ final class AppleScriptSource: PlaybackSource {
                     set rep to (repeating as text)
                 end try
                 return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) / 1000 as text) & linefeed & "position:" & (player position as text) & linefeed & "artwork:" & (artwork url of t) & linefeed & "shuffle:" & shuf & linefeed & "repeat:" & rep
+                end timeout
             end tell
             """
         case .appleMusic:
             return """
             tell application \(target)
+                with timeout of 5 seconds
                 set s to (player state as text)
                 if s is "stopped" then return "state:stopped"
                 try
@@ -362,6 +366,7 @@ final class AppleScriptSource: PlaybackSource {
                     set rep to (song repeat as text)
                 end try
                 return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeat:" & rep
+                end timeout
             end tell
             """
         case .mpd, .mediaRemote:
