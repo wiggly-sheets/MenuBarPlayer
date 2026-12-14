@@ -536,17 +536,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dragState.seek = nil
         let frames = popoverFrames
         let hasSource = coordinator.activeSource != nil
-        if hasSource, frames["popPlay"]?.contains(p) == true {
-            coordinator.send(.playPause)
-            return
-        }
-        if hasSource, frames["popPrev"]?.contains(p) == true {
-            coordinator.send(.previous)
-            return
-        }
-        if hasSource, frames["popNext"]?.contains(p) == true {
-            coordinator.send(.next)
-            return
+        if hasSource {
+            for (name, frame) in frames where name.hasPrefix("ctl-") && frame.contains(p) {
+                switch String(name.dropFirst(4)) {
+                case "playPause": coordinator.send(.playPause)
+                case "previous": coordinator.send(.previous)
+                case "next": coordinator.send(.next)
+                case "skipBack": coordinator.send(.seekRelative(-10))
+                case "skipForward": coordinator.send(.seekRelative(10))
+                case "shuffle":
+                    if let on = coordinator.state.shuffle { coordinator.send(.setShuffle(!on)) }
+                case "toggleRepeat":
+                    let cur = coordinator.state.repeatMode ?? .off
+                    coordinator.send(.setRepeat(cur == .off ? .all : cur == .all ? .one : .off))
+                default: break
+                }
+                return
+            }
         }
         if frames["popTime"]?.contains(p) == true {
             if settings.timeDisplayMode == .toggle { settings.timeDisplayFlipped.toggle() }

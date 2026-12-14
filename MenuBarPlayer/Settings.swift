@@ -15,6 +15,8 @@ final class AppSettings: ObservableObject {
     static let menuBarVisualizer = "menuBarVisualizer"
     static let popoverVisualizer = "popoverVisualizer"
     static let popoverMarquee = "popoverMarquee"
+        static let popoverControls = "popoverControls"
+        static let hiddenPopoverControls = "hiddenPopoverControls"
         static let autoHide = "autoHideWhenIdle"
         static let spotifyEnabled = "spotifyEnabled"
         static let musicEnabled = "musicEnabled"
@@ -70,6 +72,8 @@ final class AppSettings: ObservableObject {
     @Published var menuBarVisualizer: Bool { didSet { defaults.set(menuBarVisualizer, forKey: Key.menuBarVisualizer) } }
     @Published var popoverVisualizer: Bool { didSet { defaults.set(popoverVisualizer, forKey: Key.popoverVisualizer) } }
     @Published var popoverMarquee: Bool { didSet { defaults.set(popoverMarquee, forKey: Key.popoverMarquee) } }
+    @Published var popoverControls: [TransportControl] { didSet { defaults.set(popoverControls.map(\.rawValue).joined(separator: ","), forKey: Key.popoverControls) } }
+    @Published var hiddenPopoverControls: [TransportControl] { didSet { defaults.set(hiddenPopoverControls.map(\.rawValue).joined(separator: ","), forKey: Key.hiddenPopoverControls) } }
     @Published var titleWidth: Int { didSet { defaults.set(titleWidth, forKey: Key.titleWidth) } }
     @Published var timeDisplayMode: TimeDisplayMode { didSet { defaults.set(timeDisplayMode.rawValue, forKey: Key.timeDisplayMode) } }
     @Published var statusClickAction: StatusClickAction { didSet { defaults.set(statusClickAction.rawValue, forKey: Key.statusClickAction) } }
@@ -165,6 +169,12 @@ final class AppSettings: ObservableObject {
     var menuBarTintColor: Color { tintColor(mode: menuBarTintMode, customHex: menuBarCustomHex) }
     var popoverTintColor: Color { tintColor(mode: popoverTintMode, customHex: popoverCustomHex) }
 
+    static func parseControls(_ raw: String?) -> [TransportControl]? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let parsed = raw.split(separator: ",").compactMap { TransportControl(rawValue: String($0)) }
+        return parsed.isEmpty ? nil : parsed
+    }
+
     nonisolated static func color(fromHex hex: String) -> Color {
         let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         var value: UInt64 = 0
@@ -234,6 +244,8 @@ final class AppSettings: ObservableObject {
             popoverVisualizer = true
         }
         popoverMarquee = defaults.bool(forKey: Key.popoverMarquee)
+        popoverControls = Self.parseControls(defaults.string(forKey: Key.popoverControls)) ?? TransportControl.allCases
+        hiddenPopoverControls = Self.parseControls(defaults.string(forKey: Key.hiddenPopoverControls)) ?? [.skipBack, .skipForward, .shuffle, .toggleRepeat]
         titleWidth = defaults.integer(forKey: Key.titleWidth)
         timeDisplayMode = TimeDisplayMode(rawValue: defaults.string(forKey: Key.timeDisplayMode) ?? "") ?? .elapsed
         statusClickAction = StatusClickAction(rawValue: defaults.string(forKey: Key.statusClickAction) ?? "") ?? .popover

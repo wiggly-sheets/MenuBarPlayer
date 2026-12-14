@@ -127,6 +127,30 @@ struct SettingsView: View {
                 }
             }
             .help("Elapsed counts up from zero. Remaining counts down from the track length. Tap to toggle starts elapsed and flips when you click the time.")
+            Text("Popover controls")
+                .help("Choose which transport controls appear in the popover and drag rows to reorder them. Skip, Shuffle and Repeat start hidden.")
+            List {
+                ForEach(Array(settings.popoverControls.enumerated()), id: \.offset) { _, control in
+                    HStack {
+                        Image(systemName: control.symbolName)
+                        Text(control.displayName)
+                        Spacer()
+                        Button {
+                            if settings.hiddenPopoverControls.contains(control) {
+                                settings.hiddenPopoverControls.removeAll { $0 == control }
+                            } else {
+                                settings.hiddenPopoverControls.append(control)
+                            }
+                        } label: {
+                            Image(systemName: settings.hiddenPopoverControls.contains(control) ? "eye.slash" : "eye")
+                        }
+                        .buttonStyle(.plain)
+                        .help(settings.hiddenPopoverControls.contains(control) ? "Show this control" : "Hide this control")
+                    }
+                }
+                .onMove { from, to in settings.popoverControls.move(fromOffsets: from, toOffset: to) }
+            }
+            .frame(height: 230)
             Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
             Picker("Popover visualizer style", selection: $settings.popoverVisualizerStyle) {
                 ForEach(VisualizerStyle.allCases) { style in

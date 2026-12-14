@@ -344,8 +344,24 @@ struct PopoverView: View {
         }
     }
 
+    private var visibleControls: [TransportControl] {
+        settings.popoverControls.filter { !settings.hiddenPopoverControls.contains($0) }
+    }
+
     private var transportView: some View {
-        HStack(spacing: 40) {
+        HStack(spacing: 28) {
+            ForEach(visibleControls, id: \.self) { control in
+                controlButton(control)
+            }
+        }
+        .disabled(coordinator.activeSource == nil)
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private func controlButton(_ control: TransportControl) -> some View {
+        switch control {
+        case .previous:
             Button { coordinator.send(.previous) } label: {
                 Image(systemName: "backward.fill").font(.system(size: 22))
                     .frame(width: 28, height: 28)
@@ -353,7 +369,8 @@ struct PopoverView: View {
             .buttonStyle(.plain)
             .help("Previous")
             .accessibilityLabel("Previous track")
-            .background(popFrameReader("popPrev"))
+            .background(popFrameReader("ctl-" + control.rawValue))
+        case .playPause:
             Button { coordinator.send(.playPause) } label: {
                 Image(systemName: coordinator.state.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                     .font(.system(size: 40))
@@ -361,7 +378,8 @@ struct PopoverView: View {
             .buttonStyle(.plain)
             .help(coordinator.state.isPlaying ? "Pause" : "Play")
             .accessibilityLabel(coordinator.state.isPlaying ? "Pause" : "Play")
-            .background(popFrameReader("popPlay"))
+            .background(popFrameReader("ctl-" + control.rawValue))
+        case .next:
             Button { coordinator.send(.next) } label: {
                 Image(systemName: "forward.fill").font(.system(size: 22))
                     .frame(width: 28, height: 28)
@@ -369,10 +387,51 @@ struct PopoverView: View {
             .buttonStyle(.plain)
             .help("Next")
             .accessibilityLabel("Next track")
-            .background(popFrameReader("popNext"))
+            .background(popFrameReader("ctl-" + control.rawValue))
+        case .skipBack:
+            Button { coordinator.send(.seekRelative(-10)) } label: {
+                Image(systemName: "gobackward.10").font(.system(size: 22))
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .help("Skip back 10 seconds")
+            .accessibilityLabel("Skip back 10 seconds")
+            .background(popFrameReader("ctl-" + control.rawValue))
+        case .skipForward:
+            Button { coordinator.send(.seekRelative(10)) } label: {
+                Image(systemName: "goforward.10").font(.system(size: 22))
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .help("Skip forward 10 seconds")
+            .accessibilityLabel("Skip forward 10 seconds")
+            .background(popFrameReader("ctl-" + control.rawValue))
+        case .shuffle:
+            Button { if let on = coordinator.state.shuffle { coordinator.send(.setShuffle(!on)) } } label: {
+                Image(systemName: "shuffle").font(.system(size: 20))
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(coordinator.state.shuffle == true ? Color.accentColor : Color.secondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(coordinator.state.shuffle == nil)
+            .help("Shuffle")
+            .accessibilityLabel("Shuffle")
+            .background(popFrameReader("ctl-" + control.rawValue))
+        case .toggleRepeat:
+            Button {
+                let cur = coordinator.state.repeatMode ?? .off
+                coordinator.send(.setRepeat(cur == .off ? .all : cur == .all ? .one : .off))
+            } label: {
+                Image(systemName: coordinator.state.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: 20))
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off ? Color.accentColor : Color.secondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(coordinator.state.repeatMode == nil)
+            .help(coordinator.state.repeatMode == .one ? "Repeat one" : coordinator.state.repeatMode == .all ? "Repeat all" : "Repeat off")
+            .accessibilityLabel("Repeat")
+            .background(popFrameReader("ctl-" + control.rawValue))
         }
-        .disabled(coordinator.activeSource == nil)
-        .padding(.vertical, 12)
     }
 
     private var emptyView: some View {

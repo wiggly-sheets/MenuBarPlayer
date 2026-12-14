@@ -16,6 +16,7 @@ All notable changes to MenuBarPlayer are documented here.
 - MPD server password stored in Keychain (Settings > Sources); leave blank for none.
 - Global transport hotkeys (play/pause, next, previous) with a dedicated Hotkeys settings tab; the popover shortcut moved there from Behavior.
 - Shuffle and repeat state from MPD, Spotify and Apple Music (Now Playing sources do not report it, so those controls stay disabled there).
+- Popover transport controls are editable (Settings > Popover): choose which appear and drag to reorder. Adds Skip back/forward 10 seconds, Shuffle and Repeat controls (off by default).
 
 ## [1.1.0] - 2026-12-14
 
