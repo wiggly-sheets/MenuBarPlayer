@@ -20,13 +20,14 @@ struct SettingsView: View {
                 Toggle("Scroll long titles", isOn: $settings.marquee)
                     .disabled(!settings.showTitle)
                 Toggle("Transport controls", isOn: $settings.showControls)
-                Toggle("Audio visualizer", isOn: $settings.showVisualizer)
+                Toggle("Menu bar visualizer", isOn: $settings.menuBarVisualizer)
+            Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
                 Picker("Visualizer style", selection: $settings.visualizerStyle) {
                     ForEach(VisualizerStyle.allCases) { style in
                         Text(style.displayName).tag(style)
                     }
                 }
-                .disabled(!settings.showVisualizer)
+                .disabled(!(settings.menuBarVisualizer || settings.popoverVisualizer))
                 .help("Capsule bars, retro LED columns, a wave, or mirrored bars. Uses the live spectrum, synthesized motion when the audio tap is idle.")
             }
 
@@ -45,6 +46,18 @@ struct SettingsView: View {
                 .help("Glass is the macOS 26 default. Translucent is the older frosted material. Solid is an opaque window-colored background.")
                 Toggle("Tint from artwork", isOn: $settings.adaptiveTint)
                     .help("Tints the popover surface from the album cover. Works with every material; grey covers tint only faintly.")
+            Picker("Accent", selection: $settings.accentModeRaw) {
+                Text("System").tag("system")
+                Text("Custom").tag("custom")
+            }
+            .pickerStyle(.segmented)
+            .help("Slider color in the popover. System follows your macOS accent color.")
+            if settings.accentModeRaw == "custom" {
+                ColorPicker("Custom accent", selection: Binding(
+                    get: { AppSettings.color(fromHex: settings.accentHex) },
+                    set: { settings.accentHex = AppSettings.hexString($0) }
+                ))
+            }
             }
 
             Section("Sources") {

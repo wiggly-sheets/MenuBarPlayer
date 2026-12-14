@@ -228,7 +228,7 @@ struct MenuBarView: View {
                     scrolling: settings.marquee
                 )
             }
-            if settings.showVisualizer {
+            if settings.menuBarVisualizer {
                 VisualizerView(style: settings.visualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 5, height: 14)
             }
             if settings.showControls {
@@ -254,7 +254,7 @@ struct MenuBarView: View {
     private var showsAnything: Bool {
         if settings.showArtwork { return true }
         if settings.showTitle && coordinator.state.track != nil { return true }
-        if settings.showVisualizer { return true }
+        if settings.menuBarVisualizer { return true }
         if settings.showControls { return true }
         return false
     }
