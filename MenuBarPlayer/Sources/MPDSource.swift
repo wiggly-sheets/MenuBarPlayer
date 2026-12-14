@@ -115,7 +115,16 @@ final class MPDSource: PlaybackSource {
                 case .ready:
                     self.connected = true
                     self.onError?(nil)
-                    self.poll()
+                    if let password = MPDKeychain.password(), !password.isEmpty {
+                        let escaped = password
+                            .replacingOccurrences(of: "\\", with: "\\\\")
+                            .replacingOccurrences(of: "\"", with: "\\\"")
+                            self.request("password \"\(escaped)\"") { [weak self] _, _ in
+                            self?.poll()
+                        }
+                    } else {
+                        self.poll()
+                    }
                 case .failed, .cancelled:
                     self.disconnected()
                 default:

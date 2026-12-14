@@ -10,6 +10,7 @@ struct SettingsView: View {
 
     @State private var recordingShortcut = false
     @State private var shortcutMonitor: Any?
+    @State private var mpdPasswordDraft = ""
 
     var body: some View {
         TabView {
@@ -24,6 +25,7 @@ struct SettingsView: View {
         }
         .frame(width: 520)
         .onDisappear { stopShortcutRecording() }
+        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? "" }
     }
 
     private var behaviorTab: some View {
@@ -214,6 +216,11 @@ struct SettingsView: View {
                         .frame(width: 160)
                     TextField("Port", value: $settings.mpdPort, format: .number.grouping(.never))
                         .frame(width: 70)
+                }
+                HStack {
+                    SecureField("Password (blank for none)", text: $mpdPasswordDraft)
+                    Button("Save") { _ = MPDKeychain.save(mpdPasswordDraft) }
+                        .help("Stored in Keychain. Leave blank and save to remove. Applies on next reconnect.")
                 }
                 if mpdConfigProblem {
                     Label(mpdConfigProblemText, systemImage: "exclamationmark.triangle.fill")
