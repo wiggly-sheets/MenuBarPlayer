@@ -18,7 +18,8 @@ All notable changes to MenuBarPlayer are documented here.
 - Shuffle and repeat state from MPD, Spotify and Apple Music (Now Playing sources do not report it, so those controls stay disabled there).
 - Popover transport controls are editable (Settings > Popover): choose which appear and drag to reorder. Adds Skip back/forward 10 seconds, Shuffle and Repeat controls (off by default).
 - Shuffle and repeat for Now Playing sources when the player reports them (state keys or toggle commands); controls stay disabled otherwise.
-- Up next transport control (hidden by default) opens the queue menu; MPD lists its playlist (picking a track jumps playback), other sources have no queue API.
+- Up next transport control (hidden by default) opens the queue panel; MPD lists its playlist (picking a track jumps playback).
+- Now Playing queue reading for players that publish a playback queue (Apple Music, Podcasts); single-item sources like Plexamp show the queue as empty/unavailable.
 - Auto source priority list (Settings > Sources): in automatic mode the first source with a session wins, playing or paused. Pinning a source in the popover still overrides. Off by default; enable in Settings > Sources.
 - Menu bar display while paused is configurable (Settings > Menu Bar): default, greyed out, app icon, or hidden.
 

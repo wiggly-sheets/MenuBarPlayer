@@ -109,4 +109,22 @@ struct MediaRemoteWireTests {
         let state = MediaRemoteWire.state(from: info, now: Date())
         #expect(state?.sourceBundleIdentifier == "tv.plex.plexamp")
     }
+
+    @Test func queueItemsKeepCurrentWhenIdentifierMatches() {
+        let json = #"{"queueItems":[{"identifier":"id-a","title":"One"},{"identifier":"id-b","title":"Two","artist":"Band"}]}"#
+        let items = MediaRemoteWire.queueItems(from: Data(json.utf8), currentContentItemIdentifier: "id-a")
+        #expect(items?.count == 2)
+        #expect(items?[0].isCurrent == true)
+        #expect(items?[1].title == "Two")
+        #expect(items?[1].artist == "Band")
+    }
+
+    @Test func queueItemsNilOnMismatchAndNull() {
+        let json = #"{"queueItems":[{"identifier":"id-a","title":"One"}]}"#
+        #expect(MediaRemoteWire.queueItems(from: Data(json.utf8), currentContentItemIdentifier: "id-x") == nil)
+        #expect(MediaRemoteWire.queueItems(from: Data("null".utf8), currentContentItemIdentifier: "id-a") == nil)
+        let empty = MediaRemoteWire.queueItems(from: Data(#"{"queueItems":[]}"#.utf8), currentContentItemIdentifier: "id-x")
+        #expect(empty != nil)
+        #expect(empty?.isEmpty == true)
+    }
 }

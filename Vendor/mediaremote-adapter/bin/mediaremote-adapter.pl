@@ -30,6 +30,7 @@ FUNCTION:
   shuffle  Sets the shuffle mode
   repeat   Sets the repeat mode
   speed    Sets the playback speed
+  queue    Prints the playback queue (up to 25 items)
   test     Tests if the adapter is entitled to use the MediaRemote framework.
            An exit code other than 0 indicates the adapter is non-functional
 
@@ -131,6 +132,7 @@ fail "Invalid function name: '$function_name'"
   || $function_name eq "shuffle"
   || $function_name eq "repeat"
   || $function_name eq "speed"
+  || $function_name eq "queue"
   || $function_name eq "test";
 
 sub parse_options {
@@ -287,6 +289,9 @@ elsif ($function_name eq "speed") {
   fail "Missing speed for '$function_name' command" unless defined $speed;
   set_env_param($symbol_name, 0, "speed", "$speed");
   $symbol_name = env_func($symbol_name);
+}
+elsif ($function_name eq "queue") {
+    $symbol_name = env_func($symbol_name);
 }
 elsif ($function_name eq "test") {
   $symbol_name = "adapter_test";

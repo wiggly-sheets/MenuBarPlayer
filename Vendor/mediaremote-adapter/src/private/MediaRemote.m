@@ -65,6 +65,7 @@ CFStringRef MRMediaRemoteSetPlaybackSpeed = CFSTR("MRMediaRemoteSetPlaybackSpeed
 CFStringRef MRMediaRemoteSetElapsedTime = CFSTR("MRMediaRemoteSetElapsedTime");
 CFStringRef MRMediaRemoteSetShuffleMode = CFSTR("MRMediaRemoteSetShuffleMode");
 CFStringRef MRMediaRemoteSetRepeatMode = CFSTR("MRMediaRemoteSetRepeatMode");
+CFStringRef MRMediaRemoteRequestNowPlayingPlaybackQueueSync = CFSTR("MRMediaRemoteRequestNowPlayingPlaybackQueueSync");
 
 CFStringRef MRMediaRemoteRegisterForNowPlayingNotifications = CFSTR("MRMediaRemoteRegisterForNowPlayingNotifications");
 CFStringRef MRMediaRemoteUnregisterForNowPlayingNotifications = CFSTR("MRMediaRemoteUnregisterForNowPlayingNotifications");
@@ -97,6 +98,7 @@ static NSString *MediaRemoteFrameworkBundleURL = @"/System/Library/PrivateFramew
 @synthesize setElapsedTime;
 @synthesize setShuffleMode;
 @synthesize setRepeatMode;
+@synthesize requestNowPlayingPlaybackQueueSync;
 @synthesize registerForNowPlayingNotifications;
 @synthesize unregisterForNowPlayingNotifications;
 @synthesize setWantsSupportedCommandsChangedNotifications;
@@ -131,6 +133,7 @@ static NSString *MediaRemoteFrameworkBundleURL = @"/System/Library/PrivateFramew
     setElapsedTime = (MRMediaRemoteSetElapsedTime_t)CFBundleGetFunctionPointerForName(bundle, MRMediaRemoteSetElapsedTime);
     setShuffleMode = (MRMediaRemoteSetShuffleMode_t)CFBundleGetFunctionPointerForName(bundle, MRMediaRemoteSetShuffleMode);
     setRepeatMode = (MRMediaRemoteSetRepeatMode_t)CFBundleGetFunctionPointerForName(bundle, MRMediaRemoteSetRepeatMode);
+requestNowPlayingPlaybackQueueSync = (MRMediaRemoteRequestNowPlayingPlaybackQueueSync_t)CFBundleGetFunctionPointerForName(bundle, MRMediaRemoteRequestNowPlayingPlaybackQueueSync);
     registerForNowPlayingNotifications = (MRMediaRemoteRegisterForNowPlayingNotifications_t)CFBundleGetFunctionPointerForName(bundle, MRMediaRemoteRegisterForNowPlayingNotifications);
     unregisterForNowPlayingNotifications = (MRMediaRemoteUnregisterForNowPlayingNotifications_t)CFBundleGetFunctionPointerForName(bundle, MRMediaRemoteUnregisterForNowPlayingNotifications);
     setWantsSupportedCommandsChangedNotifications = (MRMediaRemoteSetWantsSupportedCommandsChangedNotifications_t)CFBundleGetFunctionPointerForName(bundle, CFSTR("MRMediaRemoteSetWantsSupportedCommandsChangedNotifications"));

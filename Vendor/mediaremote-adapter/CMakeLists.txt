@@ -25,6 +25,7 @@ set(ADAPTER_SOURCES
     src/adapter/send.m
     src/adapter/shuffle.m
     src/adapter/speed.m
+    src/adapter/queue.m
     src/adapter/stream.m
     src/adapter/commands.m
     src/adapter/test.m

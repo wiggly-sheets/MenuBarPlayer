@@ -468,7 +468,7 @@ struct PopoverView: View {
                 Spacer()
                 Color.clear.frame(width: 44, height: 1)
             }
-            if !coordinator.hasMPDSource {
+            if !coordinator.hasMPDSource && coordinator.activeSource != .mediaRemote {
                 Text("Up next is not available for this source.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

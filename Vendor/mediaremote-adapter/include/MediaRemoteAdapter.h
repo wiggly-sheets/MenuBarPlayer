@@ -107,6 +107,8 @@ extern void adapter_repeat_env();
 
 extern void adapter_speed(int speed);
 extern void adapter_speed_env();
+extern void adapter_queue(void);
+extern void adapter_queue_env(void);
 
 // Tests whether the process is entitled to use the MediaRemote framework.
 // Exits with exit code 0, if it is. Any other exit code means it is not.

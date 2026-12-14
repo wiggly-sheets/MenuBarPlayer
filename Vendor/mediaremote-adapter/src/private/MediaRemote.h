@@ -103,11 +103,13 @@ typedef bool (*MRMediaRemoteSendCommand_t)(MRCommand command, id userInfo);
 extern CFStringRef MRMediaRemoteSetPlaybackSpeed;
 extern CFStringRef MRMediaRemoteSetElapsedTime;
 extern CFStringRef MRMediaRemoteSetShuffleMode;
+extern CFStringRef MRMediaRemoteRequestNowPlayingPlaybackQueueSync;
 extern CFStringRef MRMediaRemoteSetRepeatMode;
 typedef void (*MRMediaRemoteSetPlaybackSpeed_t)(int speed);
 typedef void (*MRMediaRemoteSetElapsedTime_t)(double elapsedTime);
 typedef void (*MRMediaRemoteSetShuffleMode_t)(int mode);
 typedef void (*MRMediaRemoteSetRepeatMode_t)(int mode);
+typedef id (*MRMediaRemoteRequestNowPlayingPlaybackQueueSync_t)(id request);
 
 extern CFStringRef MRMediaRemoteRegisterForNowPlayingNotifications;
 extern CFStringRef MRMediaRemoteUnregisterForNowPlayingNotifications;
@@ -188,6 +190,7 @@ extern NSString *kMRNowPlayingClientUserInfoKey;
 @property(readonly) MRMediaRemoteSetElapsedTime_t setElapsedTime;
 @property(readonly) MRMediaRemoteSetShuffleMode_t setShuffleMode;
 @property(readonly) MRMediaRemoteSetRepeatMode_t setRepeatMode;
+@property(readonly) MRMediaRemoteRequestNowPlayingPlaybackQueueSync_t requestNowPlayingPlaybackQueueSync;
 // Observers
 @property(readonly) MRMediaRemoteRegisterForNowPlayingNotifications_t registerForNowPlayingNotifications;
 @property(readonly) MRMediaRemoteUnregisterForNowPlayingNotifications_t unregisterForNowPlayingNotifications;

@@ -6,6 +6,22 @@ import Foundation
 ///
 /// Pure and synchronous so it can be unit-tested without a live session.
 enum MediaRemoteWire {
+    static func queueItems(from data: Data, currentContentItemIdentifier: String?) -> [QueueItem]? {
+        guard let raw = try? JSONSerialization.jsonObject(with: data),
+              let dict = raw as? [String: Any],
+              let items = dict["queueItems"] as? [[String: Any]] else { return nil }
+        if items.isEmpty { return [] }
+        guard let currentID = currentContentItemIdentifier, !currentID.isEmpty,
+              let firstID = items[0]["identifier"] as? String, !firstID.isEmpty,
+              firstID == currentID else { return nil }
+        var result: [QueueItem] = []
+        for (index, item) in items.enumerated() {
+            guard let title = item["title"] as? String, !title.isEmpty else { continue }
+            result.append(QueueItem(position: index, title: title, artist: item["artist"] as? String ?? "", isCurrent: index == 0))
+        }
+        return result
+    }
+
     static func state(from info: [String: Any], now: Date = Date(), artworkURL: URL? = nil) -> PlaybackState? {
         guard let title = string(info["title"]), !title.isEmpty else { return nil }
         let playing = bool(info["playing"]) ?? false
@@ -510,6 +526,43 @@ final class MediaRemoteSource: PlaybackSource {
 
     /// Runs a one-shot helper invocation with a hard timeout so a hung
     /// helper cannot wedge the queue forever.
+    private nonisolated static func runCapture(_ arguments: [String], timeout: TimeInterval) -> Data? {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        process.arguments = arguments
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if process.isRunning {
+            process.terminate()
+        }
+        process.waitUntilExit()
+        return pipe.fileHandleForReading.readDataToEndOfFile()
+    }
+
+    func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
+        guard started, helperAvailable else { completion([]); return }
+        let currentID = lastRaw?["contentItemIdentifier"] as? String
+        let gen = generation
+        let args = baseArguments(testClient: false) + ["queue"]
+        queue.async { [weak self] in
+            let data = Self.runCapture(args, timeout: 5)
+            Task { @MainActor in
+                guard let self, self.started, self.generation == gen else { return }
+                completion(data.flatMap { MediaRemoteWire.queueItems(from: $0, currentContentItemIdentifier: currentID) } ?? [])
+            }
+        }
+    }
+
     private nonisolated static func run(_ arguments: [String], timeout: TimeInterval) -> Int32 {
         guard !arguments.isEmpty else { return 1 }
         let process = Process()

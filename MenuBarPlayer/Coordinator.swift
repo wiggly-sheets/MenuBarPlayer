@@ -99,11 +99,15 @@ final class Coordinator: ObservableObject {
 
     func queueItems(completion: @escaping ([QueueItem]) -> Void) {
         let mpd = (activeSource.flatMap { sources[$0] } as? MPDSource) ?? (sources[.mpd] as? MPDSource)
-        guard let mpd else {
-            completion([])
+        if let mpd {
+            mpd.fetchQueue(completion: completion)
             return
         }
-        mpd.fetchQueue(completion: completion)
+        if activeSource == .mediaRemote, let mr = sources[.mediaRemote] as? MediaRemoteSource {
+            mr.fetchQueue(completion: completion)
+            return
+        }
+        completion([])
     }
 
     /// Bundle id of the app behind the active session, when known.
