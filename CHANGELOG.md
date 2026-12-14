@@ -40,6 +40,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Up Next panel captions note shuffle and repeat-one state for MPD.
 - Settings now use the standard SwiftUI Settings scene.
 - MPD repeat-one now suspends consume mode while looping and restores it after, since consume deletes the looping song from the playlist.
+- Popover controls editor is now a horizontal row: drag to reorder like the popover, click to show/hide (greyed when hidden).
 
 ## [1.1.0] - 2026-12-14
 

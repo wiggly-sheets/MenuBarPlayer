@@ -13,6 +13,8 @@ struct SettingsView: View {
 
     private var recordingShortcut: Bool { recordingTarget != nil }
     @State private var mpdPasswordDraft = ""
+    @State private var draggedControl: TransportControl?
+    @State private var dragTranslation: CGFloat = 0
 
     var body: some View {
         TabView {
@@ -134,29 +136,55 @@ struct SettingsView: View {
             }
             .help("Elapsed counts up from zero. Remaining counts down from the track length. Tap to toggle starts elapsed and flips when you click the time.")
             Text("Popover controls")
-                .help("Choose which transport controls appear in the popover and drag rows to reorder them. Skip, Shuffle and Repeat start hidden.")
-            List {
-                ForEach(Array(settings.popoverControls.enumerated()), id: \.offset) { _, control in
-                    HStack {
+                .help("Drag controls to reorder them like in the popover. Click a control to show or hide it; greyed controls will not appear.")
+            HStack(spacing: 8) {
+                ForEach(settings.popoverControls, id: \.self) { control in
+                    let hidden = settings.hiddenPopoverControls.contains(control)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(.secondary.opacity(0.15))
+                            .frame(width: 44, height: 36)
                         Image(systemName: control.symbolName)
-                        Text(control.displayName)
-                        Spacer()
-                        Button {
-                            if settings.hiddenPopoverControls.contains(control) {
-                                settings.hiddenPopoverControls.removeAll { $0 == control }
-                            } else {
-                                settings.hiddenPopoverControls.append(control)
-                            }
-                        } label: {
-                            Image(systemName: settings.hiddenPopoverControls.contains(control) ? "eye.slash" : "eye")
-                        }
-                        .buttonStyle(.plain)
-                        .help(settings.hiddenPopoverControls.contains(control) ? "Show this control" : "Hide this control")
+                            .font(.system(size: 16, weight: .medium))
                     }
+                    .foregroundStyle(hidden ? Color.secondary : Color.primary)
+                    .opacity(hidden ? 0.35 : 1)
+                    .grayscale(hidden ? 1 : 0)
+                    .offset(x: draggedControl == control ? dragTranslation : 0)
+                    .zIndex(draggedControl == control ? 1 : 0)
+                    .gesture(
+                        DragGesture(minimumDistance: 4)
+                            .onChanged { value in
+                                draggedControl = control
+                                dragTranslation = value.translation.width
+                            }
+                            .onEnded { value in
+                                if abs(value.translation.width) < 6 {
+                                    if hidden {
+                                        settings.hiddenPopoverControls.removeAll { $0 == control }
+                                    } else {
+                                        settings.hiddenPopoverControls.append(control)
+                                    }
+                                } else {
+                                    let steps = Int((value.translation.width / 52).rounded())
+                                    if steps != 0, let from = settings.popoverControls.firstIndex(of: control) {
+                                        let to = min(max(from + steps, 0), settings.popoverControls.count - 1)
+                                        if to != from {
+                                            var controls = settings.popoverControls
+                                            controls.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+                                            settings.popoverControls = controls
+                                        }
+                                    }
+                                }
+                                draggedControl = nil
+                                dragTranslation = 0
+                            }
+                    )
+                    .help(control.displayName + (hidden ? " (hidden — click to show)" : " (click to hide)"))
+                    .accessibilityLabel(control.displayName)
                 }
-                .onMove { from, to in settings.popoverControls.move(fromOffsets: from, toOffset: to) }
             }
-            .frame(height: 212)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
             Picker("Popover visualizer style", selection: $settings.popoverVisualizerStyle) {
                 ForEach(VisualizerStyle.allCases) { style in
