@@ -24,7 +24,10 @@ struct VisualizerView: View {
         switch style {
         case .wave: return CGFloat(barCount) * 4.5
         case .pulsar: return CGFloat(barCount) * 5
-        case .orbit, .scope, .vinyl: return height * 1.5
+        case .orbit, .vinyl: return height * 2.2
+        case .scope: return height * 1.5
+        case .aurora: return height * 2.4
+        case .skyline: return height * 3.2
         default: return CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
         }
     }
@@ -92,32 +95,34 @@ struct VisualizerView: View {
             }
             context.stroke(path, with: .color(tint), lineWidth: 1.5)
         case .orbit:
-            // Retro tunnel: radial bars spinning around the centre.
+            // Retro tunnel: elliptical radial bars spinning around the centre.
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let maxRadius = min(size.width, size.height) / 2 - 1
-            let inner = maxRadius * 0.42
+            let radiusX = size.width / 2 - 1
+            let radiusY = size.height / 2 - 1
+            let innerScale: CGFloat = 0.38
             let segments = barCount * 3
             let rotation = date.timeIntervalSinceReferenceDate * 0.9
             for segment in 0..<segments {
                 let fraction = Double(segment) / Double(segments)
                 let index = min(barCount - 1, Int(fraction * Double(barCount)))
-                let length = 1 + CGFloat(levels[index]) * max(0, maxRadius - inner)
+                let outerScale = innerScale + (1 - innerScale) * (0.3 + 0.7 * CGFloat(levels[index]))
                 let angle = rotation + fraction * Double.pi * 2
                 let dx = cos(CGFloat(angle))
                 let dy = sin(CGFloat(angle))
                 var line = Path()
-                line.move(to: CGPoint(x: center.x + dx * inner, y: center.y + dy * inner))
-                line.addLine(to: CGPoint(x: center.x + dx * (inner + length), y: center.y + dy * (inner + length)))
-                context.stroke(line, with: .color(tint), lineWidth: 1.5)
+                line.move(to: CGPoint(x: center.x + dx * radiusX * innerScale, y: center.y + dy * radiusY * innerScale))
+                line.addLine(to: CGPoint(x: center.x + dx * radiusX * outerScale, y: center.y + dy * radiusY * outerScale))
+                context.stroke(line, with: .color(tint), lineWidth: 2)
             }
         case .scope:
             // Lissajous oscilloscope: low bands steer X, high bands steer Y.
-            let highIndex = min(barCount - 1, barCount / 2)
-            let fx = 2.0 + Double(levels.isEmpty ? 0.5 : levels[0]) * 2.0
-            let fy = 3.0 + Double(levels.isEmpty ? 0.5 : levels[highIndex]) * 2.0
-            let ampX = Double(size.width / 2 - 1)
-            let ampY = Double(size.height / 2 - 1)
-            let phase = date.timeIntervalSinceReferenceDate * 1.7
+            let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
+            let scale = 0.55 + 0.45 * Double(avg)
+            let fx = 3.0
+            let fy = 2.0
+            let ampX = Double(size.width / 2 - 1) * scale
+            let ampY = Double(size.height / 2 - 1) * scale
+            let phase = date.timeIntervalSinceReferenceDate * 0.9
             let steps = 160
             let scopePath = Path { path in
                 for step in 0...steps {
@@ -134,7 +139,7 @@ struct VisualizerView: View {
             let now = date.timeIntervalSinceReferenceDate
             let palette: [Color] = [Color(red: 0.35, green: 0.95, blue: 0.55), Color(red: 0.25, green: 0.75, blue: 0.85), Color(red: 0.65, green: 0.4, blue: 0.95)]
             for layer in 0..<3 {
-                let baseY = size.height * (0.28 + 0.2 * CGFloat(layer))
+                let baseY = size.height * (0.72 - 0.18 * CGFloat(layer))
                 let drift = now * (0.7 + 0.25 * Double(layer))
                 let path = Path { path in
                     let steps = 48
@@ -143,16 +148,16 @@ struct VisualizerView: View {
                         let level = CGFloat(levelAt(fraction, levels: levels))
                         let wave = sin(fraction * Double.pi * (3 + Double(layer)) + drift + Double(layer) * 2.1)
                             + 0.5 * sin(fraction * Double.pi * 9 - drift * 1.4)
-                        let y = baseY + CGFloat(wave) * size.height * (0.1 + 0.16 * level)
+                        let y = baseY - CGFloat(wave) * size.height * (0.14 + 0.22 * level)
                         let point = CGPoint(x: CGFloat(fraction) * size.width, y: y)
                         if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
                     }
-                    path.addLine(to: CGPoint(x: size.width, y: 0))
-                    path.addLine(to: CGPoint(x: 0, y: 0))
+                    path.addLine(to: CGPoint(x: size.width, y: size.height))
+                    path.addLine(to: CGPoint(x: 0, y: size.height))
                     path.closeSubpath()
                 }
                 let gradient = Gradient(colors: [palette[layer].opacity(0.55), palette[layer].opacity(0)])
-                let shading = GraphicsContext.Shading.linearGradient(gradient, startPoint: CGPoint(x: size.width / 2, y: 0), endPoint: CGPoint(x: size.width / 2, y: size.height))
+                let shading = GraphicsContext.Shading.linearGradient(gradient, startPoint: CGPoint(x: size.width / 2, y: size.height), endPoint: CGPoint(x: size.width / 2, y: 0))
                 context.fill(path, with: shading)
             }
         case .lava:
@@ -160,16 +165,15 @@ struct VisualizerView: View {
             let colors: [Color] = [Color(red: 1, green: 0.48, blue: 0.09), Color(red: 0.9, green: 0.23, blue: 0.18), Color(red: 1, green: 0.3, blue: 0.54), Color(red: 0.54, green: 0.31, blue: 1)]
             for blob in 0..<5 {
                 let seed = hash01(blob * 7 + 3)
-                let level = CGFloat(levels.isEmpty ? 0.3 : levels[blob % levels.count])
-                let speed = 0.03 + 0.05 * Double(level) + seed * 0.02
-                let cycle = now * speed + seed * 4
-                let tri = 1 - abs(1 - 2 * (cycle - floor(cycle)))
-                let cy = size.height * (0.92 - 0.78 * CGFloat(tri))
+                let level: CGFloat = levels.isEmpty ? 0.3 : levelAt(hash01(blob * 13 + 5), levels: levels)
+                let speed = 0.25 + 0.35 * Double(level) + seed * 0.15
+                let centerY = size.height * CGFloat(0.18 + 0.64 * hash01(blob * 11 + 2))
+                let cy = centerY + CGFloat(sin(now * speed + seed * 6.28)) * size.height * 0.28
                 let cx = size.width * CGFloat(0.12 + 0.76 * hash01(blob * 13 + 5)) + CGFloat(sin(now * 0.4 + Double(blob) * 2.2)) * size.width * 0.04
                 let radius = size.height * (0.26 + 0.36 * CGFloat(level)) * (0.8 + 0.3 * CGFloat(hash01(blob * 3 + 1)))
                 let color = colors[blob % colors.count]
                 let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
-                let gradient = Gradient(colors: [color.opacity(0.95), color.opacity(0.1)])
+                let gradient = Gradient(colors: [color.opacity(0.9), color.opacity(0)])
                 let shading = GraphicsContext.Shading.radialGradient(gradient, center: CGPoint(x: cx, y: cy), startRadius: 0, endRadius: radius)
                 context.fill(Path(ellipseIn: rect), with: shading)
             }
@@ -189,43 +193,56 @@ struct VisualizerView: View {
                 context.fill(Path(ellipseIn: rect), with: .color(glow.opacity(alpha)))
             }
         case .skyline:
-            let rows = 3
-            let slot = size.width / CGFloat(max(1, levels.count))
+            // Static buildings; windows flash on and off with the
+            // level at their position in the spectrum.
             let windowColor = Color(red: 1, green: 0.84, blue: 0.42)
             let buildingColor = Color(red: 0.1, green: 0.1, blue: 0.11)
-            for index in levels.indices {
-                let level = levels[index]
-                let buildingH = max(3, size.height * (0.3 + 0.65 * level))
+            let buildingWidth = max(6, size.height * 0.55)
+            let count = max(1, Int(ceil(size.width / buildingWidth)))
+            let slot = size.width / CGFloat(count)
+            for index in 0..<count {
+                let buildingH = max(3, size.height * CGFloat(0.45 + 0.45 * hash01(index * 37 + 3)))
                 let x = CGFloat(index) * slot
                 let rect = CGRect(x: x + 0.5, y: size.height - buildingH, width: max(1.5, slot - 1), height: buildingH)
                 context.fill(Path(rect), with: .color(buildingColor))
-                for row in 0..<rows {
-                    let threshold = Double(row + 1) / Double(rows + 1) * (0.5 + 0.5 * hash01(index * 31 + row * 7))
-                    guard Double(level) > threshold else { continue }
-                    let wy = size.height - buildingH + 1.5 + CGFloat(row) * (buildingH - 3) / CGFloat(rows)
-                    let win = CGRect(x: x + slot / 2 - 0.75, y: wy, width: 1.5, height: 1.5)
-                    context.fill(Path(win), with: .color(windowColor))
+                let centerFraction = (CGFloat(index) + 0.5) / CGFloat(count)
+                let level = Double(levelAt(Double(centerFraction), levels: levels))
+                var wy = size.height - buildingH + 2.0
+                var row = 0
+                while wy < size.height - 1.5 {
+                    var wx = x + 2.0
+                    var column = 0
+                    while wx < x + slot - 1.5 {
+                        let lit = hash01(index * 101 + column * 17 + row * 31) < level
+                        let win = CGRect(x: wx, y: wy, width: 1.5, height: 1.5)
+                        context.fill(Path(win), with: .color(lit ? windowColor : Color.white.opacity(0.06)))
+                        wx += 3.5
+                        column += 1
+                    }
+                    wy += 3.5
+                    row += 1
                 }
             }
         case .vinyl:
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
-            let radius = min(size.width, size.height) / 2 - 1 + avg * 0.8
+            let radius = min(size.width, size.height) / 2 - 0.5 + avg * 0.5
             let rotation = date.timeIntervalSinceReferenceDate * 1.4
             let discColor = Color(red: 0.1, green: 0.1, blue: 0.11)
             let record = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
             context.fill(record, with: .color(discColor))
+            context.stroke(record, with: .color(tint.opacity(0.4)), lineWidth: 1)
             for groove in 0..<4 {
                 let grooveRadius = radius * (0.58 + 0.1 * CGFloat(groove))
                 let start = rotation + Double(groove) * 1.7
                 let arc = Path { path in path.addArc(center: center, radius: grooveRadius, startAngle: .radians(start), endAngle: .radians(start + 4.4), clockwise: false) }
-                context.stroke(arc, with: .color(Color.white.opacity(0.22)), lineWidth: 0.75)
+                context.stroke(arc, with: .color(Color.white.opacity(0.4)), lineWidth: 1)
             }
-            let labelRadius = radius * 0.34
+            let labelRadius = radius * 0.38
             let label = Path(ellipseIn: CGRect(x: center.x - labelRadius, y: center.y - labelRadius, width: labelRadius * 2, height: labelRadius * 2))
             context.fill(label, with: .color(tint))
             let marker = CGPoint(x: center.x + cos(CGFloat(rotation)) * labelRadius * 0.7, y: center.y + sin(CGFloat(rotation)) * labelRadius * 0.7)
-            context.fill(Path(ellipseIn: CGRect(x: marker.x - 1, y: marker.y - 1, width: 2, height: 2)), with: .color(Color.white.opacity(0.8)))
+            context.fill(Path(ellipseIn: CGRect(x: marker.x - 1.25, y: marker.y - 1.25, width: 2.5, height: 2.5)), with: .color(Color.white.opacity(0.8)))
             let holeRadius = max(1, radius * 0.09)
             context.fill(Path(ellipseIn: CGRect(x: center.x - holeRadius, y: center.y - holeRadius, width: holeRadius * 2, height: holeRadius * 2)), with: .color(discColor))
         case .pulsar:
@@ -233,10 +250,10 @@ struct VisualizerView: View {
             // row is the level contour shifted one step, peaks merge
             // into a solid mass in the middle rows.
             let now = date.timeIntervalSinceReferenceDate
-            let rows = 26
+            let rows = max(6, Int(size.height / 1.6))
             let steps = 72
             let rowSpacing = size.height / CGFloat(rows)
-            let amplitude = rowSpacing * 2.6
+            let amplitude = rowSpacing * 1.6
             for row in 0..<rows {
                 let baseline = CGFloat(row) * rowSpacing + rowSpacing * 0.8
                 let phase = now * 1.1 + Double(row) * 0.55
@@ -247,13 +264,13 @@ struct VisualizerView: View {
                         let wrapped = shifted - floor(shifted)
                         let level = Double(levelAt(wrapped, levels: levels))
                         let envelope = pow(sin(fraction * Double.pi), 1.2)
-                        let ripple = 0.35 * sin(fraction * Double.pi * 5 + phase) + 0.2 * sin(fraction * Double.pi * 11 - phase * 1.3)
-                        let disp = (level * 0.85 + 0.15 + ripple * 0.3) * envelope * Double(amplitude)
+                        let ripple = 0.18 * sin(fraction * Double.pi * 5 + phase) + 0.1 * sin(fraction * Double.pi * 11 - phase * 1.3)
+                        let disp = (level * 0.9 + 0.1 + ripple * 0.15) * envelope * Double(amplitude)
                         let point = CGPoint(x: CGFloat(fraction) * size.width, y: baseline - CGFloat(disp))
                         if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
                     }
                 }
-                context.stroke(path, with: .color(Color.primary.opacity(0.9)), lineWidth: 0.9)
+                context.stroke(path, with: .color(Color.primary.opacity(0.9)), lineWidth: 0.6)
             }
         }
     }

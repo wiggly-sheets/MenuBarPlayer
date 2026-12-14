@@ -44,6 +44,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Smooth waveform and Blocks seek bar styles now show peaks precomputed by decoding the local audio file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); sources without a local file keep showing peaks recorded this session.
 ### Fixed
 
+- Reworked new menu bar visualizers after hands-on testing: Orbit and Vinyl are larger, Scope no longer jumps, Aurora is flipped and larger, Lava Lamp motion is smooth, Skyline buildings are static with windows flashing to the music, and Pulsar draws far fewer, thinner lines so the contour stack stays readable at menu bar size.
 - Auto priority list rows grey out while the priority toggle is off.
 - Queue button now opens an Up Next page inside the popover instead of a context menu.
 - Settings reorder lists sized to their rows, no dead space at the bottom.
