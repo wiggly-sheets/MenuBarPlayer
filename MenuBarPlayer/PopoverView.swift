@@ -448,13 +448,23 @@ struct PopoverView: View {
                 Text("Queue is empty.")
                     .foregroundStyle(.secondary)
             } else {
-                if coordinator.state.shuffle == true {
-                    Text("Shuffle on: play order differs from playlist order.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if coordinator.state.repeatMode == .one {
-                    Text("Repeat one: current track repeats.")
-                        .font(.caption).foregroundStyle(.secondary)
+                if coordinator.state.shuffle == true || (coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off) {
+                    HStack(spacing: 10) {
+                        if coordinator.state.shuffle == true {
+                            Image(systemName: "shuffle")
+                                .accessibilityLabel("Shuffle on")
+                        }
+                        if coordinator.state.repeatMode == .one {
+                            Image(systemName: "repeat.1")
+                                .accessibilityLabel("Repeat one")
+                        } else if coordinator.state.repeatMode == .all {
+                            Image(systemName: "repeat")
+                                .accessibilityLabel("Repeat all")
+                        }
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 ForEach(queueItems) { item in
                     HStack(spacing: 8) {
