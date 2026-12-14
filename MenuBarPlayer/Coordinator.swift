@@ -84,6 +84,16 @@ final class Coordinator: ObservableObject {
         source.send(command)
     }
 
+    /// Up-next queue items for the active source (MPD playlist).
+    /// Other sources have no queue API and answer empty.
+    func queueItems(completion: @escaping ([QueueItem]) -> Void) {
+        guard let activeSource, let mpd = sources[activeSource] as? MPDSource else {
+            completion([])
+            return
+        }
+        mpd.fetchQueue(completion: completion)
+    }
+
     /// Bundle id of the app behind the active session, when known.
     /// Now Playing states carry the publishing app; Spotify and Music are
     /// fixed; MPD has no app.

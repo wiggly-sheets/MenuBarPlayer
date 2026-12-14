@@ -10,7 +10,7 @@ enum PlaybackCommand: Equatable, Sendable {
     case seekRelative(TimeInterval)
     case setShuffle(Bool)
     case setRepeat(RepeatMode)
-    case queueCurrentTrack
+    case playAtPosition(Int)
 }
 
 struct Track: Equatable, Sendable {
@@ -19,6 +19,14 @@ struct Track: Equatable, Sendable {
     var album: String = ""
     var duration: TimeInterval?
     var artworkURL: URL?
+}
+
+struct QueueItem: Identifiable, Hashable, Sendable {
+    let position: Int
+    let title: String
+    let artist: String
+    let isCurrent: Bool
+    var id: Int { position }
 }
 
 enum PlaybackStatus: String, Sendable {
@@ -85,7 +93,7 @@ enum TransportControl: String, CaseIterable, Identifiable, Sendable {
         case .skipForward: return "Skip forward 10 seconds"
         case .shuffle: return "Shuffle"
         case .toggleRepeat: return "Repeat"
-        case .queue: return "Add to queue"
+        case .queue: return "Up next"
         }
     }
     var symbolName: String {
@@ -97,7 +105,7 @@ enum TransportControl: String, CaseIterable, Identifiable, Sendable {
         case .skipForward: return "goforward.10"
         case .shuffle: return "shuffle"
         case .toggleRepeat: return "repeat"
-        case .queue: return "text.badge.plus"
+        case .queue: return "list.bullet"
         }
     }
 }

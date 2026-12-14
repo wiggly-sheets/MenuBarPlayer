@@ -57,4 +57,39 @@ enum MPDWire {
             repeatMode: repeatMode
         )
     }
+
+    /// Parses a `playlistinfo` reply into ordered queue items.
+    /// Groups are delimited by `pos:` lines; a new group starts there.
+    static func queueItems(from lines: [String], currentPosition: Int?) -> [QueueItem] {
+        var items: [QueueItem] = []
+        var pos: Int?
+        var title: String?
+        var file: String?
+        var artist: String?
+        func flush() {
+            guard let pos else { return }
+            let name = title ?? file.map { ($0 as NSString).lastPathComponent } ?? "Unknown title"
+            items.append(QueueItem(position: pos, title: name, artist: artist ?? "", isCurrent: pos == currentPosition))
+        }
+        for line in lines {
+            guard let sep = line.firstIndex(of: ":") else { continue }
+            let key = String(line[..<sep])
+            let value = String(line[line.index(after: sep)...]).trimmingCharacters(in: .whitespaces)
+            switch key {
+            case "pos":
+                flush()
+                pos = Int(value); title = nil; file = nil; artist = nil
+            case "Title", "Name":
+                if title == nil { title = value }
+            case "file":
+                file = value
+            case "Artist", "AlbumArtist":
+                if artist == nil { artist = value }
+            default:
+                break
+            }
+        }
+        flush()
+        return items
+    }
 }

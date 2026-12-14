@@ -53,4 +53,32 @@ struct MPDWireTests {
         #expect(state.status == .stopped)
         #expect(!state.hasSession)
     }
+
+    @Test func queueItemsParsesPlaylistinfo() {
+        let lines = [
+            "pos: 0",
+            "file: music/a.flac",
+            "Title: First",
+            "Artist: Band A",
+            "pos: 1",
+            "file: music/b.flac",
+            "Title: Second",
+            "Artist: Band B",
+        ]
+        let items = MPDWire.queueItems(from: lines, currentPosition: 1)
+        #expect(items.count == 2)
+        #expect(items[0].position == 0)
+        #expect(items[0].title == "First")
+        #expect(items[0].artist == "Band A")
+        #expect(!items[0].isCurrent)
+        #expect(items[1].isCurrent)
+    }
+
+    @Test func queueItemsFallsBackToFileName() {
+        let lines = ["pos: 0", "file: music/band/song.flac"]
+        let items = MPDWire.queueItems(from: lines, currentPosition: nil)
+        #expect(items.count == 1)
+        #expect(items[0].title == "song.flac")
+        #expect(!items[0].isCurrent)
+    }
 }

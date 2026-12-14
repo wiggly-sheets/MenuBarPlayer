@@ -551,7 +551,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let cur = coordinator.state.repeatMode ?? .off
                     coordinator.send(.setRepeat(cur == .off ? .all : cur == .all ? .one : .off))
                 case "queue":
-                    if coordinator.activeSource == .mpd { coordinator.send(.queueCurrentTrack) }
+                    if let container = popoverContainer { presentQueueMenu(with: event, in: container) }
                 default: break
                 }
                 return
@@ -637,6 +637,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(item)
         }
         NSMenu.popUpContextMenu(menu, with: event, for: view)
+    }
+
+    private func presentQueueMenu(with event: NSEvent, in view: NSView) {
+        guard coordinator.activeSource == .mpd else {
+            let menu = NSMenu()
+            let item = NSMenuItem(title: "Up next is not available for this source", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+            NSMenu.popUpContextMenu(menu, with: event, for: view)
+            return
+        }
+        coordinator.queueItems { [weak self] items in
+            guard let self else { return }
+            let menu = NSMenu()
+            menu.delegate = self
+            if items.isEmpty {
+                let item = NSMenuItem(title: "Queue is empty", action: nil, keyEquivalent: "")
+                item.isEnabled = false
+                menu.addItem(item)
+            }
+            for item in items {
+                let title = item.artist.isEmpty ? item.title : "\(item.title) — \(item.artist)"
+                let menuItem = NSMenuItem(title: title, action: #selector(queueChosen(_:)), keyEquivalent: "")
+                menuItem.target = self
+                menuItem.representedObject = NSNumber(value: item.position)
+                if item.isCurrent {
+                    menuItem.state = .on
+                    menuItem.isEnabled = false
+                }
+                menu.addItem(menuItem)
+            }
+            NSMenu.popUpContextMenu(menu, with: event, for: view)
+        }
+    }
+
+    @objc private func queueChosen(_ sender: NSMenuItem) {
+        guard let number = sender.representedObject as? NSNumber else { return }
+        coordinator.send(.playAtPosition(number.intValue))
     }
 
     @objc private func outputDeviceChosen(_ sender: NSMenuItem) {

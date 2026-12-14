@@ -204,7 +204,7 @@ final class MediaRemoteSource: PlaybackSource {
             expectedSeekDate = Date()
             let micros = Int((clamped * 1_000_000).rounded())
             arguments = ["seek", String(micros)]
-        case .seekRelative, .queueCurrentTrack:
+        case .seekRelative, .playAtPosition:
             return
         case .setShuffle(let on):
             guard shuffleRepeatSupported else { return }

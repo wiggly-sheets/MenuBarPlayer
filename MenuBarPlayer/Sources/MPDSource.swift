@@ -103,13 +103,8 @@ final class MPDSource: PlaybackSource {
             case .one:
                 request("single 1")
             }
-        case .queueCurrentTrack:
-            if let file = lastSong?["file"] {
-                let bs = String(Character(UnicodeScalar(92)!))
-                let quote = String(Character(UnicodeScalar(34)!))
-                let escaped = file.replacingOccurrences(of: bs, with: bs + bs).replacingOccurrences(of: quote, with: bs + quote)
-                request("add \(quote)\(escaped)\(quote)")
-            }
+        case .playAtPosition(let pos):
+            request("play \(pos)") { _, _ in }
         }
         scheduleQuickPoll()
     }
@@ -399,6 +394,14 @@ final class MPDSource: PlaybackSource {
             return url
         } catch {
             return nil
+        }
+    }
+
+    func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
+        guard connected else { completion([]); return }
+        let current = lastStatus?["songpos"].flatMap { Int($0) }
+        request("playlistinfo") { lines, _ in
+            completion(MPDWire.queueItems(from: lines, currentPosition: current))
         }
     }
 
