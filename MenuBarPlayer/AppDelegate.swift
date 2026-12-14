@@ -1,4 +1,5 @@
 import AppKit
+import UserNotifications
 import CoreAudio
 import Combine
 import SwiftUI
@@ -77,7 +78,7 @@ final class PopoverContainerView: NSView {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let coordinator = Coordinator()
     let settings = AppSettings()
     let analyzer = SpectrumAnalyzer()
@@ -107,6 +108,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var anchorWindow: NSWindow?
     private var popoverCloseObserver: Any?
     private var outsideClickMonitors: [Any] = []
+    private var sleepTimer: Timer?
+    private var sleepEndOfTrackArmed = false
+    private var sleepMinutesSelected = 0
+    private var lastTrackIdentity: String?
+    private var lastNotifiedIdentity: String?
     private var lastTintURL: URL?
     private var tintComputed = false
     private var lastVizArtURL: URL?
@@ -156,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         for id in SourceID.allCases { coordinator.detach(id) }
         analyzer.stop()
+        sleepTimer?.invalidate()
         popoverHotKey.shutdown()
         if let popoverCloseObserver {
             NotificationCenter.default.removeObserver(popoverCloseObserver)
@@ -209,6 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Quit MenuBarPlayer", action: #selector(menuQuitApp), keyEquivalent: "q"))
         menu.items.forEach { $0.target = self }
         hosting.menu = menu
+        menu.delegate = self
         button.addSubview(hosting)
         hostingView = hosting
         let owner = HoverTrackingOwner()
@@ -723,6 +731,157 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
+    // MARK: - Status item context menu
+
+    func menuWillOpen(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let hasSource = coordinator.activeSource != nil
+        func item(_ title: String, _ action: Selector?, enabled: Bool = true) -> NSMenuItem {
+            let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            entry.target = self
+            entry.isEnabled = enabled
+            return entry
+        }
+        menu.addItem(item(coordinator.state.isPlaying ? "Pause" : "Play", #selector(menuPlayPause), enabled: hasSource))
+        menu.addItem(item("Next Track", #selector(menuNext), enabled: hasSource))
+        menu.addItem(item("Previous Track", #selector(menuPrevious), enabled: hasSource))
+        menu.addItem(.separator())
+
+        let sourceTitle = NSMenuItem(title: "Source", action: nil, keyEquivalent: "")
+        let sourceMenu = NSMenu(title: "Source")
+        let auto = NSMenuItem(title: "Auto (priority)", action: #selector(sourceChosen(_:)), keyEquivalent: "")
+        auto.target = self
+        auto.representedObject = ""
+        auto.state = settings.preferredSourceID == nil ? .on : .off
+        sourceMenu.addItem(auto)
+        for id in SourceID.allCases where isSourceEnabled(id) {
+            let entry = NSMenuItem(title: id.displayName, action: #selector(sourceChosen(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = id.rawValue
+            entry.state = settings.preferredSourceID == id ? .on : .off
+            sourceMenu.addItem(entry)
+        }
+        sourceTitle.submenu = sourceMenu
+        menu.addItem(sourceTitle)
+
+        let outputTitle = NSMenuItem(title: "Output", action: nil, keyEquivalent: "")
+        let outputMenu = NSMenu(title: "Output")
+        let current = AudioOutputDevices.currentID
+        for device in AudioOutputDevices.outputs() {
+            let entry = NSMenuItem(title: device.name, action: #selector(outputDeviceChosen(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = NSNumber(value: device.id)
+            entry.state = device.id == current ? .on : .off
+            outputMenu.addItem(entry)
+        }
+        outputTitle.submenu = outputMenu
+        menu.addItem(outputTitle)
+
+        let sleepTitle = NSMenuItem(title: "Sleep timer", action: nil, keyEquivalent: "")
+        let sleepMenu = NSMenu(title: "Sleep timer")
+        for (label, minutes) in [("Off", 0), ("15 minutes", 15), ("30 minutes", 30), ("60 minutes", 60), ("End of track", -1)] {
+            let entry = NSMenuItem(title: label, action: #selector(sleepChosen(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = NSNumber(value: minutes)
+            entry.state = sleepMinutesSelected == minutes ? .on : .off
+            sleepMenu.addItem(entry)
+        }
+        sleepTitle.submenu = sleepMenu
+        menu.addItem(sleepTitle)
+
+        menu.addItem(.separator())
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        let quitItem = NSMenuItem(title: "Quit MenuBarPlayer", action: #selector(menuQuitApp), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+    }
+
+    @objc private func menuPlayPause() { coordinator.send(.playPause) }
+    @objc private func menuNext() { coordinator.send(.next) }
+    @objc private func menuPrevious() { coordinator.send(.previous) }
+
+    @objc private func sleepChosen(_ sender: NSMenuItem) {
+        let minutes = (sender.representedObject as? NSNumber)?.intValue ?? 0
+        armSleep(minutes: minutes)
+    }
+
+    private func armSleep(minutes: Int) {
+        sleepTimer?.invalidate()
+        sleepTimer = nil
+        sleepEndOfTrackArmed = false
+        sleepMinutesSelected = minutes
+        if minutes > 0 {
+            sleepTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(minutes * 60), repeats: false) { [weak self] _ in
+                Task { @MainActor in self?.pauseForSleep() }
+            }
+        } else if minutes == -1 {
+            sleepEndOfTrackArmed = true
+        }
+    }
+
+    private func pauseForSleep() {
+        coordinator.send(.pause)
+        sleepTimer?.invalidate()
+        sleepTimer = nil
+        sleepEndOfTrackArmed = false
+        sleepMinutesSelected = 0
+    }
+
+    private func noteTrackIdentityForSleep() {
+        guard let track = coordinator.state.track else {
+            lastTrackIdentity = nil
+            return
+        }
+        let key = track.title + "|" + track.artist + "|" + track.album
+        defer { lastTrackIdentity = key }
+        guard let previous = lastTrackIdentity, previous != key else { return }
+        if sleepEndOfTrackArmed { pauseForSleep() }
+    }
+
+    private func noteTrackIdentityForNotification() {
+        guard let track = coordinator.state.track else {
+            lastNotifiedIdentity = nil
+            return
+        }
+        let key = track.title + "|" + track.artist + "|" + track.album
+        let previous = lastNotifiedIdentity
+        defer { lastNotifiedIdentity = key }
+        guard settings.notificationsEnabled, let previous, previous != key else { return }
+        postTrackNotification(track: track)
+    }
+
+    private func postTrackNotification(track: Track) {
+        let content = UNMutableNotificationContent()
+        content.title = track.title
+        content.body = [track.album, track.artist]
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " — ")
+        content.sound = .default
+        let center = UNUserNotificationCenter.current()
+        let requestID = "track-change"
+        // Local artwork attaches immediately; remote art upgrades below.
+        if let url = track.artworkURL, url.isFileURL, FileManager.default.fileExists(atPath: url.path),
+           let attachment = try? UNNotificationAttachment(identifier: "art", url: url) {
+            content.attachments = [attachment]
+        }
+        Task { try? await center.add(UNNotificationRequest(identifier: requestID, content: content, trigger: nil)) }
+        guard let url = track.artworkURL, !url.isFileURL else { return }
+        Task { @MainActor in
+            guard let image = await ArtworkStore.shared.image(for: url),
+                  let tiff = image.tiffRepresentation,
+                  let rep = NSBitmapImageRep(data: tiff),
+                  let png = rep.representation(using: .png, properties: [:]) else { return }
+            let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("mbp-notif-art.png")
+            guard (try? png.write(to: fileURL, options: .atomic)) != nil,
+                  let attachment = try? UNNotificationAttachment(identifier: "art", url: fileURL) else { return }
+            content.attachments = [attachment]
+            try? await center.add(UNNotificationRequest(identifier: requestID, content: content, trigger: nil))
+        }
+    }
+
     private func getPopover() -> NSPopover {
         if let popover { return popover }
         let popover = NSPopover()
@@ -866,6 +1025,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.updateHoverToolTip()
                     self.updatePopoverTint()
                     self.updateVisualizerArtworkTint()
+                    self.noteTrackIdentityForSleep()
+                    self.noteTrackIdentityForNotification()
                 }
             }
             .store(in: &cancellables)
@@ -963,6 +1124,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.vizArtComputed = false
                     self.updateVisualizerArtworkTint()
                 }
+            }
+            .store(in: &cancellables)
+
+        settings.$notificationsEnabled
+            .dropFirst()
+            .sink { enabled in
+                guard enabled else { return }
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
             }
             .store(in: &cancellables)
     }

@@ -11,6 +11,8 @@ All notable changes to MenuBarPlayer are documented here.
 - Menu bar title width slider (Settings > Menu Bar).
 - Menu bar click action choice (Settings > Behavior): open popover, play/pause, or open the source app.
 - Scrolling on the menu bar item changes system volume (Settings > Behavior, on by default).
+- Expanded right-click menu on the menu bar item: Play/Pause, Next/Previous, Source and Output pickers, and a sleep timer (15/30/60 minutes or end of track).
+- Optional track-change notifications (Settings > Behavior), with album cover when artwork is available.
 
 ## [1.1.0] - 2026-12-14
 
