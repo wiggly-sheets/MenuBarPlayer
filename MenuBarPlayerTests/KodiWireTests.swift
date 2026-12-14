@@ -74,3 +74,13 @@ struct KodiWireTests {
         #expect(KodiWire.state(properties: properties, item: remoteItem)?.track?.localPath == nil)
     }
 }
+
+@Suite("Kodi artwork")
+struct KodiArtworkTests {
+    @Test func artworkURLDecodesImageScheme() {
+        let item: [String: Any] = ["title": "Song", "art": ["thumb": "image://http%3A%2F%2Fhost%2Fimg.jpg"] as [String: Any]]
+        #expect(KodiWire.state(properties: [:], item: item)?.track?.artworkURL?.absoluteString == "http://host/img.jpg")
+        let httpItem: [String: Any] = ["title": "Song", "art": ["thumb": "https://host/cover.jpg"] as [String: Any]]
+        #expect(KodiWire.state(properties: [:], item: httpItem)?.track?.artworkURL?.absoluteString == "https://host/cover.jpg")
+    }
+}

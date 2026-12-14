@@ -55,7 +55,20 @@ enum EmbyWire {
         }
     }
 
-    static func state(session: JSONDict, now: Date = Date()) -> PlaybackState? {
+    static func artworkURL(session: JSONDict, baseURL: String, token: String?) -> URL? {
+        guard let token, !token.isEmpty,
+              let item = session["NowPlayingItem"] as? JSONDict,
+              let id = item["Id"] as? String, !id.isEmpty else { return nil }
+        let trimmed = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
+        var url = "\(trimmed)/Items/\(id)/Images/Primary"
+        if let tags = item["ImageTags"] as? JSONDict, let tag = tags["Primary"] as? String, !tag.isEmpty {
+            url += "?tag=\(tag)"
+        }
+        url += (url.contains("?") ? "&" : "?") + "api_key=\(token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token)"
+        return URL(string: url)
+    }
+
+    static func state(session: JSONDict, now: Date = Date(), artworkURL: URL? = nil) -> PlaybackState? {
         guard let item = session["NowPlayingItem"] as? JSONDict,
               let title = string(item, "Name") else { return nil }
         let playState = session["PlayState"] as? JSONDict ?? [:]
@@ -83,7 +96,7 @@ enum EmbyWire {
                 artist: artistName(item),
                 album: string(item, "Album") ?? "",
                 duration: (duration ?? 0) > 0 ? duration : nil,
-                artworkURL: nil),
+                artworkURL: artworkURL),
             status: paused ? .paused : .playing,
             position: ticksToSeconds(playState["PositionTicks"]) ?? 0,
             updatedAt: now,
@@ -421,7 +434,7 @@ final class EmbySource: PlaybackSource {
             self.lastIsPaused = (playState?["IsPaused"] as? NSNumber)?.boolValue
             self.supported = EmbyWire.supportedCommands(session)
             self.reportError(nil)
-            self.publish(EmbyWire.state(session: session))
+            self.publish(EmbyWire.state(session: session, artworkURL: EmbyWire.artworkURL(session: session, baseURL: baseURL, token: EmbyKeychain.token())))
         }
     }
 

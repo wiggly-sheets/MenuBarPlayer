@@ -45,6 +45,7 @@ All notable changes to MenuBarPlayer are documented here.
 ### Fixed
 
 - Plexamp now shows cover art when it is the active source: the artwork URL is built from the entry art path, the server address in the timeline, and the user's token read at runtime from Plexamp storage.
+- Jellyfin, Emby and Kodi now show cover art: Jellyfin/Emby build the primary-image URL from the item id and the stored access token, and Kodi decodes the thumb returned by Player.GetItem.
 - Seek bar styles swapped: Blocks now draws the dense mirrored bars, and Waveform (renamed from Smooth waveform) draws a seamless smoothed envelope with no blockiness or separation.
 - Local file paths for waveform precompute are now resolved centrally (configured music folders, mounted volumes, home folders, Spotlight fallback), so relative-path sources populate the full waveform without source-specific hardcoding.
 - Waveform seek bar styles now draw dense mirrored bars like the reference player, and peaks pre-populate from the local file on track change for every source that provides a path (including MPD relative paths resolved via the mpd.conf music_directory or mounted volumes, and JRiver filenames).

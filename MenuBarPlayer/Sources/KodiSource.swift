@@ -25,6 +25,19 @@ enum KodiWire {
         return nil
     }
 
+    static func kodiArtworkURL(_ item: JSONDict) -> URL? {
+        guard let art = item["art"] as? JSONDict,
+              let thumb = art["thumb"] as? String, !thumb.isEmpty else { return nil }
+        if thumb.hasPrefix("http://") || thumb.hasPrefix("https://") { return URL(string: thumb) }
+        if thumb.hasPrefix("image://") {
+            let rest = String(thumb.dropFirst(8))
+            let decoded = rest.removingPercentEncoding ?? rest
+            if decoded.hasPrefix("http://") || decoded.hasPrefix("https://") { return URL(string: decoded) }
+            if decoded.hasPrefix("/") { return URL(fileURLWithPath: decoded) }
+        }
+        return nil
+    }
+
     static func state(properties: JSONDict, item: JSONDict, now: Date = Date()) -> PlaybackState? {
         let title = (item["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             ?? (item["label"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -47,7 +60,7 @@ enum KodiWire {
                 artist: stringList(item["artist"]),
                 album: stringList(item["album"]),
                 duration: (duration ?? 0) > 0 ? duration : nil,
-                artworkURL: nil,
+                artworkURL: kodiArtworkURL(item),
                 localPath: (item["file"] as? String).flatMap { $0.hasPrefix("/") ? $0 : nil }),
             status: speed != 0 ? .playing : .paused,
             position: timeToSeconds(properties["time"]) ?? 0,
@@ -282,7 +295,7 @@ final class KodiSource: PlaybackSource {
             ]) as? KodiWire.JSONDict,
                   let item = await self.rpc("Player.GetItem", params: [
                       "playerid": playerID,
-                      "properties": ["title", "artist", "album", "duration", "file"],
+                      "properties": ["title", "artist", "album", "duration", "file", "art"],
                   ]) as? KodiWire.JSONDict else {
                 guard self.running, self.generation == gen else { return }
                 self.publish(nil)

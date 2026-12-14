@@ -102,3 +102,13 @@ struct JellyfinWireTests {
         #expect(JellyfinWire.ticksToSeconds(nil) == nil)
     }
 }
+
+@Suite("Jellyfin artwork")
+struct JellyfinArtworkTests {
+    @Test func artworkURLUsesItemIDTagAndToken() {
+        let session: [String: Any] = ["NowPlayingItem": ["Name": "Song", "Id": "item42", "ImageTags": ["Primary": "tag123"]] as [String: Any]]
+        let url = JellyfinWire.artworkURL(session: session, baseURL: "http://127.0.0.1:8096/", token: "TEST")
+        #expect(url?.absoluteString == "http://127.0.0.1:8096/Items/item42/Images/Primary?tag=tag123&api_key=TEST")
+        #expect(JellyfinWire.artworkURL(session: session, baseURL: "http://127.0.0.1:8096", token: nil) == nil)
+    }
+}
