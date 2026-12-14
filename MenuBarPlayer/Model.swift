@@ -136,6 +136,7 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
     case mpv
     case vlc
     case jellyfin
+    case plexamp
 
     var id: String { rawValue }
 
@@ -148,6 +149,7 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         case .mpv: "mpv"
         case .vlc: "VLC"
         case .jellyfin: "Jellyfin"
+        case .plexamp: "Plexamp"
         }
     }
 
@@ -160,6 +162,7 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         case .mpv: "play.rectangle.on.rectangle"
         case .vlc: "cone"
         case .jellyfin: "tv"
+        case .plexamp: "play.circle.fill"
         }
     }
 }

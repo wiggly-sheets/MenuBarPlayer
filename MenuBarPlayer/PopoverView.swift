@@ -231,6 +231,7 @@ struct PopoverView: View {
         case .mpv: return settings.mpvEnabled
         case .vlc: return settings.vlcEnabled
         case .jellyfin: return settings.jellyfinEnabled
+        case .plexamp: return settings.plexampEnabled
         }
     }
 

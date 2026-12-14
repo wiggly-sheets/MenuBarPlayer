@@ -64,6 +64,9 @@ to reach Settings while it is hidden.
   and an access token (created in Jellyfin). Now playing, shuffle, repeat
   and queue browsing; queue rows are display-only because Jellyfin cannot
   jump to a queue position.
+- **Plexamp** over its Companion API on this Mac (127.0.0.1:32500, no token):
+  now playing, shuffle, repeat and queue with click-to-jump. Queue details
+  are read from Plexamp's local PlayQueue file.
 
 A playback coordinator picks the active session: a playing source wins over a
 paused one, a paused one over a stopped one, and the newest update wins a

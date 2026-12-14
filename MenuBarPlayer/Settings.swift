@@ -34,6 +34,7 @@ final class AppSettings: ObservableObject {
         static let vlcPort = "vlcPort"
         static let jellyfinEnabled = "jellyfinEnabled"
         static let jellyfinBaseURL = "jellyfinBaseURL"
+        static let plexampEnabled = "plexampEnabled"
         static let spotifyAppPath = "spotifyAppPath"
         static let preferredSource = "preferredSource"
         static let popoverMaterial = "popoverMaterial"
@@ -161,6 +162,7 @@ final class AppSettings: ObservableObject {
     @Published var vlcPort: Int { didSet { defaults.set(vlcPort, forKey: Key.vlcPort) } }
     @Published var jellyfinEnabled: Bool { didSet { defaults.set(jellyfinEnabled, forKey: Key.jellyfinEnabled) } }
     @Published var jellyfinBaseURL: String { didSet { defaults.set(jellyfinBaseURL, forKey: Key.jellyfinBaseURL) } }
+    @Published var plexampEnabled: Bool { didSet { defaults.set(plexampEnabled, forKey: Key.plexampEnabled) } }
     @Published var spotifyAppPath: String { didSet { defaults.set(spotifyAppPath, forKey: Key.spotifyAppPath) } }
     @Published var preferredSourceRaw: String { didSet { defaults.set(preferredSourceRaw, forKey: Key.preferredSource) } }
     @Published var popoverMaterial: PopoverMaterial { didSet { defaults.set(popoverMaterial.rawValue, forKey: Key.popoverMaterial) } }
@@ -216,7 +218,7 @@ final class AppSettings: ObservableObject {
     }
 
     static func parsePriority(_ raw: String?) -> [SourceID] {
-        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin]
+        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin, .plexamp]
         guard let raw, !raw.isEmpty else { return fallback }
         var parsed = raw.split(separator: ",").compactMap { SourceID(rawValue: String($0)) }
         for id in fallback where !parsed.contains(id) { parsed.append(id) }
@@ -274,6 +276,7 @@ final class AppSettings: ObservableObject {
             Key.vlcPort: 8080,
             Key.jellyfinEnabled: false,
             Key.jellyfinBaseURL: "http://127.0.0.1:8096",
+            Key.plexampEnabled: false,
             Key.spotifyAppPath: "",
             Key.preferredSource: "",
             Key.popoverMaterial: PopoverMaterial.glass.rawValue,
@@ -338,6 +341,7 @@ final class AppSettings: ObservableObject {
         vlcPort = defaults.integer(forKey: Key.vlcPort)
         jellyfinEnabled = defaults.bool(forKey: Key.jellyfinEnabled)
         jellyfinBaseURL = defaults.string(forKey: Key.jellyfinBaseURL) ?? "http://127.0.0.1:8096"
+        plexampEnabled = defaults.bool(forKey: Key.plexampEnabled)
         spotifyAppPath = defaults.string(forKey: Key.spotifyAppPath) ?? ""
         preferredSourceRaw = defaults.string(forKey: Key.preferredSource) ?? ""
         popoverMaterial = PopoverMaterial(rawValue: defaults.string(forKey: Key.popoverMaterial) ?? "") ?? .glass

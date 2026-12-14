@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var currentMPVConfig = ""
     private var currentVLCConfig = ""
     private var currentJellyfinConfig = ""
+    private var currentPlexampConfig = ""
     private var keyMonitor: Any?
     private var controlFrames: [String: CGRect] = [:]
     private var popoverFrames: [String: CGRect] = [:]
@@ -691,6 +692,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .mpv: return settings.mpvEnabled
         case .vlc: return settings.vlcEnabled
         case .jellyfin: return settings.jellyfinEnabled
+        case .plexamp: return settings.plexampEnabled
         }
     }
     /// Adaptive tint: surface tinted from the album cover. Translucent
@@ -1142,6 +1144,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
+        settings.$plexampEnabled
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
         settings.$popoverQueuePage
             .dropFirst()
             .sink { [weak self] _ in
@@ -1307,6 +1316,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if coordinator.isAttached(.jellyfin) {
             coordinator.detach(.jellyfin)
             currentJellyfinConfig = ""
+        }
+        if settings.plexampEnabled {
+            if !coordinator.isAttached(.plexamp) {
+                coordinator.attach(PlexampSource())
+                currentPlexampConfig = "local"
+            }
+        } else if coordinator.isAttached(.plexamp) {
+            coordinator.detach(.plexamp)
+            currentPlexampConfig = ""
         }
     }
 
