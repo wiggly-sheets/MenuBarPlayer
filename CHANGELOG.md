@@ -33,7 +33,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Queue button greys out unless the current player can actually show a queue (e.g. Plexamp); an attached-but-idle MPD no longer enables it.
 - Popover controls row: click a chip to show/hide it, drag chips to reorder (greyed when hidden).
 - Popover transport row scales down so all controls fit when many are enabled.
-- Queue panel shows shuffle/repeat mode icons instead of text captions.
+- Queue panel shows shuffle/repeat mode icons on the current track row.
 - MPD repeat-one now enables repeat as well as single, so the current track actually loops at song end (manual skip still advances, by MPD design).
 - Spotify and Apple Music scripts time out after 5 seconds instead of wedging the source queue when an app hangs.
 - MediaRemote helper process is terminated when its source is deallocated.

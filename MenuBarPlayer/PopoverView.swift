@@ -448,24 +448,6 @@ struct PopoverView: View {
                 Text("Queue is empty.")
                     .foregroundStyle(.secondary)
             } else {
-                if coordinator.state.shuffle == true || (coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off) {
-                    HStack(spacing: 10) {
-                        if coordinator.state.shuffle == true {
-                            Image(systemName: "shuffle")
-                                .accessibilityLabel("Shuffle on")
-                        }
-                        if coordinator.state.repeatMode == .one {
-                            Image(systemName: "repeat.1")
-                                .accessibilityLabel("Repeat one")
-                        } else if coordinator.state.repeatMode == .all {
-                            Image(systemName: "repeat")
-                                .accessibilityLabel("Repeat all")
-                        }
-                    }
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
                 ForEach(queueItems) { item in
                     HStack(spacing: 8) {
                         if item.isCurrent {
@@ -482,6 +464,24 @@ struct PopoverView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
+                        }
+                        if item.isCurrent && (coordinator.state.shuffle == true || (coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off)) {
+                            Spacer()
+                            HStack(spacing: 8) {
+                                if coordinator.state.shuffle == true {
+                                    Image(systemName: "shuffle")
+                                        .accessibilityLabel("Shuffle on")
+                                }
+                                if coordinator.state.repeatMode == .one {
+                                    Image(systemName: "repeat.1")
+                                        .accessibilityLabel("Repeat one")
+                                } else if coordinator.state.repeatMode == .all {
+                                    Image(systemName: "repeat")
+                                        .accessibilityLabel("Repeat all")
+                                }
+                            }
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
