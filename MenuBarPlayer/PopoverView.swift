@@ -316,9 +316,20 @@ struct PopoverView: View {
     }
 
     private var transportView: some View {
-        HStack(spacing: 28) {
-            ForEach(visibleControls, id: \.self) { control in
-                controlButton(control)
+        let controls = visibleControls
+        let count = controls.count
+        // Scale sizes and spacing down as more controls are shown so the
+        // whole row fits the 312pt between the popover's 24pt margins;
+        // the default three-control look is unchanged.
+        let playSize: CGFloat = count <= 5 ? 40 : 32
+        let otherFrame: CGFloat = count <= 5 ? 28 : 24
+        let glyph: CGFloat = count <= 5 ? 22 : 18
+        let smallGlyph: CGFloat = count <= 5 ? 20 : 17
+        let framesTotal = controls.reduce(CGFloat(0)) { $0 + ($1 == .playPause ? playSize : otherFrame) }
+        let spacing: CGFloat = count > 1 ? min(28, max(8, (312 - framesTotal) / CGFloat(count - 1))) : 28
+        return HStack(spacing: spacing) {
+            ForEach(controls, id: \.self) { control in
+                controlButton(control, playSize: playSize, otherFrame: otherFrame, glyph: glyph, smallGlyph: smallGlyph)
             }
         }
         .disabled(coordinator.activeSource == nil)
@@ -326,12 +337,12 @@ struct PopoverView: View {
     }
 
     @ViewBuilder
-    private func controlButton(_ control: TransportControl) -> some View {
+    private func controlButton(_ control: TransportControl, playSize: CGFloat, otherFrame: CGFloat, glyph: CGFloat, smallGlyph: CGFloat) -> some View {
         switch control {
         case .previous:
             Button { coordinator.send(.previous) } label: {
-                Image(systemName: "backward.fill").font(.system(size: 22))
-                    .frame(width: 28, height: 28)
+                Image(systemName: "backward.fill").font(.system(size: glyph))
+                    .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
             .help("Previous")
@@ -340,7 +351,7 @@ struct PopoverView: View {
         case .playPause:
             Button { coordinator.send(.playPause) } label: {
                 Image(systemName: coordinator.state.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 40))
+                    .font(.system(size: playSize))
             }
             .buttonStyle(.plain)
             .help(coordinator.state.isPlaying ? "Pause" : "Play")
@@ -348,8 +359,8 @@ struct PopoverView: View {
             .background(popFrameReader("ctl-" + control.rawValue))
         case .next:
             Button { coordinator.send(.next) } label: {
-                Image(systemName: "forward.fill").font(.system(size: 22))
-                    .frame(width: 28, height: 28)
+                Image(systemName: "forward.fill").font(.system(size: glyph))
+                    .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
             .help("Next")
@@ -357,8 +368,8 @@ struct PopoverView: View {
             .background(popFrameReader("ctl-" + control.rawValue))
         case .skipBack:
             Button { coordinator.send(.seekRelative(-10)) } label: {
-                Image(systemName: "gobackward.10").font(.system(size: 22))
-                    .frame(width: 28, height: 28)
+                Image(systemName: "gobackward.10").font(.system(size: glyph))
+                    .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
             .help("Skip back 10 seconds")
@@ -366,8 +377,8 @@ struct PopoverView: View {
             .background(popFrameReader("ctl-" + control.rawValue))
         case .skipForward:
             Button { coordinator.send(.seekRelative(10)) } label: {
-                Image(systemName: "goforward.10").font(.system(size: 22))
-                    .frame(width: 28, height: 28)
+                Image(systemName: "goforward.10").font(.system(size: glyph))
+                    .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
             .help("Skip forward 10 seconds")
@@ -375,8 +386,8 @@ struct PopoverView: View {
             .background(popFrameReader("ctl-" + control.rawValue))
         case .shuffle:
             Button { if let on = coordinator.state.shuffle { coordinator.send(.setShuffle(!on)) } } label: {
-                Image(systemName: "shuffle").font(.system(size: 20))
-                    .frame(width: 28, height: 28)
+                Image(systemName: "shuffle").font(.system(size: smallGlyph))
+                    .frame(width: otherFrame, height: otherFrame)
                     .foregroundStyle(coordinator.state.shuffle == true ? Color.accentColor : Color.secondary)
             }
             .buttonStyle(.plain)
@@ -389,8 +400,8 @@ struct PopoverView: View {
                 let cur = coordinator.state.repeatMode ?? .off
                 coordinator.send(.setRepeat(cur == .off ? .all : cur == .all ? .one : .off))
             } label: {
-                Image(systemName: coordinator.state.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: 20))
-                    .frame(width: 28, height: 28)
+                Image(systemName: coordinator.state.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: smallGlyph))
+                    .frame(width: otherFrame, height: otherFrame)
                     .foregroundStyle(coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off ? Color.accentColor : Color.secondary)
             }
             .buttonStyle(.plain)
@@ -400,8 +411,8 @@ struct PopoverView: View {
             .background(popFrameReader("ctl-" + control.rawValue))
         case .queue:
             Button { } label: {
-                Image(systemName: "list.bullet").font(.system(size: 20))
-                    .frame(width: 28, height: 28)
+                Image(systemName: "list.bullet").font(.system(size: smallGlyph))
+                    .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
             .disabled(!coordinator.activeQueueAvailable)
