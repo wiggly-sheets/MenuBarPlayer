@@ -18,6 +18,7 @@ final class AppSettings: ObservableObject {
         static let popoverControls = "popoverControls"
         static let hiddenPopoverControls = "hiddenPopoverControls"
         static let sourcePriority = "sourcePriority"
+    static let sourcePriorityEnabled = "sourcePriorityEnabled"
         static let autoHide = "autoHideWhenIdle"
         static let spotifyEnabled = "spotifyEnabled"
         static let musicEnabled = "musicEnabled"
@@ -76,6 +77,7 @@ final class AppSettings: ObservableObject {
     @Published var popoverControls: [TransportControl] { didSet { defaults.set(popoverControls.map(\.rawValue).joined(separator: ","), forKey: Key.popoverControls) } }
     @Published var hiddenPopoverControls: [TransportControl] { didSet { defaults.set(hiddenPopoverControls.map(\.rawValue).joined(separator: ","), forKey: Key.hiddenPopoverControls) } }
     @Published var sourcePriority: [SourceID] { didSet { defaults.set(sourcePriority.map(\.rawValue).joined(separator: ","), forKey: Key.sourcePriority) } }
+    @Published var sourcePriorityEnabled: Bool { didSet { defaults.set(sourcePriorityEnabled, forKey: Key.sourcePriorityEnabled) } }
     @Published var titleWidth: Int { didSet { defaults.set(titleWidth, forKey: Key.titleWidth) } }
     @Published var timeDisplayMode: TimeDisplayMode { didSet { defaults.set(timeDisplayMode.rawValue, forKey: Key.timeDisplayMode) } }
     @Published var statusClickAction: StatusClickAction { didSet { defaults.set(statusClickAction.rawValue, forKey: Key.statusClickAction) } }
@@ -209,6 +211,7 @@ final class AppSettings: ObservableObject {
             Key.timeDisplayMode: TimeDisplayMode.elapsed.rawValue,
             Key.statusClickAction: StatusClickAction.popover.rawValue,
             Key.scrollWheelVolume: true,
+            Key.sourcePriorityEnabled: false,
             Key.notificationsEnabled: false,
             Key.autoHide: false,
             Key.spotifyEnabled: true,
@@ -257,6 +260,7 @@ final class AppSettings: ObservableObject {
         popoverControls = Self.parseControls(defaults.string(forKey: Key.popoverControls)) ?? TransportControl.allCases
         hiddenPopoverControls = Self.parseControls(defaults.string(forKey: Key.hiddenPopoverControls)) ?? [.skipBack, .skipForward, .shuffle, .toggleRepeat, .queue]
         sourcePriority = Self.parsePriority(defaults.string(forKey: Key.sourcePriority))
+        sourcePriorityEnabled = defaults.bool(forKey: Key.sourcePriorityEnabled)
         titleWidth = defaults.integer(forKey: Key.titleWidth)
         timeDisplayMode = TimeDisplayMode(rawValue: defaults.string(forKey: Key.timeDisplayMode) ?? "") ?? .elapsed
         statusClickAction = StatusClickAction(rawValue: defaults.string(forKey: Key.statusClickAction) ?? "") ?? .popover

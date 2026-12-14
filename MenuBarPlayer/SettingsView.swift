@@ -232,8 +232,9 @@ struct SettingsView: View {
 
     private var sourcesTab: some View {
         Form {
+            Toggle("Use this priority order", isOn: $settings.sourcePriorityEnabled)
             Text("Auto priority")
-                .help("In automatic mode the first source here with a session wins, playing or paused. Pinning a source in the popover overrides this.")
+                .help("Off by default: automatic mode picks the playing source (Now Playing first for Spotify/Apple Music). Turn on to make the first source here with a session win, playing or paused. Pinning a source in the popover overrides this.")
             List {
                 ForEach(Array(settings.sourcePriority.enumerated()), id: \.offset) { _, source in
                     HStack {
@@ -244,6 +245,7 @@ struct SettingsView: View {
                 .onMove { from, to in settings.sourcePriority.move(fromOffsets: from, toOffset: to) }
             }
             .frame(height: 170)
+            .disabled(!settings.sourcePriorityEnabled)
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
             sourceError(.mediaRemote)
             HStack {

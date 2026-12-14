@@ -73,6 +73,15 @@ final class Coordinator: ObservableObject {
         recompute()
     }
 
+    /// Strict priority order only applies when enabled in Settings;
+    /// otherwise automatic mode keeps the older playing-state ranking.
+    var sourcePriorityEnabled = false
+
+    func setSourcePriorityEnabled(_ enabled: Bool) {
+        sourcePriorityEnabled = enabled
+        recompute()
+    }
+
     func send(_ command: PlaybackCommand) {
         guard let activeSource, let source = sources[activeSource] else { return }
         if case .seekRelative(let delta) = command {
@@ -126,18 +135,47 @@ final class Coordinator: ObservableObject {
         if let preferredSource {
             winner = candidates.first { $0.id == preferredSource }
         } else if !candidates.isEmpty {
-            for id in sourcePriority {
-                if let candidate = candidates.first(where: { $0.id == id }) {
-                    winner = candidate
-                    break
+            if sourcePriorityEnabled {
+                for id in sourcePriority {
+                    if let candidate = candidates.first(where: { $0.id == id }) {
+                        winner = candidate
+                        break
+                    }
+                }
+                if winner == nil { winner = candidates.first }
+            } else {
+                // Now Playing is primary: a per-app Spotify/Music session only
+                // surfaces when Now Playing has no session for that app.
+                let nowPlayingBundles = Set(candidates.filter { $0.id == .mediaRemote }
+                    .compactMap { $0.state.sourceBundleIdentifier })
+                let visible = candidates.filter { candidate in
+                    switch candidate.id {
+                    case .spotify: return !nowPlayingBundles.contains("com.spotify.client")
+                    case .appleMusic: return !nowPlayingBundles.contains("com.apple.Music")
+                    case .mpd, .mediaRemote: return true
+                    }
+                }
+                let bestRank = visible.map { rank($0.state) }.max() ?? 0
+                let contenders = visible.filter { rank($0.state) == bestRank }
+                if let activeSource, let incumbent = contenders.first(where: { $0.id == activeSource }) {
+                    winner = incumbent
+                } else {
+                    winner = contenders.max { $0.state.updatedAt < $1.state.updatedAt }
                 }
             }
-            if winner == nil { winner = candidates.first }
         }
 
         let nextState = winner?.state ?? .idle
         let nextSource = winner?.id
         if state != nextState { state = nextState }
         if activeSource != nextSource { activeSource = nextSource }
+    }
+
+    private func rank(_ state: PlaybackState) -> Int {
+        switch state.status {
+        case .playing: return 2
+        case .paused: return 1
+        case .stopped: return 0
+        }
     }
 }

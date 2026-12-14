@@ -43,11 +43,26 @@ struct CoordinatorTests {
         #expect(coordinator.state.track?.title == "S")
         #expect(coordinator.activeSource == .spotify)
     }
+    @Test func priorityDisabledUsesPlayingRank() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .mpd))
+        coordinator.attach(FakeSource(id: .spotify))
+        coordinator.setSourcePriority([.mpd, .mediaRemote, .spotify, .appleMusic])
+
+        coordinator.ingest(state("S", .playing, at: 10), from: .spotify)
+        coordinator.ingest(state("M", .paused, at: 20), from: .mpd)
+
+        // Priority order is off: playing Spotify beats paused MPD.
+        #expect(coordinator.state.track?.title == "S")
+        #expect(coordinator.activeSource == .spotify)
+    }
+
     @Test func priorityHoldsEvenWhenHigherSourcePaused() {
         let coordinator = Coordinator()
         coordinator.attach(FakeSource(id: .mpd))
         coordinator.attach(FakeSource(id: .spotify))
 
+        coordinator.setSourcePriorityEnabled(true)
         coordinator.ingest(state("Old", .playing, at: 10), from: .spotify)
         coordinator.ingest(state("New", .playing, at: 20), from: .mpd)
         // Default priority puts Spotify above MPD: it holds.
@@ -65,6 +80,7 @@ struct CoordinatorTests {
         coordinator.attach(FakeSource(id: .mpd))
         coordinator.attach(FakeSource(id: .spotify))
 
+        coordinator.setSourcePriorityEnabled(true)
         coordinator.ingest(state("S", .playing, at: 10), from: .spotify)
         coordinator.ingest(state("M", .paused, at: 20), from: .mpd)
         #expect(coordinator.activeSource == .spotify)
