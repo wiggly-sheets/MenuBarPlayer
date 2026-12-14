@@ -93,23 +93,35 @@ final class Coordinator: ObservableObject {
             source.send(.seek(clamped))
             return
         }
+        if case .playAtPosition = command, !source.supportsQueueJump { return }
         source.send(command)
     }
 
-    /// Up-next queue items for the active source (MPD playlist).
-    /// Other sources have no queue API and answer empty.
+    /// Up-next queue items for the active source, via the source itself.
+    /// Sources without a queue API answer empty.
     var hasMPDSource: Bool { sources[.mpd] != nil }
 
+    /// Whether clicking a queue row jumps playback (the source honors
+    /// playAtPosition). List-only sources must not look clickable.
+    var activeQueueJumpAvailable: Bool {
+        guard let activeSource, let source = sources[activeSource] else { return false }
+        return source.supportsQueueJump
+    }
+
     func queueItems(completion: @escaping ([QueueItem]) -> Void) {
-        if activeSource == .mpd, let mpd = sources[.mpd] as? MPDSource {
-            mpd.fetchQueue(completion: completion)
+        guard let activeSource, let source = sources[activeSource] else {
+            completion([])
             return
         }
-        if activeSource == .mediaRemote, let mr = sources[.mediaRemote] as? MediaRemoteSource {
-            mr.fetchQueue(completion: completion)
-            return
-        }
-        completion([])
+        source.fetchQueue(completion: completion)
+    }
+
+    /// Forces a fresh Now Playing queue probe (used when the popover
+    /// opens, so availability does not depend on the last track change).
+    func refreshQueueProbe() {
+        guard activeSource == .mediaRemote else { return }
+        lastNPProbeIdentity = nil
+        updateQueueAvailability(nextSource: activeSource, state: state)
     }
 
     /// Bundle id of the app behind the active session, when known.
@@ -201,14 +213,16 @@ final class Coordinator: ObservableObject {
         }
         // Only the current player governs: an attached-but-inactive MPD
         // must not enable the queue button under Plexamp playback.
-        let available = (nextSource == .mpd && isAttached(.mpd))
-            || (nextSource == .mediaRemote && npQueueCapable)
+        let available = nextSource == .mediaRemote
+            ? npQueueCapable
+            : (nextSource.flatMap { sources[$0]?.supportsQueue } ?? false)
         if activeQueueAvailable != available { activeQueueAvailable = available }
     }
 
     private func refreshQueueAvailability() {
-        let available = (activeSource == .mpd && isAttached(.mpd))
-            || (activeSource == .mediaRemote && npQueueCapable)
+        let available = activeSource == .mediaRemote
+            ? npQueueCapable
+            : (activeSource.flatMap { sources[$0]?.supportsQueue } ?? false)
         if activeQueueAvailable != available { activeQueueAvailable = available }
     }
 

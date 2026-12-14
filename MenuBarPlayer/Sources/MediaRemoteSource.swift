@@ -131,6 +131,7 @@ enum MediaRemoteWire {
 /// off and on can never resurrect a stale test run, stream, or restart.
 @MainActor
 final class MediaRemoteSource: PlaybackSource {
+    var supportsQueue: Bool { true }
     let id: SourceID = .mediaRemote
     var onUpdate: ((PlaybackState?) -> Void)?
     var onError: ((String?) -> Void)?
@@ -159,6 +160,9 @@ final class MediaRemoteSource: PlaybackSource {
     private var expectedSeekDate: Date?
     private var seekSupported = false
     private var shuffleRepeatSupported = false
+    /// Last on-mode the player reported (2 albums, 3 tracks), reused when
+    /// shuffle turns back on so the player's flavour is preserved.
+    private var lastShuffleMode = 3
 
     private var helperScript: URL? {
         Bundle.main.url(forResource: "mediaremote-adapter", withExtension: "pl")
@@ -229,7 +233,7 @@ final class MediaRemoteSource: PlaybackSource {
             return
         case .setShuffle(let on):
             guard shuffleRepeatSupported else { return }
-            arguments = ["shuffle", on ? "3" : "1"]
+            arguments = ["shuffle", on ? String(lastShuffleMode) : "1"]
         case .setRepeat(let mode):
             guard shuffleRepeatSupported else { return }
             arguments = ["repeat", mode == .one ? "2" : mode == .all ? "3" : "1"]
@@ -404,6 +408,9 @@ final class MediaRemoteSource: PlaybackSource {
         lastLineDate = Date()
         seekSupported = Self.scrubbingSupported(info)
         shuffleRepeatSupported = Self.shuffleRepeatSupported(info)
+        if let mode = (info["shuffleMode"] as? NSNumber)?.intValue, mode == 2 || mode == 3 {
+            lastShuffleMode = mode
+        }
         guard let state = MediaRemoteWire.state(from: info, artworkURL: artworkURL(from: info, decode: true)) else {
             clearContinuity()
             publish(nil)

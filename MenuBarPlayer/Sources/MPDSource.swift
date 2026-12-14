@@ -9,6 +9,8 @@ import Network
 /// through onError instead of failing silently.
 @MainActor
 final class MPDSource: PlaybackSource {
+    var supportsQueue: Bool { true }
+    var supportsQueueJump: Bool { true }
     let id: SourceID = .mpd
     var onUpdate: ((PlaybackState?) -> Void)?
     var onError: ((String?) -> Void)?

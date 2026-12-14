@@ -150,7 +150,10 @@ struct PopoverView: View {
         .padding(.top, 20)
         .padding(.bottom, 10)
         .onChange(of: settings.popoverQueuePage) { _, open in
-            if open { coordinator.queueItems { queueItems = $0 } }
+            if open {
+                coordinator.refreshQueueProbe()
+                coordinator.queueItems { queueItems = $0 }
+            }
         }
         .frame(width: 360)
         .coordinateSpace(name: "popRoot")
@@ -172,7 +175,7 @@ struct PopoverView: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
-        .onAppear { resetAnchor() }
+        .onAppear { resetAnchor(); coordinator.refreshQueueProbe() }
         .onChange(of: coordinator.state.track.map { "\($0.title)|\($0.artist)|\($0.duration ?? -1)" } ?? "") { _, _ in resetAnchor() }
         .onChange(of: coordinator.state.position) { _, newPos in resyncAnchor(to: newPos) }
         .onChange(of: coordinator.state.isPlaying) { _, _ in resetAnchor() }
@@ -440,7 +443,7 @@ struct PopoverView: View {
                 Spacer()
                 Color.clear.frame(width: 44, height: 1)
             }
-            if !coordinator.hasMPDSource && coordinator.activeSource != .mediaRemote {
+            if !coordinator.activeQueueAvailable {
                 Text("Up next is not available for this source.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -486,7 +489,7 @@ struct PopoverView: View {
                     }
                     .padding(.vertical, 4)
                     .background {
-                        if !item.isCurrent {
+                        if !item.isCurrent && coordinator.activeQueueJumpAvailable {
                             popFrameReader("queue-\(item.position)")
                         }
                     }

@@ -16,10 +16,12 @@ All notable changes to MenuBarPlayer are documented here.
 - MPD server password stored in Keychain (Settings > Sources); leave blank for none.
 - Global transport hotkeys (play/pause, next, previous) with a dedicated Hotkeys settings tab; the popover shortcut moved there from Behavior.
 - Shuffle and repeat state from MPD, Spotify and Apple Music (Now Playing sources do not report it, so those controls stay disabled there).
-- Popover transport controls are editable (Settings > Popover): choose which appear and drag to reorder. Adds Skip back/forward 10 seconds, Shuffle and Repeat controls (off by default).
+- Popover transport controls are editable (Settings > Popover): choose which appear and drag to reorder. Adds Skip back/forward 10 seconds, Shuffle and Repeat controls. Shuffle, Repeat and Up Next start visible; existing installs keep their saved choice.
 - Shuffle and repeat for Now Playing sources when the player reports them (state keys or toggle commands); controls stay disabled otherwise.
-- Up next transport control (hidden by default) opens the queue panel; MPD lists its playlist (picking a track jumps playback).
+- Up next transport control opens the queue panel; MPD lists its playlist (picking a track jumps playback). Sources that can only list a queue (Now Playing) show rows that are not clickable instead of silently doing nothing.
 - Now Playing queue reading for players that publish a playback queue (Apple Music, Podcasts); single-item sources like Plexamp show the queue as empty/unavailable.
+- Now Playing shuffle turns back on in the flavour the player last reported (albums vs tracks) instead of always forcing tracks.
+- Queue availability is re-checked whenever the popover opens, so the Up Next button no longer depends on the last track change.
 - Auto source priority list (Settings > Sources): in automatic mode the first source with a session wins, playing or paused. Pinning a source in the popover still overrides. Off by default; enable in Settings > Sources.
 - Menu bar display while paused is configurable (Settings > Menu Bar): default, greyed out, app icon, or hidden.
 
