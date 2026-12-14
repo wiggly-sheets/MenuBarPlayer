@@ -96,61 +96,31 @@ struct PopoverView: View {
                 .padding(.bottom, 2)
 
             HStack(spacing: 8) {
-                Menu {
-                    Button {
-                        coordinator.setPreferredSource(nil)
-                        settings.preferredSourceRaw = ""
-                    } label: {
-                        Text(autoSourceTitle)
-                    }
-                    ForEach(SourceID.allCases, id: \.self) { sourceID in
-                        if isSourceEnabled(sourceID) {
-                            Button {
-                                coordinator.setPreferredSource(sourceID)
-                                settings.preferredSourceRaw = sourceID.rawValue
-                            } label: {
-                                Text(sourceButtonTitle(sourceID))
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: (coordinator.preferredSource ?? coordinator.activeSource ?? .mediaRemote).symbolName)
-                        Text(coordinator.preferredSource?.displayName ?? coordinator.activeSource?.displayName ?? "Auto")
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 8))
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.primary)
+                HStack(spacing: 4) {
+                    Image(systemName: (coordinator.preferredSource ?? coordinator.activeSource ?? .mediaRemote).symbolName)
+                    Text(coordinator.preferredSource?.displayName ?? coordinator.activeSource?.displayName ?? "Auto")
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 8))
                 }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.primary)
                 .menuStyle(.borderlessButton)
                 .help("Switch audio source")
                 .background(popFrameReader("popSource"))
                 if !outputDevices.isEmpty {
                     Divider()
                         .frame(height: 16)
-                    Menu {
-                        ForEach(outputDevices) { device in
-                            Button {
-                                AudioOutputDevices.setDefault(device.id)
-                                currentOutputID = device.id
-                            } label: {
-                                Text(outputButtonTitle(device))
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 2) {
-                            Image(systemName: currentOutput?.symbol ?? "speaker.fill")
-                                .font(.system(size: 11))
-                            Text(currentOutput?.name ?? "Output")
-                                .lineLimit(1)
-                                .frame(maxWidth: 120, alignment: .leading)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 8))
-                        }
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.primary)
+                    HStack(spacing: 2) {
+                        Image(systemName: currentOutput?.symbol ?? "speaker.fill")
+                            .font(.system(size: 11))
+                        Text(currentOutput?.name ?? "Output")
+                            .lineLimit(1)
+                            .frame(maxWidth: 120, alignment: .leading)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 8))
                     }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary)
                     .menuStyle(.borderlessButton)
                     .help(currentOutput?.name ?? "Switch output device")
                     .background(popFrameReader("popOutput"))
@@ -242,21 +212,12 @@ struct PopoverView: View {
         }
     }
 
-    private var autoSourceTitle: String {
-        (coordinator.preferredSource == nil ? "✓ " : "") + "Auto (priority)"
-    }
 
-    private func sourceButtonTitle(_ id: SourceID) -> String {
-        (coordinator.preferredSource == id ? "✓ " : "") + id.displayName
-    }
 
     private var currentOutput: AudioOutputDevice? {
         outputDevices.first { $0.id == currentOutputID }
     }
 
-    private func outputButtonTitle(_ device: AudioOutputDevice) -> String {
-        (currentOutputID == device.id ? "✓ " : "") + device.name
-    }
 
     private func isSourceEnabled(_ id: SourceID) -> Bool {
         switch id {

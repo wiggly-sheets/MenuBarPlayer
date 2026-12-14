@@ -34,6 +34,7 @@ All notable changes to MenuBarPlayer are documented here.
 - MPD repeat-one now enables repeat as well as single, so the current track actually loops at song end (manual skip still advances, by MPD design).
 - Spotify and Apple Music scripts time out after 5 seconds instead of wedging the source queue when an app hangs.
 - MediaRemote helper process is terminated when its source is deallocated.
+- Duplicate popover footer menus removed; the working AppKit menus remain.
 - Apple Music shuffle state now reads correctly (the shuffle enabled property).
 - Up Next panel captions note shuffle and repeat-one state for MPD.
 
