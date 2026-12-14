@@ -660,6 +660,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Wiring
 
+    private func updateHoverToolTip() {
+        guard let button = statusItem.button else { return }
+        guard !settings.showTitle, let track = coordinator.state.track else {
+            button.toolTip = nil
+            return
+        }
+        let artist = track.artist.trimmingCharacters(in: .whitespaces)
+        button.toolTip = artist.isEmpty ? track.title : "\(track.title) — \(artist)"
+    }
+
     private func observeState() {
         coordinator.$state
             .sink { [weak self] _ in
@@ -668,6 +678,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.updateVisibility()
                     self.updateSpectrumGate()
                     self.refreshWidth()
+                    self.updateHoverToolTip()
                     self.updatePopoverTint()
                     self.updateVisualizerArtworkTint()
                 }
@@ -682,6 +693,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     Task { @MainActor in
                         guard let self else { return }
                         self.refreshWidth()
+                        self.updateHoverToolTip()
                         self.updateVisibility()
                         self.updateSpectrumGate()
                     }
