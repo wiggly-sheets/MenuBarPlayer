@@ -175,10 +175,17 @@ final class AppSettings: ObservableObject {
     var menuBarTintColor: Color { tintColor(mode: menuBarTintMode, customHex: menuBarCustomHex) }
     var popoverTintColor: Color { tintColor(mode: popoverTintMode, customHex: popoverCustomHex) }
 
-    static func parseControls(_ raw: String?) -> [TransportControl]? {
+    static func parseControls(_ raw: String?, appendMissing: Bool = false) -> [TransportControl]? {
         guard let raw, !raw.isEmpty else { return nil }
         let parsed = raw.split(separator: ",").compactMap { TransportControl(rawValue: String($0)) }
-        return parsed.isEmpty ? nil : parsed
+        guard !parsed.isEmpty else { return nil }
+        var result = parsed
+        if appendMissing {
+            for control in TransportControl.allCases where !result.contains(control) {
+                result.append(control)
+            }
+        }
+        return result
     }
 
     static func parsePriority(_ raw: String?) -> [SourceID] {
@@ -260,7 +267,7 @@ final class AppSettings: ObservableObject {
             popoverVisualizer = true
         }
         popoverMarquee = defaults.bool(forKey: Key.popoverMarquee)
-        popoverControls = Self.parseControls(defaults.string(forKey: Key.popoverControls)) ?? TransportControl.allCases
+        popoverControls = Self.parseControls(defaults.string(forKey: Key.popoverControls), appendMissing: true) ?? TransportControl.allCases
         hiddenPopoverControls = Self.parseControls(defaults.string(forKey: Key.hiddenPopoverControls)) ?? [.skipBack, .skipForward, .shuffle, .toggleRepeat, .queue]
         sourcePriority = Self.parsePriority(defaults.string(forKey: Key.sourcePriority))
         sourcePriorityEnabled = defaults.bool(forKey: Key.sourcePriorityEnabled)
