@@ -124,7 +124,7 @@ struct SettingsView: View {
                 }
             }
             .disabled(!settings.menuBarVisualizer || settings.menuBarVisualizerStyle == .retro)
-            .help("Color for Spectrum, Mirror, Wave, Orbit, Scope and Pulsar; Retro keeps its green, yellow and red segments, and Aurora, Lava Lamp, Fireflies, Skyline and Vinyl keep their own colors. Cover art uses the album's dominant color. Accent follows the popover accent color.")
+            .help("Color for Spectrum, Mirror, Wave, Orbit, Scope and Pulsar; Retro keeps its green, yellow and red segments, and Aurora, Lava Lamp, Fireflies and Vinyl keep their own colors. Cover art uses the album's dominant color. Accent follows the popover accent color.")
             if settings.menuBarTintMode == .custom, settings.menuBarVisualizerStyle != .retro {
                 ColorPicker("Custom menu bar visualizer color", selection: Binding(
                     get: { AppSettings.color(fromHex: settings.menuBarCustomHex) },
@@ -208,7 +208,7 @@ struct SettingsView: View {
                 }
             }
             .disabled(!settings.popoverVisualizer || settings.popoverVisualizerStyle == .retro)
-            .help("Color for Spectrum, Mirror, Wave, Orbit, Scope and Pulsar in the popover; Retro keeps its green, yellow and red segments, and Aurora, Lava Lamp, Fireflies, Skyline and Vinyl keep their own colors.")
+            .help("Color for Spectrum, Mirror, Wave, Orbit, Scope and Pulsar in the popover; Retro keeps its green, yellow and red segments, and Aurora, Lava Lamp, Fireflies and Vinyl keep their own colors.")
             if settings.popoverTintMode == .custom, settings.popoverVisualizerStyle != .retro {
                 ColorPicker("Custom popover visualizer color", selection: Binding(
                     get: { AppSettings.color(fromHex: settings.popoverCustomHex) },
