@@ -95,6 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var currentIINAConfig = ""
     private var currentKodiConfig = ""
     private var currentJRiverConfig = ""
+    private var currentFoobarConfig = ""
+    private var currentLyrionConfig = ""
+    private var currentEmbyConfig = ""
     private var keyMonitor: Any?
     private var controlFrames: [String: CGRect] = [:]
     private var popoverFrames: [String: CGRect] = [:]
@@ -700,6 +703,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .swinsian: return settings.swinsianEnabled
         case .kodi: return settings.kodiEnabled
         case .jriver: return settings.jriverEnabled
+        case .foobar: return settings.foobarEnabled
+        case .lyrion: return settings.lyrionEnabled
+        case .emby: return settings.embyEnabled
         }
     }
     /// Adaptive tint: surface tinted from the album cover. Translucent
@@ -1224,6 +1230,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
+        settings.$foobarEnabled
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$foobarHost.combineLatest(settings.$foobarPort)
+            .dropFirst()
+            .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$lyrionEnabled
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$lyrionHost.combineLatest(settings.$lyrionPort)
+            .dropFirst()
+            .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$embyEnabled
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$embyBaseURL
+            .dropFirst()
+            .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
         settings.$popoverQueuePage
             .dropFirst()
             .sink { [weak self] _ in
@@ -1440,6 +1491,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if coordinator.isAttached(.jriver) {
             coordinator.detach(.jriver)
             currentJRiverConfig = ""
+        }
+        let foobarPort = settings.foobarPort == 0 ? 8880 : settings.foobarPort
+        let desiredFoobarConfig = "\(settings.foobarHost):\(foobarPort)"
+        if settings.foobarEnabled {
+            if coordinator.isAttached(.foobar) && currentFoobarConfig != desiredFoobarConfig {
+                coordinator.detach(.foobar)
+            }
+            if !coordinator.isAttached(.foobar) {
+                coordinator.attach(FoobarSource(host: settings.foobarHost, port: foobarPort))
+                currentFoobarConfig = desiredFoobarConfig
+            }
+        } else if coordinator.isAttached(.foobar) {
+            coordinator.detach(.foobar)
+            currentFoobarConfig = ""
+        }
+        let lyrionPort = settings.lyrionPort == 0 ? 9000 : settings.lyrionPort
+        let desiredLyrionConfig = "\(settings.lyrionHost):\(lyrionPort)"
+        if settings.lyrionEnabled {
+            if coordinator.isAttached(.lyrion) && currentLyrionConfig != desiredLyrionConfig {
+                coordinator.detach(.lyrion)
+            }
+            if !coordinator.isAttached(.lyrion) {
+                coordinator.attach(LyrionSource(host: settings.lyrionHost, port: lyrionPort))
+                currentLyrionConfig = desiredLyrionConfig
+            }
+        } else if coordinator.isAttached(.lyrion) {
+            coordinator.detach(.lyrion)
+            currentLyrionConfig = ""
+        }
+        if settings.embyEnabled {
+            let desiredEmbyConfig = settings.embyBaseURL
+            if coordinator.isAttached(.emby) && currentEmbyConfig != desiredEmbyConfig {
+                coordinator.detach(.emby)
+            }
+            if !coordinator.isAttached(.emby) {
+                coordinator.attach(EmbySource(baseURL: settings.embyBaseURL))
+                currentEmbyConfig = desiredEmbyConfig
+            }
+        } else if coordinator.isAttached(.emby) {
+            coordinator.detach(.emby)
+            currentEmbyConfig = ""
         }
     }
 

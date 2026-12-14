@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// One visualizer, four styles. Live spectrum bands when the tap runs,
+/// One visualizer, six styles. Live spectrum bands when the tap runs,
 /// synthesized motion otherwise.
 ///
 /// Drawn on a single Canvas at 60fps while playing: one layer, no

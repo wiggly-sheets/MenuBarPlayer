@@ -236,6 +236,9 @@ struct PopoverView: View {
         case .swinsian: return settings.swinsianEnabled
         case .kodi: return settings.kodiEnabled
         case .jriver: return settings.jriverEnabled
+        case .foobar: return settings.foobarEnabled
+        case .lyrion: return settings.lyrionEnabled
+        case .emby: return settings.embyEnabled
         }
     }
 

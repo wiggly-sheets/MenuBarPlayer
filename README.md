@@ -80,6 +80,19 @@ to reach Settings while it is hidden.
   shuffle, repeat and queue browsing (display-only; JRiver has no verified
   jump-to-queue-item endpoint). Enable Media Network in JRiver and set host,
   port and credentials in Settings.
+- **Beefweb** (Settings > Sources) over the Beefweb plugin's HTTP API for foobar2000 or DeaDBeeF:
+  queue with click-to-jump, shuffle and repeat. Beefweb holds shuffle and
+  repeat in a single mode, so only one shows at a time. The macOS Beefweb
+  build is pending upstream (v0.11); DeaDBeeF on macOS ships today. This
+  source is parser-tested; verify against your player.
+
+- **Lyrion** (Settings > Sources) over the Lyrion Media Server JSON-RPC API:
+  queue with click-to-jump, shuffle and repeat (including repeat one) for any
+  connected player such as Squeezelite. Set host and port in Settings.
+
+- **Emby** (Settings > Sources) over the Emby server API: queue browsing
+  (display-only), shuffle and repeat including repeat-one. Paste an API key
+  from Dashboard > Advanced > Security and the server URL in Settings.
 
 A playback coordinator picks the active session: a playing source wins over a
 paused one, a paused one over a stopped one, and the newest update wins a

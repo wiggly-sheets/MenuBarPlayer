@@ -46,6 +46,14 @@ final class AppSettings: ObservableObject {
         static let jriverHost = "jriverHost"
         static let jriverPort = "jriverPort"
         static let jriverUsername = "jriverUsername"
+        static let foobarEnabled = "foobarEnabled"
+        static let foobarHost = "foobarHost"
+        static let foobarPort = "foobarPort"
+        static let lyrionEnabled = "lyrionEnabled"
+        static let lyrionHost = "lyrionHost"
+        static let lyrionPort = "lyrionPort"
+        static let embyEnabled = "embyEnabled"
+        static let embyBaseURL = "embyBaseURL"
         static let spotifyAppPath = "spotifyAppPath"
         static let preferredSource = "preferredSource"
         static let popoverMaterial = "popoverMaterial"
@@ -240,7 +248,7 @@ final class AppSettings: ObservableObject {
     }
 
     static func parsePriority(_ raw: String?) -> [SourceID] {
-        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin, .plexamp, .iina, .swinsian, .kodi, .jriver]
+        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin, .plexamp, .iina, .swinsian, .kodi, .jriver, .foobar, .lyrion, .emby]
         guard let raw, !raw.isEmpty else { return fallback }
         var parsed = raw.split(separator: ",").compactMap { SourceID(rawValue: String($0)) }
         for id in fallback where !parsed.contains(id) { parsed.append(id) }
@@ -386,6 +394,14 @@ final class AppSettings: ObservableObject {
         jriverHost = defaults.string(forKey: Key.jriverHost) ?? "127.0.0.1"
         jriverPort = defaults.integer(forKey: Key.jriverPort)
         jriverUsername = defaults.string(forKey: Key.jriverUsername) ?? ""
+        foobarEnabled = defaults.bool(forKey: Key.foobarEnabled)
+        foobarHost = defaults.string(forKey: Key.foobarHost) ?? "127.0.0.1"
+        foobarPort = defaults.integer(forKey: Key.foobarPort)
+        lyrionEnabled = defaults.bool(forKey: Key.lyrionEnabled)
+        lyrionHost = defaults.string(forKey: Key.lyrionHost) ?? "127.0.0.1"
+        lyrionPort = defaults.integer(forKey: Key.lyrionPort)
+        embyEnabled = defaults.bool(forKey: Key.embyEnabled)
+        embyBaseURL = defaults.string(forKey: Key.embyBaseURL) ?? "http://127.0.0.1:8096"
         spotifyAppPath = defaults.string(forKey: Key.spotifyAppPath) ?? ""
         preferredSourceRaw = defaults.string(forKey: Key.preferredSource) ?? ""
         popoverMaterial = PopoverMaterial(rawValue: defaults.string(forKey: Key.popoverMaterial) ?? "") ?? .glass

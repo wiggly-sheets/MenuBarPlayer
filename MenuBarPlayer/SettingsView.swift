@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var mpdPasswordDraft = ""
     @State private var vlcPasswordDraft = ""
     @State private var jellyfinTokenDraft = ""
+    @State private var embyTokenDraft = ""
     @State private var kodiPasswordDraft = ""
     @State private var jriverPasswordDraft = ""
 
@@ -33,7 +34,7 @@ struct SettingsView: View {
         }
         .frame(width: 520)
         .onDisappear { stopShortcutRecording() }
-        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? ""; jellyfinTokenDraft = JellyfinKeychain.token() ?? ""; kodiPasswordDraft = KodiKeychain.password() ?? ""; jriverPasswordDraft = JRiverKeychain.password() ?? "" }
+        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? ""; jellyfinTokenDraft = JellyfinKeychain.token() ?? ""; kodiPasswordDraft = KodiKeychain.password() ?? ""; jriverPasswordDraft = JRiverKeychain.password() ?? ""; embyTokenDraft = EmbyKeychain.token() ?? "" }
     }
 
     private var behaviorTab: some View {
@@ -287,7 +288,7 @@ struct SettingsView: View {
                 }
                 .onMove { from, to in settings.sourcePriority.move(fromOffsets: from, toOffset: to) }
             }
-            .frame(height: 288)
+            .frame(height: 360)
             .opacity(settings.sourcePriorityEnabled ? 1 : 0.45)
             .disabled(!settings.sourcePriorityEnabled)
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
@@ -406,6 +407,34 @@ struct SettingsView: View {
                 }
             }
             sourceError(.jriver)
+            Toggle("Beefweb (foobar2000/DeaDBeeF)", isOn: $settings.foobarEnabled)
+                .help("Control foobar2000 or DeaDBeeF over the Beefweb plugin's HTTP API. Install Beefweb in your player; note the foobar2000 macOS build is still pending upstream (v0.11).")
+            if settings.foobarEnabled {
+                HStack {
+                    TextField("Host", text: $settings.foobarHost).frame(width: 160)
+                    TextField("Port", value: $settings.foobarPort, format: .number).frame(width: 70)
+                }
+            }
+            sourceError(.foobar)
+            Toggle("Lyrion", isOn: $settings.lyrionEnabled)
+                .help("Control players on a Lyrion Media Server (formerly Logitech Media Server) over its JSON-RPC API.")
+            if settings.lyrionEnabled {
+                HStack {
+                    TextField("Host", text: $settings.lyrionHost).frame(width: 160)
+                    TextField("Port", value: $settings.lyrionPort, format: .number).frame(width: 70)
+                }
+            }
+            sourceError(.lyrion)
+            Toggle("Emby", isOn: $settings.embyEnabled)
+                .help("Control playback on Emby clients over the Emby server API. Paste an API key from Dashboard > Advanced > Security.")
+            if settings.embyEnabled {
+                TextField("Server URL", text: $settings.embyBaseURL)
+                HStack {
+                    SecureField("API key", text: $embyTokenDraft)
+                    Button("Save") { _ = EmbyKeychain.save(embyTokenDraft) }
+                }
+            }
+            sourceError(.emby)
             Button("Copy diagnostics") { copyDiagnostics() }
                 .help("Copies app version, source states and toggles — paste into a bug report.")
         }
@@ -500,7 +529,7 @@ struct SettingsView: View {
         var lines = [
             "MenuBarPlayer \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")",
             ProcessInfo.processInfo.operatingSystemVersionString,
-            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled), mpv: \(settings.mpvEnabled), VLC: \(settings.vlcEnabled), Jellyfin: \(settings.jellyfinEnabled), Plexamp: \(settings.plexampEnabled), IINA: \(settings.iinaEnabled), Swinsian: \(settings.swinsianEnabled), Kodi: \(settings.kodiEnabled), JRiver: \(settings.jriverEnabled)",
+            "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled), mpv: \(settings.mpvEnabled), VLC: \(settings.vlcEnabled), Jellyfin: \(settings.jellyfinEnabled), Plexamp: \(settings.plexampEnabled), IINA: \(settings.iinaEnabled), Swinsian: \(settings.swinsianEnabled), Kodi: \(settings.kodiEnabled), JRiver: \(settings.jriverEnabled), Beefweb: \(settings.foobarEnabled), Lyrion: \(settings.lyrionEnabled), Emby: \(settings.embyEnabled)",
             "Launch at login: \(settings.launchAtLogin)",
             "Popover shortcut: \(settings.hotKeyDisplay.isEmpty ? "none" : settings.hotKeyDisplay)",
             "Play/pause shortcut: \(settings.playPauseHotKeyDisplay.isEmpty ? "none" : settings.playPauseHotKeyDisplay)",

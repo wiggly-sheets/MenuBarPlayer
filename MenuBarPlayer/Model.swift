@@ -141,6 +141,9 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
     case swinsian
     case kodi
     case jriver
+    case foobar
+    case lyrion
+    case emby
 
     var id: String { rawValue }
 
@@ -158,6 +161,9 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         case .swinsian: "Swinsian"
         case .kodi: "Kodi"
         case .jriver: "JRiver"
+        case .foobar: "Beefweb"
+        case .lyrion: "Lyrion"
+        case .emby: "Emby"
         }
     }
 
@@ -175,6 +181,9 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         case .swinsian: "music.note.list"
         case .kodi: "tv.badge.play"
         case .jriver: "music.note.tv"
+        case .foobar: "globe"
+        case .lyrion: "radio"
+        case .emby: "hifispeaker.fill"
         }
     }
 }
