@@ -151,6 +151,23 @@ final class AppleScriptSource: PlaybackSource {
         return Bundle(url: URL(fileURLWithPath: path))?.bundleIdentifier == "com.spotify.client"
     }
 
+    /// Mirrors resolveTarget's spotify routes without prompting: stored
+    /// verified path, LaunchServices lookup, then the known locations.
+    /// Reads UserDefaults directly because the auto picker writes there
+    /// behind Settings' back.
+    static var isSpotifyLocated: Bool {
+        if let stored = UserDefaults.standard.string(forKey: "spotifyAppPath"),
+           isVerifiedSpotifyPath(stored) {
+            return true
+        }
+        if NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") != nil {
+            return true
+        }
+        let files = FileManager.default
+        return ["/Applications/Spotify.app", "\(NSHomeDirectory())/Applications/Spotify.app"]
+            .contains { files.fileExists(atPath: $0) }
+    }
+
     /// Bundle-id references neither launch the app nor fail while it is
     /// idle. POSIX-file references do the opposite: they throw -1728
     /// ("Can't get application") until the app is already running,

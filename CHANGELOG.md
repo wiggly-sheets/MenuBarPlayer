@@ -10,6 +10,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Visualizer color choice in Settings: white (default), cover-art dominant color, accent color, or a custom color. Applies to Spectrum, Mirror and Wave; Retro keeps its segment colors.
 - Visualizer style and color are now set separately for the menu bar and the popover; popover visualizer controls live in Settings > Popover.
 - Now Playing is the primary route for Spotify and Apple Music playback; a per-app session only surfaces when Now Playing has no session for that app. Settings > Sources lists just Now Playing, Spotify, Apple Music and MPD.
+- Spotify location picker in Settings > Sources appears only when Spotify.app cannot be found automatically.
 
 ### Fixed
 
