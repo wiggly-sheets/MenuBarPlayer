@@ -221,11 +221,12 @@ struct VisualizerView: View {
             context.fill(Path(ellipseIn: CGRect(x: marker.x - 0.8, y: marker.y - 0.8, width: 1.6, height: 1.6)), with: .color(Color.white.opacity(0.55)))
             let holeRadius = max(1, radius * 0.09)
             context.fill(Path(ellipseIn: CGRect(x: center.x - holeRadius, y: center.y - holeRadius, width: holeRadius * 2, height: holeRadius * 2)), with: .color(discColor))
-            // Tonearm: pivot at the top-right, needle rides the record
-            // surface and sweeps slowly as the disc turns.
+            // Tonearm stays still: fixed pivot and needle rest on the
+            // record surface while the disc spins beneath it.
             let pivot = CGPoint(x: size.width - 2.5, y: 2.5)
-            let needleAngle = -2.2 + rotation * 0.12
-            let needle = CGPoint(x: center.x + cos(CGFloat(needleAngle)) * radius * 0.82, y: center.y + sin(CGFloat(needleAngle)) * radius * 0.82)
+            let needleAngle: CGFloat = -0.55
+            let needleRadius = (min(size.width, size.height) / 2 - 0.25) * 0.82
+            let needle = CGPoint(x: center.x + cos(needleAngle) * needleRadius, y: center.y + sin(needleAngle) * needleRadius)
             let counterweight = CGPoint(x: pivot.x + (pivot.x - needle.x) * 0.18, y: pivot.y + (pivot.y - needle.y) * 0.18)
             var armPath = Path()
             armPath.move(to: counterweight)
