@@ -8,8 +8,10 @@ struct SettingsView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var coordinator: Coordinator
 
-    @State private var recordingShortcut = false
+    @State private var recordingTarget: String?
     @State private var shortcutMonitor: Any?
+
+    private var recordingShortcut: Bool { recordingTarget != nil }
     @State private var mpdPasswordDraft = ""
 
     var body: some View {
@@ -20,6 +22,8 @@ struct SettingsView: View {
                 .tabItem { Label("Menu Bar", systemImage: "menubar.rectangle") }
             popoverTab
                 .tabItem { Label("Popover", systemImage: "macwindow") }
+            hotkeysTab
+                .tabItem { Label("Hotkeys", systemImage: "keyboard") }
             sourcesTab
                 .tabItem { Label("Sources", systemImage: "music.note.list") }
         }
@@ -38,7 +42,7 @@ struct SettingsView: View {
                     .foregroundStyle(.primary)
             }
             Toggle("Show menu bar item", isOn: $settings.showMenuBarItem)
-                .help("Turn off to remove the item from the menu bar entirely. Open the popover with the shortcut below instead.")
+                .help("Turn off to remove the item from the menu bar entirely. Open the popover with your shortcut in Settings > Hotkeys instead.")
             Toggle("Hide menu bar item when no track is loaded", isOn: $settings.autoHide)
                 .help("Reopen MenuBarPlayer from Finder or Launchpad to reach Settings while the item is hidden.")
             Picker("Menu bar click action", selection: $settings.statusClickAction) {
@@ -51,31 +55,6 @@ struct SettingsView: View {
                 .help("Scroll while hovering the menu bar item to change system volume.")
             Toggle("Notify on track change", isOn: $settings.notificationsEnabled)
                 .help("Posts a notification with the song and album cover when the track changes.")
-            HStack {
-                Text("Popover shortcut")
-                Spacer()
-                if recordingShortcut {
-                    Text("Press a key combination…")
-                        .foregroundStyle(.secondary)
-                    Button("Cancel") { stopShortcutRecording() }
-                } else if settings.hotKeyKeyCode >= 0 {
-                    Text(settings.hotKeyDisplay.isEmpty ? "Set" : settings.hotKeyDisplay)
-                        .foregroundStyle(.secondary)
-                    Button("Record") { startShortcutRecording() }
-                    Button("Clear") {
-                        settings.hotKeyDisplay = ""
-                        settings.hotKeyKeyCode = -1
-                    }
-                } else {
-                    Button("Record…") { startShortcutRecording() }
-                }
-            }
-            .help("Global shortcut that shows or hides the popover, even when the menu bar item is hidden. Needs a modifier key (Command, Control or Option).")
-            if let hotKeyError = settings.hotKeyError {
-                Label(hotKeyError, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-            }
         }
         .formStyle(.grouped)
     }
@@ -186,6 +165,47 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
+    private var hotkeysTab: some View {
+        Form {
+            shortcutRow(title: "Popover shortcut", target: "popover", keyCode: settings.hotKeyKeyCode, display: settings.hotKeyDisplay, help: "Global shortcut that shows or hides the popover, even when the menu bar item is hidden. Needs a modifier key (Command, Control or Option).")
+            if let hotKeyError = settings.hotKeyError {
+                Label(hotKeyError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+            }
+            if let transportHotKeyError = settings.transportHotKeyError {
+                Label(transportHotKeyError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+            }
+            shortcutRow(title: "Play / pause shortcut", target: "playPause", keyCode: settings.playPauseHotKeyKeyCode, display: settings.playPauseHotKeyDisplay, help: "Global shortcut. Needs a modifier key (Command, Control or Option).")
+            shortcutRow(title: "Next track shortcut", target: "next", keyCode: settings.nextHotKeyKeyCode, display: settings.nextHotKeyDisplay, help: "Global shortcut. Needs a modifier key (Command, Control or Option).")
+            shortcutRow(title: "Previous track shortcut", target: "previous", keyCode: settings.previousHotKeyKeyCode, display: settings.previousHotKeyDisplay, help: "Global shortcut. Needs a modifier key (Command, Control or Option).")
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private func shortcutRow(title: String, target: String, keyCode: Int, display: String, help: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if recordingTarget == target {
+                Text("Press a key combination…")
+                    .foregroundStyle(.secondary)
+                Button("Cancel") { stopShortcutRecording() }
+            } else if keyCode >= 0 {
+                Text(display.isEmpty ? "Set" : display)
+                    .foregroundStyle(.secondary)
+                Button("Record") { startShortcutRecording(target: target) }
+                Button("Clear") { clearShortcut(target: target) }
+            } else {
+                Button("Record…") { startShortcutRecording(target: target) }
+            }
+        }
+        .help(help)
+    }
+
     private var sourcesTab: some View {
         Form {
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
@@ -235,9 +255,9 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    private func startShortcutRecording() {
+    private func startShortcutRecording(target: String) {
         stopShortcutRecording()
-        recordingShortcut = true
+        recordingTarget = target
         shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { // Escape cancels
                 Task { @MainActor in stopShortcutRecording() }
@@ -251,9 +271,24 @@ struct SettingsView: View {
             if flags == .command && [12, 13, 43].contains(event.keyCode) { return event }
             let display = shortcutDisplay(flags: flags, event: event)
             Task { @MainActor in
-                settings.hotKeyModifiers = Int(flags.rawValue)
-                settings.hotKeyDisplay = display
-                settings.hotKeyKeyCode = Int(event.keyCode)
+                switch target {
+                case "playPause":
+                    settings.playPauseHotKeyModifiers = Int(flags.rawValue)
+                    settings.playPauseHotKeyDisplay = display
+                    settings.playPauseHotKeyKeyCode = Int(event.keyCode)
+                case "next":
+                    settings.nextHotKeyModifiers = Int(flags.rawValue)
+                    settings.nextHotKeyDisplay = display
+                    settings.nextHotKeyKeyCode = Int(event.keyCode)
+                case "previous":
+                    settings.previousHotKeyModifiers = Int(flags.rawValue)
+                    settings.previousHotKeyDisplay = display
+                    settings.previousHotKeyKeyCode = Int(event.keyCode)
+                default:
+                    settings.hotKeyModifiers = Int(flags.rawValue)
+                    settings.hotKeyDisplay = display
+                    settings.hotKeyKeyCode = Int(event.keyCode)
+                }
                 stopShortcutRecording()
             }
             return nil
@@ -265,7 +300,24 @@ struct SettingsView: View {
             NSEvent.removeMonitor(shortcutMonitor)
             self.shortcutMonitor = nil
         }
-        recordingShortcut = false
+        recordingTarget = nil
+    }
+
+    private func clearShortcut(target: String) {
+        switch target {
+        case "playPause":
+            settings.playPauseHotKeyDisplay = ""
+            settings.playPauseHotKeyKeyCode = -1
+        case "next":
+            settings.nextHotKeyDisplay = ""
+            settings.nextHotKeyKeyCode = -1
+        case "previous":
+            settings.previousHotKeyDisplay = ""
+            settings.previousHotKeyKeyCode = -1
+        default:
+            settings.hotKeyDisplay = ""
+            settings.hotKeyKeyCode = -1
+        }
     }
 
     private func shortcutDisplay(flags: NSEvent.ModifierFlags, event: NSEvent) -> String {
@@ -294,6 +346,9 @@ struct SettingsView: View {
             "Now Playing: \(settings.mediaRemoteEnabled), Spotify: \(settings.spotifyEnabled), Apple Music: \(settings.musicEnabled), MPD: \(settings.mpdEnabled)",
             "Launch at login: \(settings.launchAtLogin)",
             "Popover shortcut: \(settings.hotKeyDisplay.isEmpty ? "none" : settings.hotKeyDisplay)",
+            "Play/pause shortcut: \(settings.playPauseHotKeyDisplay.isEmpty ? "none" : settings.playPauseHotKeyDisplay)",
+            "Next shortcut: \(settings.nextHotKeyDisplay.isEmpty ? "none" : settings.nextHotKeyDisplay)",
+            "Previous shortcut: \(settings.previousHotKeyDisplay.isEmpty ? "none" : settings.previousHotKeyDisplay)",
         ]
         if let launchAtLoginError = settings.launchAtLoginError {
             lines.append("Launch at login error: \(launchAtLoginError)")

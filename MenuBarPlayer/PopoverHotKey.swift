@@ -1,12 +1,12 @@
 import AppKit
 import Carbon
 
-/// Global popover shortcut via Carbon RegisterEventHotKey: no Accessibility
-/// permission needed, unlike an NSEvent global monitor. One hotkey only.
+/// Global shortcuts via Carbon RegisterEventHotKey: no Accessibility
+/// permission needed, unlike an NSEvent global monitor. Multiple
+/// hotkeys keyed by id; the handler dispatches on EventHotKeyID.
 final class PopoverHotKey {
-    var onPress: (() -> Void)?
-
-    private var hotKeyRef: EventHotKeyRef?
+    private var refs: [UInt32: EventHotKeyRef] = [:]
+    private var actions: [UInt32: () -> Void] = [:]
     private var handlerRef: EventHandlerRef?
     private var installed = false
 
@@ -23,10 +23,13 @@ final class PopoverHotKey {
         guard !installed else { return }
         installed = true
         let spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let handler: EventHandlerUPP = { _, _, userData in
-            guard let userData else { return OSStatus(eventNotHandledErr) }
+        let handler: EventHandlerUPP = { _, event, userData in
+            guard let userData, let event else { return OSStatus(eventNotHandledErr) }
             let manager = Unmanaged<PopoverHotKey>.fromOpaque(userData).takeUnretainedValue()
-            manager.onPress?()
+            var hkID = EventHotKeyID()
+            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &hkID)
+            guard status == noErr else { return OSStatus(eventNotHandledErr) }
+            manager.actions[hkID.id]?()
             return noErr
         }
         var ref: EventHandlerRef?
@@ -41,33 +44,30 @@ final class PopoverHotKey {
     }
 
     @discardableResult
-    func register(keyCode: UInt32, carbonModifiers: UInt32) -> Bool {
+    func register(id: UInt32, keyCode: UInt32, carbonModifiers: UInt32, onPress: @escaping () -> Void) -> Bool {
         installHandlerIfNeeded()
-        unregisterHotKeyOnly()
+        unregister(id: id)
         guard installed else { return false }
-        let id = EventHotKeyID(signature: OSType(0x4D42_5048), id: 1) // 'MBPH'
+        let hkID = EventHotKeyID(signature: OSType(0x4D42_5048), id: id) // 'MBPH'
         var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(keyCode, carbonModifiers, id, GetEventDispatcherTarget(), 0, &ref)
-        if status == noErr {
-            hotKeyRef = ref
-            return true
-        }
-        return false
+        let status = RegisterEventHotKey(keyCode, carbonModifiers, hkID, GetEventDispatcherTarget(), 0, &ref)
+        guard status == noErr, let ref else { return false }
+        refs[id] = ref
+        actions[id] = onPress
+        return true
     }
 
-    private func unregisterHotKeyOnly() {
-        if let hotKeyRef {
-            UnregisterEventHotKey(hotKeyRef)
-            self.hotKeyRef = nil
+    func unregister(id: UInt32) {
+        if let ref = refs.removeValue(forKey: id) {
+            UnregisterEventHotKey(ref)
         }
-    }
-
-    func unregister() {
-        unregisterHotKeyOnly()
+        actions[id] = nil
     }
 
     func shutdown() {
-        unregisterHotKeyOnly()
+        for id in Array(refs.keys) {
+            unregister(id: id)
+        }
         if let handlerRef {
             RemoveEventHandler(handlerRef)
             self.handlerRef = nil

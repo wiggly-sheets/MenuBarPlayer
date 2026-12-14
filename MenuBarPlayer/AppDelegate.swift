@@ -120,10 +120,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusItem()
-        popoverHotKey.onPress = { [weak self] in
-            Task { @MainActor in self?.togglePopover() }
-        }
         applyPopoverHotKey()
+        applyTransportHotKeys()
         popoverCloseObserver = NotificationCenter.default.addObserver(
             forName: NSPopover.didCloseNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -314,16 +312,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func applyPopoverHotKey() {
         guard settings.hotKeyKeyCode >= 0 else {
-            popoverHotKey.unregister()
+            popoverHotKey.unregister(id: 1)
             settings.hotKeyError = nil
             return
         }
         let flags = NSEvent.ModifierFlags(rawValue: UInt(settings.hotKeyModifiers))
         let ok = popoverHotKey.register(
+            id: 1,
             keyCode: UInt32(settings.hotKeyKeyCode),
             carbonModifiers: PopoverHotKey.carbonModifiers(from: flags)
-        )
+        ) { [weak self] in
+            Task { @MainActor in self?.togglePopover() }
+        }
         settings.hotKeyError = ok ? nil : "That shortcut could not be registered — it may already be in use by another app."
+    }
+
+    private func applyTransportHotKeys() {
+        var failed = false
+        func apply(id: UInt32, keyCode: Int, modifiers: Int, command: PlaybackCommand) -> Bool {
+            guard keyCode >= 0 else {
+                popoverHotKey.unregister(id: id)
+                return true
+            }
+            let flags = NSEvent.ModifierFlags(rawValue: UInt(modifiers))
+            return popoverHotKey.register(id: id, keyCode: UInt32(keyCode), carbonModifiers: PopoverHotKey.carbonModifiers(from: flags)) { [weak self] in
+                Task { @MainActor in self?.coordinator.send(command) }
+            }
+        }
+        if !apply(id: 2, keyCode: settings.playPauseHotKeyKeyCode, modifiers: settings.playPauseHotKeyModifiers, command: .playPause) { failed = true }
+        if !apply(id: 3, keyCode: settings.nextHotKeyKeyCode, modifiers: settings.nextHotKeyModifiers, command: .next) { failed = true }
+        if !apply(id: 4, keyCode: settings.previousHotKeyKeyCode, modifiers: settings.previousHotKeyModifiers, command: .previous) { failed = true }
+        settings.transportHotKeyError = failed ? "A transport shortcut could not be registered — it may already be in use by another app." : nil
     }
 
     /// Transport buttons are hit-tested in AppKit because SwiftUI buttons
@@ -1074,6 +1093,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .dropFirst()
             .sink { [weak self] _ in
                 Task { @MainActor in self?.applyPopoverHotKey() }
+            }
+            .store(in: &cancellables)
+
+        settings.$playPauseHotKeyKeyCode
+            .combineLatest(settings.$nextHotKeyKeyCode)
+            .combineLatest(settings.$previousHotKeyKeyCode)
+            .combineLatest(settings.$playPauseHotKeyModifiers)
+            .combineLatest(settings.$nextHotKeyModifiers)
+            .combineLatest(settings.$previousHotKeyModifiers)
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.applyTransportHotKeys() }
             }
             .store(in: &cancellables)
 

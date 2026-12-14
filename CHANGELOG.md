@@ -14,6 +14,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Expanded right-click menu on the menu bar item: Play/Pause, Next/Previous, Source and Output pickers, and a sleep timer (15/30/60 minutes or end of track).
 - Optional track-change notifications (Settings > Behavior), with album cover when artwork is available.
 - MPD server password stored in Keychain (Settings > Sources); leave blank for none.
+- Global transport hotkeys (play/pause, next, previous) with a dedicated Hotkeys settings tab; the popover shortcut moved there from Behavior.
 
 ## [1.1.0] - 2026-12-14
 

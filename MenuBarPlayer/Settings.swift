@@ -43,6 +43,15 @@ final class AppSettings: ObservableObject {
         static let hotKeyKeyCode = "popoverHotKeyKeyCode"
         static let hotKeyModifiers = "popoverHotKeyModifiers"
         static let hotKeyDisplay = "popoverHotKeyDisplay"
+        static let playPauseHotKeyKeyCode = "playPauseHotKeyKeyCode"
+        static let playPauseHotKeyModifiers = "playPauseHotKeyModifiers"
+        static let playPauseHotKeyDisplay = "playPauseHotKeyDisplay"
+        static let nextHotKeyKeyCode = "nextHotKeyKeyCode"
+        static let nextHotKeyModifiers = "nextHotKeyModifiers"
+        static let nextHotKeyDisplay = "nextHotKeyDisplay"
+        static let previousHotKeyKeyCode = "previousHotKeyKeyCode"
+        static let previousHotKeyModifiers = "previousHotKeyModifiers"
+        static let previousHotKeyDisplay = "previousHotKeyDisplay"
         static let titleWidth = "titleWidth"
         static let timeDisplayMode = "timeDisplayMode"
         static let statusClickAction = "statusClickAction"
@@ -73,6 +82,7 @@ final class AppSettings: ObservableObject {
     private var suppressLaunchApply = false
     @Published var launchAtLoginError: String?
     @Published var hotKeyError: String?
+    @Published var transportHotKeyError: String?
     @Published var launchAtLogin: Bool {
         didSet {
             defaults.set(launchAtLogin, forKey: Key.launchAtLogin)
@@ -83,6 +93,15 @@ final class AppSettings: ObservableObject {
     @Published var hotKeyKeyCode: Int { didSet { defaults.set(hotKeyKeyCode, forKey: Key.hotKeyKeyCode) } }
     @Published var hotKeyModifiers: Int { didSet { defaults.set(hotKeyModifiers, forKey: Key.hotKeyModifiers) } }
     @Published var hotKeyDisplay: String { didSet { defaults.set(hotKeyDisplay, forKey: Key.hotKeyDisplay) } }
+    @Published var playPauseHotKeyKeyCode: Int { didSet { defaults.set(playPauseHotKeyKeyCode, forKey: Key.playPauseHotKeyKeyCode) } }
+    @Published var playPauseHotKeyModifiers: Int { didSet { defaults.set(playPauseHotKeyModifiers, forKey: Key.playPauseHotKeyModifiers) } }
+    @Published var playPauseHotKeyDisplay: String { didSet { defaults.set(playPauseHotKeyDisplay, forKey: Key.playPauseHotKeyDisplay) } }
+    @Published var nextHotKeyKeyCode: Int { didSet { defaults.set(nextHotKeyKeyCode, forKey: Key.nextHotKeyKeyCode) } }
+    @Published var nextHotKeyModifiers: Int { didSet { defaults.set(nextHotKeyModifiers, forKey: Key.nextHotKeyModifiers) } }
+    @Published var nextHotKeyDisplay: String { didSet { defaults.set(nextHotKeyDisplay, forKey: Key.nextHotKeyDisplay) } }
+    @Published var previousHotKeyKeyCode: Int { didSet { defaults.set(previousHotKeyKeyCode, forKey: Key.previousHotKeyKeyCode) } }
+    @Published var previousHotKeyModifiers: Int { didSet { defaults.set(previousHotKeyModifiers, forKey: Key.previousHotKeyModifiers) } }
+    @Published var previousHotKeyDisplay: String { didSet { defaults.set(previousHotKeyDisplay, forKey: Key.previousHotKeyDisplay) } }
 
     /// Launch at login goes through SMAppService; a failure (for example
     /// while running an unbundled debug build) leaves the toggle draft
@@ -249,6 +268,15 @@ final class AppSettings: ObservableObject {
         hotKeyKeyCode = defaults.integer(forKey: Key.hotKeyKeyCode)
         hotKeyModifiers = defaults.integer(forKey: Key.hotKeyModifiers)
         hotKeyDisplay = defaults.string(forKey: Key.hotKeyDisplay) ?? ""
+        playPauseHotKeyKeyCode = defaults.object(forKey: Key.playPauseHotKeyKeyCode) == nil ? -1 : defaults.integer(forKey: Key.playPauseHotKeyKeyCode)
+        playPauseHotKeyModifiers = defaults.integer(forKey: Key.playPauseHotKeyModifiers)
+        playPauseHotKeyDisplay = defaults.string(forKey: Key.playPauseHotKeyDisplay) ?? ""
+        nextHotKeyKeyCode = defaults.object(forKey: Key.nextHotKeyKeyCode) == nil ? -1 : defaults.integer(forKey: Key.nextHotKeyKeyCode)
+        nextHotKeyModifiers = defaults.integer(forKey: Key.nextHotKeyModifiers)
+        nextHotKeyDisplay = defaults.string(forKey: Key.nextHotKeyDisplay) ?? ""
+        previousHotKeyKeyCode = defaults.object(forKey: Key.previousHotKeyKeyCode) == nil ? -1 : defaults.integer(forKey: Key.previousHotKeyKeyCode)
+        previousHotKeyModifiers = defaults.integer(forKey: Key.previousHotKeyModifiers)
+        previousHotKeyDisplay = defaults.string(forKey: Key.previousHotKeyDisplay) ?? ""
         accentModeRaw = defaults.string(forKey: Key.accentMode) ?? "system"
         accentHex = defaults.string(forKey: Key.accentHex) ?? "0A84FF"
     }
