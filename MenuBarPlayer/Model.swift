@@ -247,7 +247,7 @@ enum SeekBarStyle: String, CaseIterable, Identifiable, Sendable {
     var displayName: String {
         switch self {
         case .flat: "Flat"
-        case .waveform: "Smooth waveform"
+        case .waveform: "Waveform"
         case .blocks: "Blocks"
         }
     }
