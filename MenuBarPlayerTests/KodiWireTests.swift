@@ -65,4 +65,12 @@ struct KodiWireTests {
         #expect(queue.map(\.isCurrent) == [false, true])
         #expect(queue[1].artist == "A2, A3")
     }
+
+    @Test func localPathFromItemFile() {
+        let properties = json("{\"speed\":1,\"repeat\":\"off\"}")
+        let item = json("{\"title\":\"Song\",\"file\":\"/music/song.mp3\"}")
+        #expect(KodiWire.state(properties: properties, item: item)?.track?.localPath == "/music/song.mp3")
+        let remoteItem = json("{\"title\":\"Song\",\"file\":\"smb://nas/music/song.mp3\"}")
+        #expect(KodiWire.state(properties: properties, item: remoteItem)?.track?.localPath == nil)
+    }
 }

@@ -40,6 +40,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 - Orbit and Scope visualizer styles (Settings > Menu Bar and Settings > Popover), inspired by retro demo-scene effects: spinning radial tunnel bars and a Lissajous oscilloscope driven by the live spectrum.
 - Seek bar style picker (Settings > Popover): Flat slider (default), Smooth waveform envelope, or Blocks. Waveform styles draw audio peaks recorded during this session's playback; sections not played yet stay flat until played through.
+- Smooth waveform and Blocks seek bar styles now show peaks precomputed by decoding the local audio file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); sources without a local file keep showing peaks recorded this session.
 ### Fixed
 
 - Auto priority list rows grey out while the priority toggle is off.

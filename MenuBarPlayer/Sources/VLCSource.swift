@@ -6,6 +6,7 @@ enum VLCWire {
         var id: Int
         var name: String
         var duration: Double?
+        var uri: String? = nil
     }
 
     static func parseStatus(_ xml: String) -> (scalars: [String: String], meta: [String: String]) {
@@ -156,7 +157,8 @@ private final class PlaylistXMLParser: NSObject, XMLParserDelegate {
             leaves.append(VLCWire.Leaf(
                 id: id,
                 name: attributeDict["name"] ?? "",
-                duration: attributeDict["duration"].flatMap(Double.init)))
+                duration: attributeDict["duration"].flatMap(Double.init),
+                uri: attributeDict["uri"]))
         }
     }
 
@@ -334,15 +336,22 @@ final class VLCSource: PlaybackSource {
             self.lastRepeat = scalars["repeat"].map { $0 == "true" }
             let currentLeafID = scalars["currentplid"].flatMap { Int($0) }
             var currentName: String?
+            var currentURI: String?
             if let playlistXML = await self.fetch("playlist.xml") {
                 let leaves = VLCWire.parsePlaylist(playlistXML)
                 self.leafIDByPosition = Dictionary(
                     uniqueKeysWithValues: leaves.enumerated().map { ($0.offset, $0.element.id) })
                 currentName = leaves.first { $0.id == currentLeafID }?.name
+                currentURI = leaves.first { $0.id == currentLeafID }?.uri
             }
             guard self.running, self.generation == gen else { return }
             self.reportError(nil)
-            self.publish(VLCWire.state(scalars: scalars, meta: meta, currentName: currentName))
+            var nextState = VLCWire.state(scalars: scalars, meta: meta, currentName: currentName)
+            if let uri = currentURI, uri.hasPrefix("file://") {
+                let stripped = String(uri.dropFirst(7))
+                nextState?.track?.localPath = stripped.removingPercentEncoding ?? stripped
+            }
+            self.publish(nextState)
         }
     }
 

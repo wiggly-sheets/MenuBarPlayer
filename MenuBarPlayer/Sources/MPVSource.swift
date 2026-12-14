@@ -79,6 +79,18 @@ enum MPVWire {
         }
     }
 
+    /// Local filesystem path for a plain path or file:// URL, else nil
+    /// (streams and network URLs have no local file to decode).
+    static func localFilePath(_ raw: String?) -> String? {
+        guard let raw, !raw.isEmpty else { return nil }
+        if raw.hasPrefix("/") { return raw }
+        if raw.hasPrefix("file://") {
+            let stripped = String(raw.dropFirst(7))
+            return stripped.removingPercentEncoding ?? stripped
+        }
+        return nil
+    }
+
     static func state(properties p: [String: Any], now: Date = Date()) -> PlaybackState? {
         let metadata = p["metadata"] as? [String: Any]
         var title = stringValue(p["media-title"]) ?? stringValue(metadata?["title"])
@@ -105,7 +117,8 @@ enum MPVWire {
                 artist: stringValue(metadata?["artist"]) ?? "",
                 album: stringValue(metadata?["album"]) ?? "",
                 duration: doubleValue(p["duration"]),
-                artworkURL: nil),
+                artworkURL: nil,
+                localPath: localFilePath(stringValue(p["path"]))),
             status: pause == false ? .playing : .paused,
             position: doubleValue(p["time-pos"]) ?? 0,
             updatedAt: now,

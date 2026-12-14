@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreAudio
 import Foundation
 import os
@@ -31,10 +32,10 @@ enum SpectrumBands {
     }
 }
 
-/// Bucketed peak recorder behind the waveform seek bar styles. Peaks are
-/// recorded from live tap audio as the track plays, so sections the user
-/// has not played yet stay flat — the shape is real playback history,
-/// never a precomputed claim about the whole file.
+/// Bucketed peaks behind the waveform seek bar styles. Two sources:
+/// peaks recorded from live tap audio as the track plays (sections not
+/// played yet stay flat — real playback history), and peaks decoded
+/// ahead from a local audio file when the source provides a path.
 enum WaveformBuckets {
     static let count = 160
 
@@ -52,6 +53,41 @@ enum WaveformBuckets {
         var updated = peaks
         updated[idx] = value
         return updated
+    }
+
+    /// Peak per bucket decoded from a local audio file. Samples a short
+    /// slice near each bucket start instead of reading the whole file,
+    /// so long tracks stay cheap. Nil when the file cannot be decoded
+    /// or yields no audio above silence.
+    static func decodePeaks(path: String) -> [Float]? {
+        guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)), file.length > 0 else { return nil }
+        let total = Int(file.length)
+        let framesPerBucket = max(1, total / count)
+        let readFrames = min(8192, framesPerBucket)
+        var peaks: [Float] = []
+        peaks.reserveCapacity(count)
+        for bucket in 0..<count {
+            let start = bucket * framesPerBucket
+            guard start < total,
+                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(readFrames)) else {
+                peaks.append(0)
+                continue
+            }
+            file.framePosition = AVAudioFramePosition(start)
+            do { try file.read(into: buffer) } catch { peaks.append(0); continue }
+            guard buffer.frameLength > 0, let channelData = buffer.floatChannelData else { peaks.append(0); continue }
+            var peak: Float = 0
+            let frames = Int(buffer.frameLength)
+            for channel in 0..<Int(buffer.format.channelCount) {
+                let samples = channelData[channel]
+                for i in 0..<frames {
+                    let value = abs(samples[i])
+                    if value > peak { peak = value }
+                }
+            }
+            peaks.append(min(peak, 1))
+        }
+        return peaks.contains { $0 > 0 } ? peaks : nil
     }
 }
 
@@ -128,6 +164,11 @@ final class SpectrumAnalyzer: ObservableObject {
     private var waveformPosition: Double = 0
     private var waveformDuration: Double?
 
+    @Published private(set) var precomputedWaveform: [Float] = []
+    @Published private(set) var precomputedTrackKey = ""
+    private var precomputeRequestedPath: String?
+    private var precomputeGeneration = 0
+
     private let logger = Logger(subsystem: "com.zm.menubarplayer", category: "spectrum")
     private let box = SampleBox()
     private var tapID = AudioObjectID(kAudioObjectUnknown)
@@ -149,9 +190,48 @@ final class SpectrumAnalyzer: ObservableObject {
             waveformTrackKey = trackKey
             waveformDuration = nil
             waveform = Array(repeating: 0, count: WaveformBuckets.count)
+            precomputedWaveform = []
+            precomputedTrackKey = trackKey
+            precomputeRequestedPath = nil
+            precomputeGeneration += 1
         }
         waveformPosition = position
         if let duration, duration > 0 { waveformDuration = duration }
+    }
+
+    /// Starts a one-off background decode of bucket peaks for a local
+    /// file. Called from the popover loop; repeats for the same
+    /// track/path are ignored, and a stale decode never publishes.
+    func preparePrecompute(trackKey: String, path: String?) {
+        guard let path, !path.isEmpty else {
+            if !trackKey.isEmpty, trackKey != precomputedTrackKey {
+                precomputedWaveform = []
+                precomputedTrackKey = trackKey
+                precomputeRequestedPath = nil
+                precomputeGeneration += 1
+            }
+            return
+        }
+        if precomputedTrackKey == trackKey, precomputeRequestedPath == path { return }
+        precomputedTrackKey = trackKey
+        precomputeRequestedPath = path
+        precomputedWaveform = []
+        precomputeGeneration += 1
+        let generation = precomputeGeneration
+        Task { @MainActor [weak self] in
+            let peaks = await Task.detached(priority: .utility) { WaveformBuckets.decodePeaks(path: path) }.value
+            guard let self, self.precomputeGeneration == generation, self.precomputedTrackKey == trackKey else { return }
+            if let peaks { self.precomputedWaveform = peaks }
+        }
+    }
+
+    /// Peaks to draw for a track: precomputed decode when available,
+    /// else peaks recorded this session.
+    func displayPeaks(trackKey: String) -> [Float] {
+        if precomputedTrackKey == trackKey, !precomputedWaveform.isEmpty {
+            return precomputedWaveform
+        }
+        return waveform
     }
 
     func start() {

@@ -88,4 +88,13 @@ struct MPVWireTests {
         #expect(MPVWire.currentIndex(playlist: noFlags, playingPos: nil, playlistPos: 1) == 1)
         #expect(MPVWire.currentIndex(playlist: noFlags, playingPos: nil, playlistPos: nil) == -1)
     }
+
+    @Test func localPathOnlyForFiles() {
+        let local = MPVWire.state(properties: ["media-title": "Song", "pause": false, "path": "/music/song.flac"])
+        #expect(local?.track?.localPath == "/music/song.flac")
+        let remote = MPVWire.state(properties: ["media-title": "Song", "pause": false, "path": "https://example.com/song.flac"])
+        #expect(remote?.track?.localPath == nil)
+        let fileURL = MPVWire.state(properties: ["media-title": "Song", "pause": false, "path": "file:///music/my%20song.flac"])
+        #expect(fileURL?.track?.localPath == "/music/my song.flac")
+    }
 }

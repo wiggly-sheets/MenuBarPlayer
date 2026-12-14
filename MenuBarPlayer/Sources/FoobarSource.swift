@@ -69,7 +69,8 @@ enum FoobarWire {
                 title: title,
                 artist: cols.count > 1 ? cols[1] : "",
                 album: cols.count > 2 ? cols[2] : "",
-                duration: duration > 0 ? duration : nil
+                duration: duration > 0 ? duration : nil,
+                localPath: cols.count > 3 && cols[3].hasPrefix("/") ? cols[3] : nil
             ),
             status: playbackState == "playing" ? .playing : .paused,
             position: double(item["position"]) ?? 0,
@@ -154,7 +155,7 @@ final class FoobarSource: PlaybackSource {
         self.port = port
     }
 
-    private var columnsQuery: String { "columns=%25title%25,%25artist%25,%25album%25" }
+    private var columnsQuery: String { "columns=%25title%25,%25artist%25,%25album%25,%25path%25" }
 
     private var unreachableMessage: String {
         "Beefweb unreachable at \(host):\(port). Install the Beefweb plugin in foobar2000 or DeaDBeeF and set host and port in Settings."

@@ -408,7 +408,11 @@ final class AppleScriptSource: PlaybackSource {
                 try
                     set rep to (song repeat as text)
                 end try
-                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeat:" & rep
+                set loc to ""
+                try
+                    set loc to POSIX path of (location of t)
+                end try
+                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeat:" & rep & linefeed & "path:" & loc
                 end timeout
             end tell
             """
@@ -435,7 +439,11 @@ final class AppleScriptSource: PlaybackSource {
                 try
                     set rs to (repeat single as text)
                 end try
-                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeatqueue:" & rq & linefeed & "repeatsingle:" & rs
+                set loc to ""
+                try
+                    set loc to (path of t as text)
+                end try
+                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeatqueue:" & rq & linefeed & "repeatsingle:" & rs & linefeed & "path:" & loc
                 end timeout
             end tell
             """
@@ -480,7 +488,8 @@ final class AppleScriptSource: PlaybackSource {
             artist: fields["artist"] ?? "",
             album: fields["album"] ?? "",
             duration: fields["duration"].flatMap(Double.init),
-            artworkURL: artwork
+            artworkURL: artwork,
+            localPath: fields["path"].flatMap { $0.hasPrefix("/") ? $0 : nil }
         )
         var state = PlaybackState(
             track: track,

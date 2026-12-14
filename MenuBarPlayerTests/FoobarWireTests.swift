@@ -63,4 +63,11 @@ struct FoobarWireTests {
         #expect(FoobarWire.currentPlaylist(in: root, playlistIndex: 0) == "p1")
         #expect(FoobarWire.currentPlaylist(in: root, playlistIndex: 5) == "p1")
     }
+
+    @Test func localPathFromFourthColumn() {
+        let json = playerJSON.replacingOccurrences(of: "\"Record\"]}", with: "\"Record\",\"/music/song.flac\"]}")
+        let state = FoobarWire.state(player: player(json), now: Date())
+        #expect(state?.track?.localPath == "/music/song.flac")
+        #expect(FoobarWire.state(player: player(), now: Date())?.track?.localPath == nil)
+    }
 }

@@ -111,7 +111,8 @@ enum MPDWire {
             artist: song["Artist"] ?? song["AlbumArtist"] ?? "",
             album: song["Album"] ?? "",
             duration: duration,
-            artworkURL: artworkURL
+            artworkURL: artworkURL,
+            localPath: song["file"].flatMap { $0.hasPrefix("/") ? $0 : nil }
         )
         return PlaybackState(
             track: track,

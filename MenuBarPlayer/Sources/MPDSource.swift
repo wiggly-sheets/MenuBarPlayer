@@ -384,6 +384,10 @@ final class MPDSource: PlaybackSource {
             fetchArtworkIfNeeded(file: file)
         }
         var state = MPDWire.state(status: status, song: song, artworkURL: file.flatMap { artCache[$0] })
+        // A file path on a remote MPD host does not exist on this Mac.
+        if host != "127.0.0.1", host != "localhost" {
+            state.track?.localPath = nil
+        }
         // Compare ignoring updatedAt: a fresh timestamp alone is not a
         // change, and must not steal arbitration from other sources.
         var comparable = state

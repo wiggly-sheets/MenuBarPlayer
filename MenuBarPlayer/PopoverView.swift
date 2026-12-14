@@ -173,6 +173,7 @@ struct PopoverView: View {
                 currentOutputID = AudioOutputDevices.currentID
                 volumeResolved = true
                 analyzer.notePlayback(trackKey: coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? "", position: coordinator.state.position, duration: coordinator.state.track?.duration)
+                analyzer.preparePrecompute(trackKey: coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? "", path: coordinator.state.track?.localPath)
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -338,7 +339,9 @@ struct PopoverView: View {
     private func waveformSeekBar(duration: Double, shown: Double) -> some View {
         GeometryReader { geo in
             let width = max(geo.size.width, 1)
-            let peaks = analyzer.waveform.isEmpty ? Array(repeating: Float(0), count: WaveformBuckets.count) : analyzer.waveform
+            let trackKey = coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? ""
+            let resolvedPeaks = analyzer.displayPeaks(trackKey: trackKey)
+            let peaks = resolvedPeaks.isEmpty ? Array(repeating: Float(0), count: WaveformBuckets.count) : resolvedPeaks
             Canvas { ctx, size in
                 let fraction = CGFloat(min(1, max(0, shown / max(duration, 0.01))))
                 if settings.seekBarStyle == .blocks {

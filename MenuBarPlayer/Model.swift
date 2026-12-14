@@ -19,6 +19,9 @@ struct Track: Equatable, Sendable {
     var album: String = ""
     var duration: TimeInterval?
     var artworkURL: URL?
+    /// Local file path when the source knows one; enables the
+    /// precomputed waveform seek bar. Nil for streamed/remote playback.
+    var localPath: String? = nil
 }
 
 struct QueueItem: Identifiable, Hashable, Sendable {

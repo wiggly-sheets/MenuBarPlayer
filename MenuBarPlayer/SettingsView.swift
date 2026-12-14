@@ -220,7 +220,7 @@ struct SettingsView: View {
                     Text(style.displayName).tag(style)
                 }
             }
-            .help("Flat is a plain slider. Smooth waveform and Blocks draw audio peaks recorded during playback in this session; sections not played yet stay flat.")
+            .help("Flat is a plain slider. Smooth waveform and Blocks draw peaks decoded from the local file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); otherwise peaks recorded during playback in this session. Sections never played stay flat for recorded peaks.")
             Picker("Accent", selection: $settings.accentModeRaw) {
                 Text("System").tag("system")
                 Text("Custom").tag("custom")
