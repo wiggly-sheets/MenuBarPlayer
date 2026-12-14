@@ -59,6 +59,7 @@ final class PopoverContainerView: NSView {
 @MainActor final class PopoverDragState: ObservableObject {
     @Published var volume: Double?
     @Published var seek: Double?
+    var preMute: Double?
 }
 
 @MainActor
@@ -375,6 +376,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if frames["popSource"]?.contains(p) == true, let container = popoverContainer {
             presentSourceMenu(with: event, in: container)
+            return
+        }
+        if frames["popMute"]?.contains(p) == true {
+            if let current = SystemVolume.current, current > 0.001 {
+                dragState.preMute = current
+                SystemVolume.set(0)
+                dragState.volume = 0
+            } else {
+                let restored = dragState.preMute ?? 0.5
+                SystemVolume.set(restored)
+                dragState.volume = restored
+            }
             return
         }
         if let frame = frames["popVolume"], frame.contains(p) {

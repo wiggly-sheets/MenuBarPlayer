@@ -200,9 +200,15 @@ struct PopoverView: View {
         Group {
             if let shownVolume = dragState.volume ?? volume {
                 HStack(spacing: 8) {
-                    Image(systemName: "speaker.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    Button {
+                    } label: {
+                        Image(systemName: shownVolume <= 0.001 ? "speaker.slash.fill" : "speaker.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(shownVolume <= 0.001 ? "Unmute" : "Mute")
+                    .background(popFrameReader("popMute"))
                     Slider(
                         value: Binding(get: { shownVolume }, set: { volume = $0 }),
                         in: 0...1
