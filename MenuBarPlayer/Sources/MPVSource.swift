@@ -121,7 +121,8 @@ enum MPVWire {
 /// commands and collects replies until all arrive or a 3s timeout hits.
 @MainActor
 final class MPVSource: PlaybackSource {
-    let id: SourceID = .mpv
+    let id: SourceID
+    private let displayName: String
     var onUpdate: ((PlaybackState?) -> Void)?
     var onError: ((String?) -> Void)?
 
@@ -144,15 +145,17 @@ final class MPVSource: PlaybackSource {
         "playlist", "playlist-count", "playlist-playing-pos", "playlist-pos",
     ]
 
-    init(socketPath: String) {
+    init(socketPath: String, id: SourceID = .mpv, displayName: String = "mpv") {
         self.socketPath = socketPath
+        self.id = id
+        self.displayName = displayName
     }
 
     func start() {
         guard timer == nil else { return }
         running = true
         if socketPath.isEmpty {
-            reportError("mpv socket path is empty. Set it in Settings.")
+            reportError("\(displayName) socket path is empty. Set it in Settings.")
             return
         }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -281,9 +284,9 @@ final class MPVSource: PlaybackSource {
 
     private func reportUnreachable() {
         if FileManager.default.fileExists(atPath: socketPath) {
-            reportError("Cannot reach mpv at \(socketPath). Is mpv still running?")
+            reportError("Cannot reach \(displayName) at \(socketPath). Is \(displayName) still running?")
         } else {
-            reportError("mpv socket not found at \(socketPath). Start mpv with --input-ipc-server=\(socketPath).")
+            reportError("\(displayName) socket not found at \(socketPath). Start \(displayName) with --input-ipc-server=\(socketPath).")
         }
     }
 

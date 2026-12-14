@@ -92,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var currentVLCConfig = ""
     private var currentJellyfinConfig = ""
     private var currentPlexampConfig = ""
+    private var currentIINAConfig = ""
     private var keyMonitor: Any?
     private var controlFrames: [String: CGRect] = [:]
     private var popoverFrames: [String: CGRect] = [:]
@@ -693,6 +694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .vlc: return settings.vlcEnabled
         case .jellyfin: return settings.jellyfinEnabled
         case .plexamp: return settings.plexampEnabled
+        case .iina: return settings.iinaEnabled
         }
     }
     /// Adaptive tint: surface tinted from the album cover. Translucent
@@ -1151,6 +1153,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
+        settings.$iinaEnabled
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
+        settings.$iinaSocketPath
+            .dropFirst()
+            .debounce(for: .milliseconds(800), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.reconcileSources() }
+            }
+            .store(in: &cancellables)
+
         settings.$popoverQueuePage
             .dropFirst()
             .sink { [weak self] _ in
@@ -1325,6 +1342,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if coordinator.isAttached(.plexamp) {
             coordinator.detach(.plexamp)
             currentPlexampConfig = ""
+        }
+        if settings.iinaEnabled {
+            let desiredIINAConfig = settings.iinaSocketPath
+            if coordinator.isAttached(.iina) && currentIINAConfig != desiredIINAConfig {
+                coordinator.detach(.iina)
+            }
+            if !coordinator.isAttached(.iina) {
+                coordinator.attach(MPVSource(socketPath: settings.iinaSocketPath, id: .iina, displayName: "IINA"))
+                currentIINAConfig = desiredIINAConfig
+            }
+        } else if coordinator.isAttached(.iina) {
+            coordinator.detach(.iina)
+            currentIINAConfig = ""
         }
     }
 
