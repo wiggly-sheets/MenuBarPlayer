@@ -27,6 +27,9 @@ final class MPDSource: PlaybackSource {
     private var watchdog: Timer?
     private var lastState = PlaybackState.idle
     private var lastStatus: [String: String]?
+    /// Consume value suspended while repeat-one is active (consume
+    /// deletes the looping song from the playlist; see setRepeat).
+    private var preLoopConsume: String?
     private var lastSong: [String: String]?
     private var artCache: [String: URL] = [:]
     private var artFetchFile: String?
@@ -97,17 +100,33 @@ final class MPDSource: PlaybackSource {
             case .off:
                 request("repeat 0")
                 request("single 0")
+                restoreConsume()
             case .all:
                 request("repeat 1")
                 request("single 0")
+                restoreConsume()
             case .one:
                 request("repeat 1")
                 request("single 1")
+                // Consume mode deletes the finished song right after
+                // MPD restarts it for repeat-single, so looping breaks
+                // after at most one repeat. Suspend it while loop-one
+                // is active; restored when cycling back to off/all.
+                if preLoopConsume == nil, let consume = lastStatus?["consume"], consume != "0" {
+                    preLoopConsume = consume
+                    request("consume 0")
+                }
             }
         case .playAtPosition(let pos):
             request("play \(pos)") { _, _ in }
         }
         scheduleQuickPoll()
+    }
+
+    private func restoreConsume() {
+        guard let preLoopConsume else { return }
+        self.preLoopConsume = nil
+        request("consume \(preLoopConsume)")
     }
 
     // MARK: - Connection
