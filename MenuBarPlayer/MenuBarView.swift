@@ -1,69 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// The little bars that bounce while music plays, like the waveform badge on
-/// notch players. driven by the live spectrum when the tap is running,
-/// otherwise by a gentle synthesized motion.
-struct WaveBars: View {
-    var playing: Bool
-    var barCount: Int = 5
-    var height: CGFloat = 14
-    var color: Color = .primary
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
-            HStack(spacing: 2) {
-                ForEach(0..<barCount, id: \.self) { index in
-                    Capsule()
-                        .fill(color)
-                        .frame(width: 2.5, height: barHeight(index, date: context.date))
-                }
-            }
-            .frame(height: height)
-        }
-    }
-
-    private func barHeight(_ index: Int, date: Date) -> CGFloat {
-        let minimum = height * 0.18
-        guard playing else { return minimum }
-        let phase = date.timeIntervalSinceReferenceDate
-        let wave = abs(sin(phase * 2.6 + Double(index) * 1.25)) * 0.65
-            + abs(sin(phase * 5.1 + Double(index) * 0.7)) * 0.35
-        return max(2, minimum + (height - minimum) * min(1, wave))
-    }
-}
-
-/// Bars driven by the live spectrum bands.
-struct SpectrumBars: View {
-    var bands: [Float]
-    var barCount: Int = 5
-    var height: CGFloat = 14
-    var color: Color = .primary
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 2) {
-            ForEach(0..<barCount, id: \.self) { index in
-                Capsule()
-                    .fill(color)
-                    .frame(width: 2.5, height: barHeight(index))
-            }
-        }
-        .frame(height: height)
-    }
-
-    private func barHeight(_ index: Int) -> CGFloat {
-        guard !bands.isEmpty, barCount > 1 else { return 2 }
-        let position = Double(index) * Double(bands.count - 1) / Double(barCount - 1)
-        let lower = bands[Int(position.rounded(.down))]
-        let upper = bands[min(bands.count - 1, Int(position.rounded(.up)))]
-        let value = position.truncatingRemainder(dividingBy: 1) == 0 ? lower : (lower + upper) / 2
-        return max(2, height * CGFloat(min(1, max(0.08, value))))
-    }
-}
-
-
 /// One visualizer, four styles. Live spectrum bands when the tap runs,
 /// synthesized motion otherwise.
+///
+/// Drawn on a single Canvas at 60fps while playing: one layer, no
+/// per-bar view diffing. The timeline pauses when playback stops, so
+/// an idle menu bar item costs no wakeups for a static frame.
 struct VisualizerView: View {
     var style: VisualizerStyle
     var bands: [Float]
@@ -76,37 +19,76 @@ struct VisualizerView: View {
     @State private var peaks: [CGFloat] = []
     @State private var peakDates: [Date] = []
 
+    private var barWidth: CGFloat { style == .retro ? max(2.5, height * 0.16) : 2.5 }
+    private var canvasWidth: CGFloat {
+        style == .wave
+            ? CGFloat(barCount) * 4.5
+            : CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { context in
-            switch style {
-            case .spectrum:
-                HStack(alignment: .bottom, spacing: 2) {
-                    ForEach(0..<barCount, id: \.self) { index in
-                        Capsule().fill(tint)
-                            .frame(width: 2.5, height: barHeight(level(index, date: context.date)))
-                    }
-                }
-                // Pin the row to the frame floor: without an explicit height
-                // the HStack sizes to the tallest bar and centers, so the
-                // bottoms drift up and down with the loudest band.
-                .frame(height: height, alignment: .bottom)
-            case .mirror:
-                HStack(alignment: .center, spacing: 2) {
-                    ForEach(0..<barCount, id: \.self) { index in
-                        Capsule().fill(tint)
-                            .frame(width: 2.5, height: barHeight(level(index, date: context.date)))
-                    }
-                }
-                .frame(height: height, alignment: .center)
-            case .retro:
-                retroRow(context.date)
-            case .wave:
-                wavePath(context.date)
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion || !playing)) { context in
+            let date = context.date
+            let frameLevels = (0..<barCount).map { level($0, date: date) }
+            Canvas { graphics, size in
+                draw(levels: frameLevels, date: date, in: graphics, size: size)
             }
+            .frame(width: canvasWidth, height: height)
         }
         .frame(height: height)
         .accessibilityHidden(true)
         .onChange(of: bands) { _, newBands in updatePeaks(newBands) }
+    }
+
+    private func draw(levels: [CGFloat], date: Date, in context: GraphicsContext, size: CGSize) {
+        switch style {
+        case .spectrum:
+            for index in levels.indices {
+                let h = barHeight(levels[index])
+                let rect = CGRect(x: CGFloat(index) * (barWidth + 2), y: size.height - h, width: barWidth, height: h)
+                context.fill(Path(roundedRect: rect, cornerRadius: min(barWidth / 2, h / 2)), with: .color(tint))
+            }
+        case .mirror:
+            for index in levels.indices {
+                let h = barHeight(levels[index])
+                let rect = CGRect(x: CGFloat(index) * (barWidth + 2), y: (size.height - h) / 2, width: barWidth, height: h)
+                context.fill(Path(roundedRect: rect, cornerRadius: min(barWidth / 2, h / 2)), with: .color(tint))
+            }
+        case .retro:
+            // Bottom-up LED stack per band: segments light from the floor
+            // as the level rises, with a short peak hold so the top lit
+            // segment visibly bumps and falls instead of jittering.
+            let segmentHeight = max(1, (height - 3) / 4)
+            for index in levels.indices {
+                let lit = min(4, max(0, Int((retroLevel(index, base: levels[index], date: date) * 4).rounded())))
+                for segment in 0..<4 {
+                    // Segment 0 is the bottom row, 3 the top.
+                    let rect = CGRect(
+                        x: CGFloat(index) * (barWidth + 2),
+                        y: CGFloat(3 - segment) * (segmentHeight + 1),
+                        width: barWidth,
+                        height: segmentHeight
+                    )
+                    let color = segmentColor(segment, lit: segment < lit, isPeak: segment == lit - 1)
+                    context.fill(Path(roundedRect: rect, cornerRadius: min(0.75, segmentHeight / 2)), with: .color(color))
+                }
+            }
+        case .wave:
+            let mid = height / 2
+            let steps = max(2, barCount * 4)
+            let phase = date.timeIntervalSinceReferenceDate * 3.0
+            let path = Path { path in
+                for step in 0...steps {
+                    let fraction = Double(step) / Double(steps)
+                    let index = min(barCount - 1, Int(fraction * Double(barCount)))
+                    let amplitude = levels[index]
+                    let y = mid + CGFloat(sin(fraction * Double.pi * 4 + phase) * Double(amplitude) * Double(height / 2 - 1))
+                    let point = CGPoint(x: CGFloat(fraction) * size.width, y: y)
+                    if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                }
+            }
+            context.stroke(path, with: .color(tint), lineWidth: 1.5)
+        }
     }
 
     private func updatePeaks(_ newBands: [Float]) {
@@ -125,8 +107,7 @@ struct VisualizerView: View {
         }
     }
 
-    private func retroLevel(_ index: Int, date: Date) -> CGFloat {
-        let base = level(index, date: date)
+    private func retroLevel(_ index: Int, base: CGFloat, date: Date) -> CGFloat {
         guard peaks.count == barCount, peakDates.count == barCount else { return base }
         let elapsed = date.timeIntervalSince(peakDates[index])
         let held = peaks[index] * max(0, 1 - max(0, elapsed - 0.08) * 1.4)
@@ -157,48 +138,10 @@ struct VisualizerView: View {
         return CGFloat(max(0.18, min(1, 0.18 + 0.82 * wave)))
     }
 
-    private func retroRow(_ date: Date) -> some View {
-        // Bottom-up LED stack per band: segments light from the floor as
-        // the level rises, with a short peak hold so the top lit segment
-        // visibly bumps and falls instead of jittering sideways.
-        HStack(alignment: .bottom, spacing: 2) {
-            ForEach(0..<barCount, id: \.self) { index in
-                let lit = min(4, max(0, Int((retroLevel(index, date: date) * 4).rounded())))
-                VStack(spacing: 1) {
-                    ForEach([3, 2, 1, 0], id: \.self) { segment in
-                        RoundedRectangle(cornerRadius: 0.75)
-                            .fill(segmentColor(segment, lit: segment < lit, isPeak: segment == lit - 1))
-                            .frame(width: max(2.5, height * 0.16), height: max(1, (height - 3) / 4))
-                    }
-                }
-            }
-        }
-        .frame(height: height, alignment: .bottom)
-    }
-
     private func segmentColor(_ segment: Int, lit: Bool, isPeak: Bool) -> Color {
         guard lit else { return Color.primary.opacity(0.15) }
         let base: Color = segment < 2 ? .green : (segment == 2 ? .yellow : .red)
         return isPeak ? base : base.opacity(0.65)
-    }
-
-    private func wavePath(_ date: Date) -> some View {
-        let width = CGFloat(barCount) * 4.5
-        let mid = height / 2
-        let steps = max(2, barCount * 4)
-        let phase = date.timeIntervalSinceReferenceDate * 3.0
-        let path = Path { path in
-            for step in 0...steps {
-                let fraction = Double(step) / Double(steps)
-                let index = min(barCount - 1, Int(fraction * Double(barCount)))
-                let amplitude = level(index, date: date)
-                let y = mid + CGFloat(sin(fraction * Double.pi * 4 + phase) * Double(amplitude) * Double(height / 2 - 1))
-                let point = CGPoint(x: CGFloat(fraction) * width, y: y)
-                if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
-            }
-        }
-        return path.stroke(tint, lineWidth: 1.5)
-            .frame(width: width, height: height)
     }
 }
 
