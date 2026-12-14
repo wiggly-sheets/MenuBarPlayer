@@ -82,6 +82,12 @@ struct SettingsView: View {
             .disabled(!settings.showTitle)
             .help("How wide the scrolling track title in the menu bar can grow. Only applies while Track title is on.")
             Toggle("Transport controls", isOn: $settings.showControls)
+            Picker("When paused", selection: $settings.pausedMenuBarDisplay) {
+                ForEach(PausedMenuBarDisplay.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .help("What the menu bar item shows while the current track is paused. Hide item still leaves the popover shortcut and Dock reopen working.")
             Toggle("Menu bar visualizer", isOn: $settings.menuBarVisualizer)
             Picker("Menu bar visualizer style", selection: $settings.menuBarVisualizerStyle) {
                 ForEach(VisualizerStyle.allCases) { style in

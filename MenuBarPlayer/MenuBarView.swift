@@ -267,7 +267,18 @@ struct MenuBarView: View {
 
     @State private var artworkImage: NSImage?
 
+    private var pausedWithTrack: Bool {
+        coordinator.state.hasSession && !coordinator.state.isPlaying
+    }
+
     var body: some View {
+        Group {
+        if settings.pausedMenuBarDisplay == .appIcon && pausedWithTrack {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 18, height: 18)
+        } else {
         HStack(spacing: 6) {
             if settings.showArtwork {
                 artworkView
@@ -291,6 +302,10 @@ struct MenuBarView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        }
+        }
+        .opacity(settings.pausedMenuBarDisplay == .dim && pausedWithTrack ? 0.45 : 1)
+        .grayscale(settings.pausedMenuBarDisplay == .dim && pausedWithTrack ? 1 : 0)
         .padding(.horizontal, 4)
         .frame(height: 22)
         .task(id: coordinator.state.track?.artworkURL) {

@@ -81,6 +81,21 @@ enum StatusClickAction: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum PausedMenuBarDisplay: String, CaseIterable, Identifiable, Sendable {
+    case normal, dim, appIcon, hide
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .normal: return "Show as now"
+        case .dim: return "Greyed out"
+        case .appIcon: return "App icon"
+        case .hide: return "Hide item"
+        }
+    }
+}
+
 enum TransportControl: String, CaseIterable, Identifiable, Sendable {
     case previous, playPause, next, skipBack, skipForward, shuffle, toggleRepeat, queue
     var id: String { rawValue }

@@ -1267,7 +1267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func updateVisibility() {
         guard let statusItem else { return }
-        let shouldHide = !settings.showMenuBarItem || (settings.autoHide && !coordinator.state.hasSession)
+        let shouldHide = !settings.showMenuBarItem || (settings.autoHide && !coordinator.state.hasSession) || (settings.pausedMenuBarDisplay == .hide && coordinator.state.hasSession && !coordinator.state.isPlaying)
         if shouldHide && statusItem.isVisible {
             popover?.performClose(nil)
             statusItem.isVisible = false
