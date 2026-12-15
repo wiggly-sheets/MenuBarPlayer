@@ -6,7 +6,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Added
 
-- Helix and Ouroboros menu bar visualizers: a continuously spinning DNA strand, and an ouroboros snake slowly turning to bite its own tail.
+- Helix and Ouroboros menu bar visualizers: a continuously spinning DNA strand, and a fractal ouroboros spiral that keeps collapsing into itself and being reborn, echoed smaller inside itself.
 - Popover song title is now larger than album and artist lines for a clearer hierarchy.
 - Popover time display choice (Settings > Popover): elapsed, remaining countdown, or tap the time to toggle between them.
 - Menu bar title width slider (Settings > Menu Bar).

@@ -349,48 +349,62 @@ struct VisualizerView: View {
                 rung += 1
             }
         case .ouroboros:
-            // Ouroboros: one snake slowly turning, body tapering into
-            // a tail that curls inward, head chasing its own tail.
+            // Fractal ouroboros: a spiral snake forever falling into
+            // itself. The whole spiral contracts toward the core
+            // (devouring itself), then swells back out and becomes
+            // itself again. A smaller echo spirals inside it.
             let now = date.timeIntervalSinceReferenceDate
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
+            let beat = CGFloat(0.5 + 0.5 * cos(now * 0.7))
+            let contract = (0.45 + 0.55 * beat) * CGFloat(1 + 0.05 * Double(avg))
             let maxRadius = min(size.width, size.height) / 2 - 1.5
-            let bodyRadius = maxRadius * CGFloat(1 + 0.06 * Double(avg)) * 0.82
-            let rotation = now * 0.45
-            let span = Double.pi * 2 * (0.84 + 0.06 * Double(avg))
-            let maxLine = max(2.2, size.height * 0.22)
-            let radiusAt: (Double) -> CGFloat = { t in
-                let tailT = max(0, min(1, (t - 0.72) / 0.28))
-                return bodyRadius * CGFloat(1 - 0.45 * tailT * tailT)
-            }
-            let steps = 40
-            for step in 0..<steps {
-                let t0 = Double(step) / Double(steps)
-                let t1 = Double(step + 1) / Double(steps)
-                let midT = (t0 + t1) / 2
-                let tailT = max(0, min(1, (midT - 0.72) / 0.28))
-                let lineWidth = max(0.75, maxLine * CGFloat(1 - 0.8 * tailT * tailT))
-                let arc = Path { path in
-                    path.addArc(center: center, radius: radiusAt(midT), startAngle: .radians(rotation + t0 * span), endAngle: .radians(rotation + t1 * span + 0.03), clockwise: false)
+            let baseRadius = maxRadius * contract
+            let rotation = now * 0.5
+            let span = Double.pi * 3.2
+            let maxLine = max(2.0, size.height * 0.2)
+            let steps = 30
+            for echo in 0..<2 {
+                let echoScale: CGFloat = echo == 0 ? 1 : 0.45
+                let echoRotation = rotation + Double(echo) * 0.9
+                let opacity: Double = echo == 0 ? 1 : 0.4
+                let pointAt: (Double) -> CGPoint = { t in
+                    let angle = echoRotation + t * span
+                    let radius = baseRadius * echoScale * CGFloat(pow(0.32, t))
+                    return CGPoint(x: center.x + cos(CGFloat(angle)) * radius, y: center.y + sin(CGFloat(angle)) * radius)
                 }
-                context.stroke(arc, with: .color(tint), lineWidth: lineWidth)
+                for step in 0..<steps {
+                    let t0 = Double(step) / Double(steps)
+                    let t1 = Double(step + 1) / Double(steps)
+                    let midT = (t0 + t1) / 2
+                    let lineWidth = max(0.6, maxLine * echoScale * CGFloat(1 - 0.85 * midT))
+                    var segment = Path()
+                    segment.move(to: pointAt(t0))
+                    segment.addLine(to: pointAt(t1))
+                    context.stroke(segment, with: .color(tint.opacity(opacity)), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                }
+                if echo == 0 {
+                    // Head at the outer end, pointing along the spiral
+                    // toward the tail coiled at the core: always chasing,
+                    // always falling in.
+                    let headBase = pointAt(0)
+                    let ahead = pointAt(0.04)
+                    let dx = ahead.x - headBase.x
+                    let dy = ahead.y - headBase.y
+                    let len = max(0.001, hypot(dx, dy))
+                    let dir = CGPoint(x: dx / len, y: dy / len)
+                    let perp = CGPoint(x: -dir.y, y: dir.x)
+                    let tip = CGPoint(x: headBase.x + dir.x * maxLine * 1.6, y: headBase.y + dir.y * maxLine * 1.6)
+                    let cornerA = CGPoint(x: headBase.x + perp.x * maxLine * 0.85, y: headBase.y + perp.y * maxLine * 0.85)
+                    let cornerB = CGPoint(x: headBase.x - perp.x * maxLine * 0.85, y: headBase.y - perp.y * maxLine * 0.85)
+                    var headPath = Path()
+                    headPath.move(to: tip)
+                    headPath.addLine(to: cornerA)
+                    headPath.addLine(to: cornerB)
+                    headPath.closeSubpath()
+                    context.fill(headPath, with: .color(tint))
+                }
             }
-            // Head: wedge at the front of the body, pointing along the
-            // direction of travel toward the curled tail.
-            let headPoint = CGPoint(x: center.x + cos(CGFloat(rotation)) * bodyRadius, y: center.y + sin(CGFloat(rotation)) * bodyRadius)
-            let tangent = CGPoint(x: -sin(CGFloat(rotation)), y: cos(CGFloat(rotation)))
-            let radial = CGPoint(x: cos(CGFloat(rotation)), y: sin(CGFloat(rotation)))
-            let tip = CGPoint(x: headPoint.x + tangent.x * bodyRadius * 0.38, y: headPoint.y + tangent.y * bodyRadius * 0.38)
-            let cornerA = CGPoint(x: headPoint.x + radial.x * maxLine * 0.8, y: headPoint.y + radial.y * maxLine * 0.8)
-            let cornerB = CGPoint(x: headPoint.x - radial.x * maxLine * 0.8, y: headPoint.y - radial.y * maxLine * 0.8)
-            var headPath = Path()
-            headPath.move(to: tip)
-            headPath.addLine(to: cornerA)
-            headPath.addLine(to: cornerB)
-            headPath.closeSubpath()
-            context.fill(headPath, with: .color(tint))
-            let eye = CGPoint(x: headPoint.x + tangent.x * bodyRadius * 0.16 - radial.x * maxLine * 0.3, y: headPoint.y + tangent.y * bodyRadius * 0.16 - radial.y * maxLine * 0.3)
-            context.fill(Path(ellipseIn: CGRect(x: eye.x - 0.7, y: eye.y - 0.7, width: 1.4, height: 1.4)), with: .color(Color.black.opacity(0.6)))
         }
     }
 
