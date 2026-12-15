@@ -49,6 +49,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Fixed
 
+- Orbit solar flares are now tapered spikes jutting off every arc, length driven by each band.
 - Shell visualizer spreads wider and coils/uncoils smoothly with a tapered end instead of a head, and Helix strands swing taller so they read easier.
 - Seek bar ignores clicks entirely on sources that cannot seek, and volume stays where dropped on both the slider and popover drag paths.
 - Seek bar no longer reacts at all on sources that cannot seek; it only springs back on release where scrubbing works.

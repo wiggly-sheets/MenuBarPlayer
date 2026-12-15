@@ -104,7 +104,7 @@ struct VisualizerView: View {
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let rx = size.width / 2 - 1
             let ry = size.height / 2 - 0.5
-            let ringScale: CGFloat = 0.62
+            let ringScale: CGFloat = 0.55
             let ringRX = rx * ringScale
             let ringRY = ry * ringScale
             let segments = barCount * 3
@@ -125,14 +125,24 @@ struct VisualizerView: View {
                     }
                 }
                 context.stroke(arc, with: .color(tint), lineWidth: 3)
-                let flareAngle = start + sweep / 2
-                let flareScale = min(1.0, ringScale + (1 - ringScale) * (0.05 + 1.30 * Double(levels[index])))
-                let flareInner = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * ringRX, y: center.y + CGFloat(sin(flareAngle)) * ringRY)
-                let flareOuter = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * rx * CGFloat(flareScale), y: center.y + CGFloat(sin(flareAngle)) * ry * CGFloat(flareScale))
-                var flare = Path()
-                flare.move(to: flareInner)
-                flare.addLine(to: flareOuter)
-                context.stroke(flare, with: .color(tint), lineWidth: 2.25)
+                // Solar flares: tapered spikes jutting off the arc,
+                // two per segment, length follows the band level.
+                for flareFraction in [0.3, 0.7] {
+                    let flareAngle = start + sweep * flareFraction
+                    let flareScale = min(1.0, ringScale + (1 - ringScale) * (0.1 + 1.8 * Double(levels[index])))
+                    let inner = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * ringRX, y: center.y + CGFloat(sin(flareAngle)) * ringRY)
+                    let tip = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * rx * CGFloat(flareScale), y: center.y + CGFloat(sin(flareAngle)) * ry * CGFloat(flareScale))
+                    let tangent = CGPoint(x: CGFloat(-sin(flareAngle)) * rx, y: CGFloat(cos(flareAngle)) * ry)
+                    let tangentLength = max(0.001, hypot(tangent.x, tangent.y))
+                    let perp = CGPoint(x: -tangent.y / tangentLength, y: tangent.x / tangentLength)
+                    let baseHalf = CGFloat(0.7 + 0.9 * Double(levels[index]))
+                    var flare = Path()
+                    flare.move(to: CGPoint(x: inner.x + perp.x * baseHalf, y: inner.y + perp.y * baseHalf))
+                    flare.addLine(to: CGPoint(x: inner.x - perp.x * baseHalf, y: inner.y - perp.y * baseHalf))
+                    flare.addLine(to: tip)
+                    flare.closeSubpath()
+                    context.fill(flare, with: .color(tint))
+                }
             }
         case .scope:
             // Lissajous oscilloscope: low bands steer X, high bands steer Y.
