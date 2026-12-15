@@ -75,6 +75,7 @@ final class PopoverContainerView: NSView {
     @Published var volume: Double?
     @Published var seek: Double?
     var preMute: Double?
+    var volumeHoldUntil = Date.distantPast
 }
 
 @MainActor
@@ -615,7 +616,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             SystemVolume.set(fraction)
             return
         }
-        if hasSource, let frame = frames["popProgress"], frame.contains(p),
+        if hasSource, coordinator.state.supportsSeek != false, let frame = frames["popProgress"], frame.contains(p),
            let duration = coordinator.state.track?.duration, duration > 0 {
             activePopoverDrag = .seek(frame, duration)
             pendingSeek = sliderFraction(p, frame: frame) * duration
@@ -639,6 +640,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func handlePopoverMouseUp(point: NSPoint, height: CGFloat) {
+        if case .volume = activePopoverDrag {
+            dragState.volumeHoldUntil = Date().addingTimeInterval(3)
+        }
         if case .seek = activePopoverDrag, let seek = pendingSeek {
             coordinator.send(.seek(seek))
         }

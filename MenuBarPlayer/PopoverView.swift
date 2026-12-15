@@ -36,7 +36,6 @@ struct PopoverView: View {
     @State private var powerHovered = false
     @State private var volume: Double?
     @State private var volumeDragging = false
-    @State private var volumeHoldUntil = Date.distantPast
     @State private var outputDevices: [AudioOutputDevice] = []
     @State private var currentOutputID: AudioDeviceID?
 
@@ -168,7 +167,7 @@ struct PopoverView: View {
         .task {
             while !Task.isCancelled {
                 if dragState.volume == nil && !volumeDragging, let current = SystemVolume.current,
-                   Date() > volumeHoldUntil || abs(current - (volume ?? current)) <= 0.02 {
+                   Date() > dragState.volumeHoldUntil || abs(current - (volume ?? current)) <= 0.02 {
                     volume = current
                 }
                 outputDevices = AudioOutputDevices.outputs()
@@ -204,7 +203,7 @@ struct PopoverView: View {
                     ) { editing in
                         volumeDragging = editing
                         if !editing, let level = volume {
-                            volumeHoldUntil = Date().addingTimeInterval(1.5)
+                            dragState.volumeHoldUntil = Date().addingTimeInterval(3)
                             SystemVolume.set(level)
                         }
                     }
@@ -296,6 +295,7 @@ struct PopoverView: View {
 
     private func progressView(track: Track) -> some View {
         let duration = max(track.duration ?? 0, 1)
+        let seekable = coordinator.activeSource != nil && coordinator.state.supportsSeek != false && (track.duration ?? 0) > 0
         return TimelineView(.periodic(from: .now, by: 0.25)) { context in
             let predicted = anchorPos + (coordinator.state.isPlaying ? context.date.timeIntervalSince(anchorDate) : 0)
             let shown = dragState.seek ?? seekValue ?? min(max(predicted, 0), duration)
@@ -318,7 +318,7 @@ struct PopoverView: View {
                         waveformSeekBar(duration: duration, shown: shown)
                     }
                 }
-                .disabled(coordinator.activeSource == nil)
+                .allowsHitTesting(seekable)
                 .background(popFrameReader("popProgress"))
             .tint(settings.accentColor)
                 HStack {

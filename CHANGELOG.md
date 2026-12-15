@@ -48,6 +48,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Fixed
 
+- Seek bar ignores clicks entirely on sources that cannot seek, and volume stays where dropped on both the slider and popover drag paths.
 - Seek bar no longer reacts at all on sources that cannot seek; it only springs back on release where scrubbing works.
 - Seek bar drag now springs back to the playing position on release for every seek-capable source, like Now Playing scrubbing.
 - Volume slider now stays where dropped instead of snapping back before the system volume settles.
