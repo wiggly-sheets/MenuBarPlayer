@@ -335,9 +335,11 @@ struct VisualizerView: View {
                 }
                 context.stroke(path, with: .color(tint), lineWidth: 1.5)
             }
+            let travel = (twist / (Double.pi * 4)).truncatingRemainder(dividingBy: 1)
             var rung = 0
             while Double(rung) * 0.12 <= 1 {
-                let fraction = Double(rung) * 0.12
+                let shifted = Double(rung) * 0.12 + travel
+                let fraction = shifted >= 1 ? shifted - 1 : shifted
                 let a = strandPoint(fraction, 0)
                 let b = strandPoint(fraction, Double.pi)
                 var rungPath = Path()
@@ -347,27 +349,48 @@ struct VisualizerView: View {
                 rung += 1
             }
         case .ouroboros:
-            // Nested rings spiral continuously, rotations alternate per
-            // ring so the whole warps into itself like a fractal curl.
+            // Ouroboros: one snake slowly turning, body tapering into
+            // a tail that curls inward, head chasing its own tail.
             let now = date.timeIntervalSinceReferenceDate
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
-            let maxRadius = min(size.width, size.height) / 2 - 1
-            let pulse = CGFloat(1 + 0.08 * Double(avg))
-            for ring in 0..<5 {
-                let radius = maxRadius * CGFloat(pow(0.72, Double(ring))) * pulse
-                guard radius > 2 else { continue }
-                let direction: Double = ring % 2 == 0 ? 1 : -1
-                let start = now * (0.35 + 0.18 * Double(ring)) * direction
-                let sweep = Double.pi * 2 * (0.45 + 0.4 * Double(avg)) * (ring % 2 == 0 ? 1 : 0.75)
-                let path = Path { path in
-                    path.addArc(center: center, radius: radius, startAngle: .radians(start), endAngle: .radians(start + sweep), clockwise: false)
-                }
-                context.stroke(path, with: .color(tint.opacity(0.5 + 0.1 * Double(ring))), lineWidth: max(0.75, size.height * 0.09))
+            let maxRadius = min(size.width, size.height) / 2 - 1.5
+            let bodyRadius = maxRadius * CGFloat(1 + 0.06 * Double(avg)) * 0.82
+            let rotation = now * 0.45
+            let span = Double.pi * 2 * (0.84 + 0.06 * Double(avg))
+            let maxLine = max(2.2, size.height * 0.22)
+            let radiusAt: (Double) -> CGFloat = { t in
+                let tailT = max(0, min(1, (t - 0.72) / 0.28))
+                return bodyRadius * CGFloat(1 - 0.45 * tailT * tailT)
             }
-            let headAngle = CGFloat(now * 0.35)
-            let head = CGPoint(x: center.x + maxRadius * pulse * cos(headAngle), y: center.y + maxRadius * pulse * sin(headAngle))
-            context.fill(Path(ellipseIn: CGRect(x: head.x - 1.5, y: head.y - 1.5, width: 3, height: 3)), with: .color(tint))
+            let steps = 40
+            for step in 0..<steps {
+                let t0 = Double(step) / Double(steps)
+                let t1 = Double(step + 1) / Double(steps)
+                let midT = (t0 + t1) / 2
+                let tailT = max(0, min(1, (midT - 0.72) / 0.28))
+                let lineWidth = max(0.75, maxLine * CGFloat(1 - 0.8 * tailT * tailT))
+                let arc = Path { path in
+                    path.addArc(center: center, radius: radiusAt(midT), startAngle: .radians(rotation + t0 * span), endAngle: .radians(rotation + t1 * span + 0.03), clockwise: false)
+                }
+                context.stroke(arc, with: .color(tint), lineWidth: lineWidth)
+            }
+            // Head: wedge at the front of the body, pointing along the
+            // direction of travel toward the curled tail.
+            let headPoint = CGPoint(x: center.x + cos(CGFloat(rotation)) * bodyRadius, y: center.y + sin(CGFloat(rotation)) * bodyRadius)
+            let tangent = CGPoint(x: -sin(CGFloat(rotation)), y: cos(CGFloat(rotation)))
+            let radial = CGPoint(x: cos(CGFloat(rotation)), y: sin(CGFloat(rotation)))
+            let tip = CGPoint(x: headPoint.x + tangent.x * bodyRadius * 0.38, y: headPoint.y + tangent.y * bodyRadius * 0.38)
+            let cornerA = CGPoint(x: headPoint.x + radial.x * maxLine * 0.8, y: headPoint.y + radial.y * maxLine * 0.8)
+            let cornerB = CGPoint(x: headPoint.x - radial.x * maxLine * 0.8, y: headPoint.y - radial.y * maxLine * 0.8)
+            var headPath = Path()
+            headPath.move(to: tip)
+            headPath.addLine(to: cornerA)
+            headPath.addLine(to: cornerB)
+            headPath.closeSubpath()
+            context.fill(headPath, with: .color(tint))
+            let eye = CGPoint(x: headPoint.x + tangent.x * bodyRadius * 0.16 - radial.x * maxLine * 0.3, y: headPoint.y + tangent.y * bodyRadius * 0.16 - radial.y * maxLine * 0.3)
+            context.fill(Path(ellipseIn: CGRect(x: eye.x - 0.7, y: eye.y - 0.7, width: 1.4, height: 1.4)), with: .color(Color.black.opacity(0.6)))
         }
     }
 
