@@ -46,7 +46,13 @@ enum LyrionWire {
         players.first { $0.isPlaying } ?? players.first
     }
 
-    static func state(result: JSONDict, now: Date) -> PlaybackState? {
+    static func coverID(result: JSONDict) -> String? {
+        let loop = (result["playlist_loop"] as? [Any]) ?? []
+        if let first = loop.first as? JSONDict, let id = string(first["coverid"]) { return id }
+        return string(result["coverid"])
+    }
+
+    static func state(result: JSONDict, now: Date, artworkURL: URL? = nil) -> PlaybackState? {
         guard let mode = string(result["mode"]), mode == "play" || mode == "pause" else { return nil }
         let loop = (result["playlist_loop"] as? [Any]) ?? []
         guard let first = loop.first as? JSONDict, let title = string(first["title"]) else { return nil }
@@ -66,7 +72,8 @@ enum LyrionWire {
                 title: title,
                 artist: stringList(first["artist"]) ?? "",
                 album: string(first["album"]) ?? "",
-                duration: rawDuration > 0 ? rawDuration : nil
+                duration: rawDuration > 0 ? rawDuration : nil,
+                artworkURL: artworkURL
             ),
             status: mode == "play" ? .playing : .paused,
             position: position,
@@ -203,7 +210,7 @@ final class LyrionSource: PlaybackSource {
             }
             guard gen == generation else { return }
             reportError(nil)
-            publish(LyrionWire.state(result: result, now: Date()))
+            publish(LyrionWire.state(result: result, now: Date(), artworkURL: LyrionWire.coverID(result: result).flatMap { URL(string: "http://\(host):\(port)/music/\($0)/cover.jpg") }))
         }
     }
 

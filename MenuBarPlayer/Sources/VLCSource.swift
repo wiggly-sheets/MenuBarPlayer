@@ -48,7 +48,7 @@ enum VLCWire {
                 artist: meta["artist"] ?? "",
                 album: meta["album"] ?? "",
                 duration: (length ?? 0) > 0 ? length : nil,
-                artworkURL: nil),
+                artworkURL: meta["arturl"].flatMap { ($0.hasPrefix("http://") || $0.hasPrefix("https://")) ? URL(string: $0) : nil }),
             status: state == "playing" ? .playing : .paused,
             position: Double(scalars["time"] ?? "") ?? 0,
             updatedAt: now,

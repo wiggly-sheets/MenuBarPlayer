@@ -63,3 +63,14 @@ struct VLCWireTests {
         #expect(none.allSatisfy { !$0.isCurrent })
     }
 }
+
+@Suite("VLC artwork")
+struct VLCArtworkTests {
+    @Test func artworkURLFromMetaArtURL() {
+        let scalars = ["state": "playing", "time": "3", "length": "200"]
+        let meta = ["title": "Song", "arturl": "https://img.example/cover.jpg"]
+        #expect(VLCWire.state(scalars: scalars, meta: meta, currentName: nil, now: Date())?.track?.artworkURL?.absoluteString == "https://img.example/cover.jpg")
+        let badMeta = ["title": "Song", "arturl": "file:///etc/passwd"]
+        #expect(VLCWire.state(scalars: scalars, meta: badMeta, currentName: nil, now: Date())?.track?.artworkURL == nil)
+    }
+}

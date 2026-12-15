@@ -98,3 +98,10 @@ struct MPVWireTests {
         #expect(fileURL?.track?.localPath == "/music/my song.flac")
     }
 }
+
+@Suite("mpv embedded cover")
+struct MPVEmbeddedCoverTests {
+    @Test func missingFileYieldsNil() {
+        #expect(MPVWire.embeddedCoverURL(path: "/nonexistent/nope.mp3") == nil)
+    }
+}

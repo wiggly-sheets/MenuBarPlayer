@@ -15,7 +15,7 @@ enum JRiverWire {
         info["PlayingNowPosition"].flatMap(Int.init) ?? -1
     }
 
-    static func state(info: [String: String], shuffleMode: String?, repeatMode: String?, now: Date) -> PlaybackState? {
+    static func state(info: [String: String], shuffleMode: String?, repeatMode: String?, now: Date, artworkURL: URL? = nil) -> PlaybackState? {
         guard let stateValue = info["State"].flatMap(Int.init), stateValue != 0 else { return nil }
         let title = (info["Name"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
@@ -40,6 +40,7 @@ enum JRiverWire {
                 artist: info["Artist"] ?? "",
                 album: info["Album"] ?? "",
                 duration: durationMS > 0 ? durationMS / 1000 : nil,
+                artworkURL: artworkURL,
                 localPath: info["Filename"].flatMap { $0.hasPrefix("/") ? $0 : nil }
             ),
             status: stateValue == 2 ? .playing : .paused,
@@ -198,6 +199,18 @@ final class JRiverSource: PlaybackSource {
         }
     }
 
+    private var artworkCache: [String: URL] = [:]
+
+    private func cachedArtworkURL(info: [String: String]) async -> URL? {
+        guard let key = info["FileKey"], !key.isEmpty else { return nil }
+        if let cached = artworkCache[key] { return cached }
+        guard let data = await fetch("Playback/Artwork?FileKey=\(key)&\(zoneQuery)"), !data.isEmpty else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("jriver-art-\(key).jpg")
+        try? data.write(to: url)
+        artworkCache[key] = url
+        return url
+    }
+
     private func poll() {
         generation += 1
         let gen = generation
@@ -226,7 +239,9 @@ final class JRiverSource: PlaybackSource {
             }
             guard gen == self.generation else { return }
             self.reportError(nil)
-            self.publish(JRiverWire.state(info: info, shuffleMode: shuffleMode, repeatMode: repeatMode, now: Date()))
+            let artwork = await self.cachedArtworkURL(info: info)
+            guard gen == self.generation else { return }
+            self.publish(JRiverWire.state(info: info, shuffleMode: shuffleMode, repeatMode: repeatMode, now: Date(), artworkURL: artwork))
         }
     }
 

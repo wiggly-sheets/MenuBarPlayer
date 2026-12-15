@@ -72,3 +72,13 @@ struct LyrionWireTests {
         #expect(items[0].identifier == "11")
     }
 }
+
+@Suite("Lyrion artwork")
+struct LyrionArtworkTests {
+    @Test func coverIDFromLoopOrResult() {
+        let result: [String: Any] = ["mode": "play", "playlist_loop": [["title": "Song", "coverid": "12345"] as [String: Any]]] 
+        #expect(LyrionWire.coverID(result: result) == "12345")
+        let top: [String: Any] = ["mode": "play", "coverid": "678", "playlist_loop": [] as [Any]]
+        #expect(LyrionWire.coverID(result: top) == "678")
+    }
+}

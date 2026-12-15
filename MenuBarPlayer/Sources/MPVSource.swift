@@ -1,4 +1,6 @@
+import AVFoundation
 import Foundation
+import ImageIO
 import Network
 
 /// Pure conversions between mpv IPC property values and app types.
@@ -89,6 +91,20 @@ enum MPVWire {
             return stripped.removingPercentEncoding ?? stripped
         }
         return nil
+    }
+
+    /// Extracts embedded cover art from a local media file to a temp JPEG.
+    /// Returns nil when the file has no image track or cannot be decoded.
+    static func embeddedCoverURL(path: String) -> URL? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 600, height: 600)
+        guard let image = try? generator.copyCGImage(at: CMTime(seconds: 1, preferredTimescale: 600), actualTime: nil) else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mpv-cover-\(abs(path.hashValue)).jpg")
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return url
     }
 
     static func state(properties p: [String: Any], now: Date = Date()) -> PlaybackState? {
@@ -268,6 +284,15 @@ final class MPVSource: PlaybackSource {
 
     // MARK: - Polling
 
+    private var coverCache: [String: URL?] = [:]
+
+    private func embeddedArtworkURL(path: String) async -> URL? {
+        if let cached = coverCache[path] { return cached }
+        let url = await Task.detached(priority: .utility) { MPVWire.embeddedCoverURL(path: path) }.value
+        coverCache[path] = url
+        return url
+    }
+
     private func poll() {
         guard running else { return }
         generation += 1
@@ -290,7 +315,11 @@ final class MPVSource: PlaybackSource {
                         props[name] = value
                     }
                 }
-                self.publish(MPVWire.state(properties: props))
+                var state = MPVWire.state(properties: props)
+                if let localPath = state?.track?.localPath {
+                    state?.track?.artworkURL = await self.embeddedArtworkURL(path: localPath)
+                }
+                self.publish(state)
             }
         }
     }
