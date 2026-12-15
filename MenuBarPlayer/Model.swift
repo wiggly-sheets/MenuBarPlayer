@@ -305,6 +305,20 @@ enum MenuBarFontFamily: String, CaseIterable, Identifiable, Sendable {
 }
 
 extension Track {
+    /// Any combination of song title, artist and album joined with em dashes.
+    func menuBarText(songTitle: Bool, artist: Bool, album: Bool) -> String {
+        let parts: [(Bool, String)] = [
+            (songTitle, self.title),
+            (artist, self.artist),
+            (album, self.album),
+        ]
+        return parts
+            .filter { $0.0 }
+            .map { $0.1.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " — ")
+    }
+
     /// The single line the menu bar shows for the configured detail level.
     func menuBarText(_ detail: TitleDetail) -> String {
         let title = self.title.trimmingCharacters(in: .whitespacesAndNewlines)

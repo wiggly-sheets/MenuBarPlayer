@@ -26,6 +26,7 @@ struct PopoverView: View {
     @EnvironmentObject private var analyzer: SpectrumAnalyzer
 
     @EnvironmentObject private var dragState: PopoverDragState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var artworkImage: NSImage?
     @State private var seekValue: Double?
@@ -77,7 +78,7 @@ struct PopoverView: View {
                 .padding(.top, 14)
 
                 if settings.popoverVisualizer {
-                    VisualizerView(style: settings.popoverVisualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 24, height: 30, tint: settings.popoverTintColor)
+                    VisualizerView(style: settings.popoverVisualizerStyle, playing: coordinator.state.isPlaying, barCount: 24, height: 30, tint: settings.popoverTintColor, framesPerSecond: 60)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
                 }
@@ -284,6 +285,8 @@ struct PopoverView: View {
         .frame(width: 200, height: 200)
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .shadow(radius: 10, y: 4)
+        .scaleEffect(coordinator.state.isPlaying ? 1 : 0.92)
+        .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.7), value: coordinator.state.isPlaying)
         .onTapGesture { coordinator.openActiveSourceApp() }
         .onHover { hovering in
             if hovering, coordinator.activeSourceBundleID != nil {

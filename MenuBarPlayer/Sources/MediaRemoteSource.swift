@@ -149,10 +149,13 @@ final class MediaRemoteSource: PlaybackSource {
 
     private let queue = DispatchQueue(label: "com.zm.menubarplayer.mediaremote")
     private var streamProcess: Process?
+    private var streamPipe: Pipe?
 
     deinit {
         streamProcess?.terminationHandler = nil
         streamProcess?.terminate()
+        streamPipe?.fileHandleForReading.readabilityHandler = nil
+        try? streamPipe?.fileHandleForReading.close()
     }
     private var restartTimer: Timer?
     private var tickTimer: Timer?
@@ -162,7 +165,7 @@ final class MediaRemoteSource: PlaybackSource {
     private var buffer = Data()
     private var discardingOversizedLine = false
     private var lastRaw: [String: Any]?
-    private var lastLineDate = Date.distantPast
+    private var clearGraceTimer: Timer?
     private var lastState = PlaybackState.idle
     private var lastArtworkKey: String?
     private var continuityKey: String?
@@ -218,13 +221,12 @@ final class MediaRemoteSource: PlaybackSource {
         restartTimer = nil
         tickTimer?.invalidate()
         tickTimer = nil
-        streamProcess?.terminationHandler = nil
-        streamProcess?.terminate()
-        streamProcess = nil
+        clearGraceTimer?.invalidate()
+        clearGraceTimer = nil
+        terminateStream()
         lastRaw = nil
         queueJumpSupported = false
         queueIdentifiers = [:]
-        lastLineDate = .distantPast
         lastArtworkKey = nil
         clearContinuity()
         buffer = Data()
@@ -321,11 +323,20 @@ final class MediaRemoteSource: PlaybackSource {
         return args
     }
 
-    private func startStream() {
-        // Never leak a previous stream by overwriting its reference.
+    private func terminateStream() {
         streamProcess?.terminationHandler = nil
         streamProcess?.terminate()
         streamProcess = nil
+        // Clearing the handler stops the fd monitor; leaving it attached to a
+        // pipe whose child exited spins a thread at EOF forever.
+        streamPipe?.fileHandleForReading.readabilityHandler = nil
+        try? streamPipe?.fileHandleForReading.close()
+        streamPipe = nil
+    }
+
+    private func startStream() {
+        // Never leak a previous stream by overwriting its reference.
+        terminateStream()
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
@@ -336,10 +347,12 @@ final class MediaRemoteSource: PlaybackSource {
         let gen = generation
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                return
+            }
             Task { @MainActor in
                 guard let self, self.started, self.generation == gen else { return }
-                self.lastLineDate = Date()
                 self.append(data)
             }
         }
@@ -349,18 +362,17 @@ final class MediaRemoteSource: PlaybackSource {
                 // Only the live process may clear state and schedule a
                 // restart; a superseded process is ignored entirely.
                 guard self.streamProcess === process else { return }
-                self.streamProcess = nil
-                self.lastRaw = nil
-                self.publish(nil)
+                self.terminateStream()
+                self.scheduleGracefulClear(generation: gen)
                 self.scheduleRetry(generation: gen)
             }
         }
         streamProcess = process
+        streamPipe = pipe
         do {
             try process.run()
-            lastLineDate = Date()
         } catch {
-            streamProcess = nil
+            terminateStream()
             scheduleRetry(generation: gen)
         }
     }
@@ -370,28 +382,43 @@ final class MediaRemoteSource: PlaybackSource {
         tickTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
+        tickTimer?.tolerance = 0.3
     }
 
     private func tick() {
         // Never extrapolate from a dead stream: no ghost tracks.
         guard streamProcess != nil else { return }
-        guard Date().timeIntervalSince(lastLineDate) < 15 else {
-            let gen = generation
-            streamProcess?.terminationHandler = nil
-            streamProcess?.terminate()
-            streamProcess = nil
-            lastRaw = nil
-            publish(nil)
-            scheduleRetry(generation: gen)
-            return
-        }
         guard let lastRaw else { return }
         guard let state = MediaRemoteWire.state(from: lastRaw, artworkURL: artworkURL(from: lastRaw, decode: false)) else {
-            clearContinuity()
-            publish(nil)
+            scheduleGracefulClear(generation: generation)
             return
         }
         publish(stabilize(state))
+    }
+
+    /// A null payload or dead stream is usually a momentary gap while the
+    /// player switches tracks or the helper reconnects. Keep the last state
+    /// visible for a few seconds so the UI does not flicker.
+    private func scheduleGracefulClear(generation gen: Int) {
+        guard clearGraceTimer == nil else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.started, self.generation == gen else { return }
+                self.clearGraceTimer = nil
+                self.lastRaw = nil
+                self.queueJumpSupported = false
+                self.queueIdentifiers = [:]
+                self.clearContinuity()
+                self.publish(nil)
+            }
+        }
+        timer.tolerance = 0.5
+        clearGraceTimer = timer
+    }
+
+    private func cancelGracefulClear() {
+        clearGraceTimer?.invalidate()
+        clearGraceTimer = nil
     }
 
     // MARK: - Consuming
@@ -422,20 +449,17 @@ final class MediaRemoteSource: PlaybackSource {
         let text = String(data: line, encoding: .utf8)?.trimmingCharacters(in: .whitespaces) ?? ""
         guard !text.isEmpty else { return }
         if text == "null" {
-            lastRaw = nil
-            queueJumpSupported = false
-            queueIdentifiers = [:]
-            lastLineDate = Date()
-            clearContinuity()
-            publish(nil)
+            scheduleGracefulClear(generation: generation)
             return
         }
         guard let object = try? JSONSerialization.jsonObject(with: line),
               let raw = object as? [String: Any] else { return }
-        let info = MediaRemoteWire.unwrapped(raw)
+        var info = MediaRemoteWire.unwrapped(raw)
+        let artURL = artworkURL(from: info, decode: true)
+        // The base64 cover can be megabytes and is never needed after seeding.
+        info.removeValue(forKey: "artworkData")
         lastRaw = info
         restartAttempts = 0
-        lastLineDate = Date()
         seekSupported = Self.scrubbingSupported(info)
         stopSupported = Self.commandSupported(info, id: 3)
         shuffleRepeatSupported = Self.shuffleRepeatSupported(info)
@@ -443,11 +467,11 @@ final class MediaRemoteSource: PlaybackSource {
         if let mode = (info["shuffleMode"] as? NSNumber)?.intValue, mode == 2 || mode == 3 {
             lastShuffleMode = mode
         }
-        guard let state = MediaRemoteWire.state(from: info, artworkURL: artworkURL(from: info, decode: true)) else {
-            clearContinuity()
-            publish(nil)
+        guard let state = MediaRemoteWire.state(from: info, artworkURL: artURL) else {
+            scheduleGracefulClear(generation: generation)
             return
         }
+        cancelGracefulClear()
         publish(stabilize(state))
     }
 

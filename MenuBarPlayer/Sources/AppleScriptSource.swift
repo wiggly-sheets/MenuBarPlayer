@@ -32,6 +32,7 @@ final class AppleScriptSource: PlaybackSource {
     private var panelShowing = false
     private var generation = 0
     private var lastState = PlaybackState.idle
+    private var pollInterval: TimeInterval = 2
 
     private var bundleID: String {
         switch id {
@@ -70,10 +71,20 @@ final class AppleScriptSource: PlaybackSource {
     func start() {
         guard !running else { return }
         running = true
-        poll()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll() }
+        schedulePoll(after: 0)
+    }
+
+    private func schedulePoll(after delay: TimeInterval? = nil) {
+        timer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: delay ?? pollInterval, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.running else { return }
+                self.poll()
+                self.schedulePoll()
+            }
         }
+        timer.tolerance = 0.3
+        self.timer = timer
     }
 
     func stop() {
@@ -527,12 +538,14 @@ final class AppleScriptSource: PlaybackSource {
 
     private func publish(_ state: PlaybackState?) {
         guard let state else {
+            pollInterval = 5
             if lastState != .idle {
                 lastState = .idle
                 onUpdate?(nil)
             }
             return
         }
+        pollInterval = state.track == nil ? 5 : 2
         let changed = state != lastState
         lastState = state
         if changed { onUpdate?(state) }

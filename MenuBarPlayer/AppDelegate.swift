@@ -94,6 +94,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var statusItem: NSStatusItem!
     private var hostingView: NSView?
+    private let menuBarOverlays = MenuBarOverlayController()
+    private var overlayObservers: [NSObjectProtocol] = []
     private var popover: NSPopover?
     private var cancellables: Set<AnyCancellable> = []
     private var currentMPDConfig = ""
@@ -135,6 +137,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var tintComputed = false
     private var lastVizArtURL: URL?
     private var vizArtComputed = false
+    private var lastPresentedTrack: Track?
+    private var lastPresentedPlaying: Bool?
+    private var lastPresentedHasSession: Bool?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusItem()
@@ -147,6 +152,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.hideAnchorWindow()
                 self?.removeOutsideClickMonitors()
                 self?.settings.popoverQueuePage = false
+                self?.popover?.contentViewController = nil
+                self?.updateSpectrumGate()
             }
         }
         reconcileSources()
@@ -192,6 +199,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.keyMonitor = nil
         }
         removeOutsideClickMonitors()
+        for observer in overlayObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        overlayObservers = []
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -212,7 +223,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let view = MenuBarView(
             onControlFrames: { [weak self] frames in
-                Task { @MainActor in self?.controlFrames = frames }
+                Task { @MainActor in
+                    self?.controlFrames = frames
+                    self?.updateMenuBarOverlays()
+                }
             },
             onDimmedChange: { [weak self] in
                 Task { @MainActor in self?.invalidateStatusItem() }
@@ -220,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
             .environmentObject(coordinator)
             .environmentObject(settings)
-            .environmentObject(analyzer)
+            .environmentObject(analyzer.display)
         let hosting = StatusHostingView(rootView: view)
         hosting.frame = NSRect(x: 0, y: 0, width: 140, height: 22)
         hosting.onMouseDown = { [weak self, weak hosting] event in
@@ -241,6 +255,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         button.addSubview(hosting)
         hostingView = hosting
+        menuBarOverlays.onAppearanceChange = { [weak self] in
+            Task { @MainActor in self?.updateMenuBarOverlays() }
+        }
+        menuBarOverlays.host.menu = hosting.menu
+        menuBarOverlays.host.onMouseDown = { [weak self, weak hosting] in
+            guard let hosting, let window = hosting.window else { return }
+            let windowPoint = window.convertFromScreen(NSRect(origin: NSEvent.mouseLocation, size: .zero)).origin
+            let point = hosting.convert(windowPoint, from: nil)
+            let height = hosting.bounds.height
+            Task { @MainActor in self?.handleStatusMouseDown(point: point, height: height) }
+        }
+        menuBarOverlays.host.onScrollWheel = { [weak self] event in
+            self?.handleStatusScrollWheel(event)
+        }
+        menuBarOverlays.host.onMouseEntered = { [weak self] in self?.scheduleHoverPanel() }
+        menuBarOverlays.host.onMouseExited = { [weak self] in self?.hideHoverPanel() }
+        DispatchQueue.main.async { [weak self] in
+            Task { @MainActor in self?.observeOverlayWindow() }
+        }
         let owner = HoverTrackingOwner()
         owner.onEntered = { [weak self] in self?.scheduleHoverPanel() }
         owner.onExited = { [weak self] in self?.hideHoverPanel() }
@@ -254,12 +287,109 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.isVisible = true
     }
 
+    private func observeOverlayWindow() {
+        for observer in overlayObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        overlayObservers = []
+        let center = NotificationCenter.default
+        if let window = statusItem?.button?.window {
+            for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+                overlayObservers.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    Task { @MainActor in self?.updateMenuBarOverlays() }
+                })
+            }
+        }
+        overlayObservers.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.updateMenuBarOverlays() }
+        })
+    }
+
     private func refreshWidth() {
         guard let hostingView, let button = statusItem?.button else { return }
         let barHeight = button.bounds.height > 0 ? button.bounds.height : 22
         let width = max(hostingView.fittingSize.width, 28)
         hostingView.frame = NSRect(x: 0, y: (barHeight - 22) / 2, width: width, height: 22)
         statusItem.length = width
+        updateMenuBarOverlays()
+    }
+
+    private func menuBarNSFont() -> NSFont {
+        MenuBarTypography.font(family: settings.menuBarFontFamily, size: settings.menuBarFontSize)
+    }
+
+    private func statusRectToButton(_ rect: CGRect, hostingFrame: CGRect) -> CGRect {
+        CGRect(
+            x: hostingFrame.minX + rect.minX,
+            y: hostingFrame.minY + (hostingFrame.height - rect.maxY),
+            width: rect.width,
+            height: rect.height
+        )
+    }
+
+    private func updateMenuBarOverlays() {
+        guard let button = statusItem?.button, let hostingView else { return }
+        let hostFrame = hostingView.frame
+        let visible = statusItem.isVisible
+        let windowFrame: CGRect? = visible
+            ? button.window.map { $0.convertToScreen(button.convert(button.bounds, to: nil)) }
+            : nil
+        if let windowFrame {
+            menuBarOverlays.updateHostFrame(CGRect(origin: .zero, size: windowFrame.size))
+        }
+        let canShow = windowFrame != nil
+        let playing = coordinator.state.isPlaying
+        let paused = !playing
+        let appIconPaused = settings.pausedMenuBarDisplay == .appIcon && paused
+        let dimmed = settings.pausedMenuBarDisplay == .dim && paused
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        var tint = NSColor.labelColor
+        var label = NSColor.labelColor
+        button.effectiveAppearance.performAsCurrentDrawingAppearance {
+            label = NSColor.labelColor.usingColorSpace(.sRGB) ?? .white
+            tint = NSColor(settings.menuBarTintColor).usingColorSpace(.sRGB) ?? label
+        }
+        let scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+
+        var visualizerFrame: CGRect?
+        if canShow, !appIconPaused, settings.menuBarVisualizer, let rect = controlFrames["visualizer"] {
+            visualizerFrame = statusRectToButton(rect, hostingFrame: hostFrame)
+        }
+        menuBarOverlays.updateVisualizer(
+            frame: visualizerFrame,
+            style: settings.menuBarVisualizerStyle,
+            playing: playing,
+            tint: tint,
+            labelColor: label,
+            dimmed: dimmed,
+            reduceMotion: reduceMotion,
+            spectrum: analyzer.display,
+            scale: scale
+        )
+
+        var titleFrame: CGRect?
+        var titleText: String?
+        if canShow, !appIconPaused, settings.showTitle, settings.marquee,
+           let track = coordinator.state.track, let rect = controlFrames["title"] {
+            let text = track.menuBarText(
+                songTitle: settings.showSongTitle,
+                artist: settings.showArtist,
+                album: settings.showAlbum
+            )
+            if !text.isEmpty {
+                titleFrame = statusRectToButton(rect, hostingFrame: hostFrame)
+                titleText = text
+            }
+        }
+        menuBarOverlays.updateMarquee(
+            frame: titleFrame,
+            text: titleText,
+            font: menuBarNSFont(),
+            color: label,
+            dimmed: dimmed,
+            reduceMotion: reduceMotion
+        )
+        menuBarOverlays.present(frame: (visualizerFrame != nil || titleFrame != nil) ? windowFrame : nil)
     }
 
     private func togglePopover() {
@@ -287,6 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
         }
         installOutsideClickMonitors()
+        updateSpectrumGate()
         // The popover window only exists after show; taking key focus on
         // the next runloop turn stops the first click being spent on
         // activating the window instead of reaching the controls.
@@ -455,6 +586,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         .environmentObject(coordinator)
         .environmentObject(settings)
         .environmentObject(analyzer)
+        .environmentObject(analyzer.display)
         .environmentObject(dragState)
         let hosting = NSHostingView(rootView: view)
         hosting.wantsLayer = true
@@ -1091,15 +1223,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] _ in
                 Task { @MainActor in
                     guard let self else { return }
+                    let state = self.coordinator.state
+                    let track = state.track
+                    let trackChanged = track != self.lastPresentedTrack
+                    let presentationChanged = trackChanged
+                        || state.isPlaying != self.lastPresentedPlaying
+                        || state.hasSession != self.lastPresentedHasSession
+                    let trackKey = track.map { "\($0.title)|\($0.artist)" } ?? ""
+                    self.analyzer.notePlayback(trackKey: trackKey, position: state.position, duration: track?.duration)
+                    if trackChanged {
+                        self.lastPresentedTrack = track
+                        self.analyzer.preparePrecompute(trackKey: trackKey, path: track?.localPath)
+                    }
+                    guard presentationChanged else { return }
+                    self.lastPresentedPlaying = state.isPlaying
+                    self.lastPresentedHasSession = state.hasSession
+                    if !state.hasSession {
+                        ArtworkStore.shared.clear()
+                    }
                     self.updateVisibility()
                     self.updateSpectrumGate()
-                    let trackKey = self.coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? ""
-                    self.analyzer.notePlayback(trackKey: trackKey, position: self.coordinator.state.position, duration: self.coordinator.state.track?.duration)
-                    self.analyzer.preparePrecompute(trackKey: trackKey, path: self.coordinator.state.track?.localPath)
                     self.refreshWidth()
                     self.updateHoverToolTip()
                     self.updatePopoverTint()
                     self.updateVisualizerArtworkTint()
+                    self.updateMenuBarOverlays()
                     self.noteTrackIdentityForSleep()
                     self.noteTrackIdentityForNotification()
                 }
@@ -1117,6 +1265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self.updateHoverToolTip()
                         self.updateVisibility()
                         self.updateSpectrumGate()
+                        self.updateMenuBarOverlays()
                     }
                 }
             }
@@ -1586,6 +1735,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             statusItem.isVisible = true
             refreshWidth()
         }
+        updateMenuBarOverlays()
     }
 
     private func invalidateStatusItem() {
@@ -1597,7 +1747,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateSpectrumGate() {
-        let shouldRun = (settings.menuBarVisualizer || settings.popoverVisualizer) && coordinator.state.isPlaying
+        let menuBarVisible = statusItem?.isVisible == true
+        let popoverVisible = popover?.isShown == true
+        let shouldRun = coordinator.state.isPlaying
+            && ((settings.menuBarVisualizer && menuBarVisible) || (settings.popoverVisualizer && popoverVisible))
         if shouldRun && !analyzer.isRunning {
             analyzer.start()
         } else if !shouldRun && analyzer.isRunning {

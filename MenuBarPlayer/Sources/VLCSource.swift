@@ -215,6 +215,7 @@ final class VLCSource: PlaybackSource {
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
+        timer?.tolerance = 0.3
         poll()
     }
 

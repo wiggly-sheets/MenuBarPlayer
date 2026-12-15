@@ -250,9 +250,16 @@ private final class SampleBox {
 /// (CATapUnmuted). If the tap cannot be created the analyzer reports itself
 /// unavailable and the UI falls back to an animated waveform.
 @MainActor
+final class SpectrumDisplay: ObservableObject {
+    @Published fileprivate(set) var bands: [Float] = Array(repeating: 0, count: 16)
+    @Published fileprivate(set) var isRunning = false
+}
+
+@MainActor
 final class SpectrumAnalyzer: ObservableObject {
-    @Published private(set) var bands: [Float] = Array(repeating: 0, count: 16)
-    @Published private(set) var isRunning = false
+    let display = SpectrumDisplay()
+    var bands: [Float] { display.bands }
+    var isRunning: Bool { display.isRunning }
     @Published private(set) var waveform: [Float] = Array(repeating: 0, count: WaveformBuckets.count)
 
     private var waveformTrackKey = ""
@@ -275,6 +282,9 @@ final class SpectrumAnalyzer: ObservableObject {
     private var drainTimer: Timer?
     private var sampleRate: Double = 48000
     private let fftSize = 1024
+    private static let hannWindow: [Float] = (0..<1024).map {
+        Float(0.5 - 0.5 * cos(2 * Double.pi * Double($0) / 1023))
+    }
 
 
     /// Feeds the waveform seek bar; called from the popover's 1 s loop with
@@ -347,10 +357,11 @@ final class SpectrumAnalyzer: ObservableObject {
         }
         nextTapRetryDate = nil
         installDeviceListenerIfNeeded()
-        drainTimer = Timer.scheduledTimer(withTimeInterval: 0.033, repeats: true) { [weak self] _ in
+        drainTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.drain() }
         }
-        isRunning = true
+        drainTimer?.tolerance = 0.01
+        display.isRunning = true
     }
 
     func stop() {
@@ -360,8 +371,8 @@ final class SpectrumAnalyzer: ObservableObject {
         drainTimer = nil
         Self.teardown(tapID: &tapID, aggregateID: &aggregateID, ioProcID: &ioProcID)
         box.clear()
-        isRunning = false
-        bands = Array(repeating: 0, count: bands.count)
+        display.isRunning = false
+        display.bands = Array(repeating: 0, count: display.bands.count)
     }
 
     /// Destroys every HAL object still held and resets the ids, so a
@@ -470,14 +481,12 @@ final class SpectrumAnalyzer: ObservableObject {
         if input.count < fftSize {
             input += Array(repeating: 0, count: fftSize - input.count)
         }
-        // Hann window.
         for index in input.indices {
-            let w = 0.5 - 0.5 * cos(2 * Double.pi * Double(index) / Double(max(1, fftSize - 1)))
-            input[index] *= Float(w)
+            input[index] *= Self.hannWindow[index]
         }
 
         let magnitudes = Self.fftMagnitudes(input)
-        let target = SpectrumBands.map(magnitudes: magnitudes, sampleRate: sampleRate, count: bands.count)
+        let target = SpectrumBands.map(magnitudes: magnitudes, sampleRate: sampleRate, count: display.bands.count)
         smooth(toward: target)
     }
 
@@ -539,22 +548,24 @@ final class SpectrumAnalyzer: ObservableObject {
     }
 
     private func smooth(toward target: [Float]) {
-        var next = bands
+        let currentBands = display.bands
+        var next = currentBands
         for index in target.indices {
-            let current = bands[index]
+            let current = currentBands[index]
             let goal = target[index]
             next[index] = goal > current ? current + (goal - current) * 0.85 : current + (goal - current) * 0.45
         }
-        if next != bands { bands = next }
+        if next != currentBands { display.bands = next }
     }
 
     private func decay() {
-        let next = bands.map { $0 * 0.65 }
+        let currentBands = display.bands
+        let next = currentBands.map { $0 * 0.65 }
         if next.allSatisfy({ $0 < 0.001 }) {
-            let zeros = Array(repeating: Float(0), count: bands.count)
-            if bands != zeros { bands = zeros }
-        } else if next != bands {
-            bands = next
+            let zeros = Array(repeating: Float(0), count: currentBands.count)
+            if currentBands != zeros { display.bands = zeros }
+        } else if next != currentBands {
+            display.bands = next
         }
     }
 
@@ -637,7 +648,7 @@ final class SpectrumAnalyzer: ObservableObject {
         } else {
             nextTapRetryDate = Date().addingTimeInterval(30)
             logger.error("audio tap failed after output switch")
-            isRunning = false
+            display.isRunning = false
             drainTimer?.invalidate()
             drainTimer = nil
         }

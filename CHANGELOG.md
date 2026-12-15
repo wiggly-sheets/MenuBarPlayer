@@ -4,9 +4,23 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Independently choose song title, artist and album in the menu bar title text (Settings > Menu Bar > Elements).
+- Popover album art shrinks slightly while paused and expands when playback starts.
+
+### Changed
+
+- Menu bar title width now fits short titles and grows up to the configured maximum; long titles still scroll when enabled.
+- Settings > Menu Bar is grouped into Elements, Title, Visualizer and When Paused sections.
+- Lower CPU and memory use: visualizer and scrolling title render at 60fps only while playing, idle stops the spectrum tap and overlay drawing, timers use adaptive polling and tolerance, and the artwork cache is smaller and cleared when idle.
+
 ### Fixed
 
 - The "When paused" menu bar display option now also applies while nothing is playing, and the greyed-out item (including the idle artwork placeholder) no longer flashes bright when switching Spaces.
+- The MediaRemote stream no longer times out after 15 seconds without metadata changes, and brief stream gaps keep the last now-playing state instead of flickering.
+- Fixed a leaked MediaRemote pipe handler that spun CPU after stream restarts.
+- Base64 artwork data is no longer retained after decoding.
 
 ## [2.0.0] - 2026-12-15
 

@@ -209,6 +209,14 @@ struct TrackTextTests {
         #expect(track.menuBarText(.titleAndArtist) == "Song")
         #expect(track.menuBarText(.artistAndTitle) == "Song")
     }
+
+    @Test func arbitraryFieldCombinations() {
+        let track = Track(title: "Song", artist: "Band", album: "Record")
+        #expect(track.menuBarText(songTitle: true, artist: true, album: true) == "Song — Band — Record")
+        #expect(track.menuBarText(songTitle: false, artist: true, album: true) == "Band — Record")
+        #expect(track.menuBarText(songTitle: false, artist: false, album: true) == "Record")
+        #expect(track.menuBarText(songTitle: false, artist: false, album: false) == "")
+    }
 }
 
 @Suite("Coordinator artwork")

@@ -8,7 +8,7 @@ import AppKit
 final class ArtworkStore {
     static let shared = ArtworkStore()
 
-    private static let maxEntries = 64
+    private static let maxEntries = 12
     private static let failureCooldown: TimeInterval = 60
 
     private var cache: [URL: NSImage] = [:]
@@ -26,12 +26,21 @@ final class ArtworkStore {
     /// with a proper high-quality downsample instead of stretching the
     /// full-size image down at draw time.
     func seed(data: Data, for url: URL) {
-        guard let image = NSImage(data: data) else { return }
+        guard let image = Self.image(from: data, maxPixel: 600) else { return }
         failures[url] = nil
         store(image, for: url)
         if let thumb = Self.thumbnail(from: data) {
             thumbnails[url] = thumb
         }
+    }
+
+    func clear() {
+        pending.values.forEach { $0.task.cancel() }
+        pending = [:]
+        cache = [:]
+        order = []
+        thumbnails = [:]
+        failures = [:]
     }
 
     /// 18pt menu-bar variant: downsampled once to 54px (3x), so the status
@@ -60,7 +69,7 @@ final class ArtworkStore {
         let task = Task<NSImage?, Never> { () -> NSImage? in
             guard let (data, response) = try? await URLSession.shared.data(from: url) else { return nil }
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-            return NSImage(data: data)
+            return Self.image(from: data, maxPixel: 600)
         }
         let token = UUID()
         pending[url] = (token, task)
@@ -100,6 +109,16 @@ final class ArtworkStore {
         guard let index = order.firstIndex(of: url) else { return }
         order.remove(at: index)
         order.append(url)
+    }
+
+    static func image(from data: Data, maxPixel: Int) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+                  kCGImageSourceShouldCacheImmediately: true,
+              ] as CFDictionary) else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
     }
 
     /// 54x54px thumbnail (18pt at 3x) via ImageIO, which area-averages

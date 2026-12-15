@@ -278,6 +278,7 @@ final class PlexampSource: PlaybackSource {
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.poll() }
         }
+        timer?.tolerance = 0.3
     }
 
     func stop() {

@@ -68,70 +68,78 @@ struct SettingsView: View {
 
     private var menuBarTab: some View {
         Form {
-            Toggle("Cover art", isOn: $settings.showArtwork)
-                .help("Every element can be combined freely with the others. With everything off, the item shows a waveform symbol.")
-            Toggle("Track title", isOn: $settings.showTitle)
-            Picker("Show", selection: $settings.titleDetail) {
-                ForEach(TitleDetail.allCases) { detail in
-                    Text(detail.displayName).tag(detail)
-                }
+            Section("Elements") {
+                Toggle("Cover art", isOn: $settings.showArtwork)
+                    .help("Every element can be combined freely with the others. With everything off, the item shows a waveform symbol.")
+                Toggle("Title text", isOn: $settings.showTitle)
+                Toggle("Song title", isOn: $settings.showSongTitle)
+                    .disabled(!settings.showTitle)
+                Toggle("Artist", isOn: $settings.showArtist)
+                    .disabled(!settings.showTitle)
+                Toggle("Album", isOn: $settings.showAlbum)
+                    .disabled(!settings.showTitle)
+                Toggle("Transport controls", isOn: $settings.showControls)
             }
-            .disabled(!settings.showTitle)
-            Toggle("Scroll long titles", isOn: $settings.marquee)
+            Section("Title") {
+                Toggle("Scroll long titles", isOn: $settings.marquee)
+                    .disabled(!settings.showTitle)
+                HStack {
+                    Text("Title width")
+                    Slider(value: Binding(get: { Double(settings.titleWidth) }, set: { settings.titleWidth = Int($0) }), in: 90...280, step: 10)
+                    Text("\(settings.titleWidth) pt")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
                 .disabled(!settings.showTitle)
-            HStack {
-                Text("Title width")
-                Slider(value: Binding(get: { Double(settings.titleWidth) }, set: { settings.titleWidth = Int($0) }), in: 90...280, step: 10)
-                Text("\(settings.titleWidth) pt")
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            .disabled(!settings.showTitle)
-            .help("How wide the scrolling track title in the menu bar can grow. Only applies while Track title is on.")
-            Picker("Font", selection: $settings.menuBarFontFamily) {
-                ForEach(MenuBarFontFamily.allCases) { family in
-                    Text(family.displayName).tag(family)
+                .help("Maximum width the track title in the menu bar can grow to. Short titles shrink to fit.")
+                Picker("Font", selection: $settings.menuBarFontFamily) {
+                    ForEach(MenuBarFontFamily.allCases) { family in
+                        Text(family.displayName).tag(family)
+                    }
                 }
-            }
-            .disabled(!settings.showTitle)
-            .help("Font family for the track title in the menu bar. Only applies while Track title is on.")
-            HStack {
-                Text("Font size")
-                Slider(value: Binding(get: { Double(settings.menuBarFontSize) }, set: { settings.menuBarFontSize = Int($0) }), in: 9...18, step: 1)
-                Text("\(settings.menuBarFontSize) pt")
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            .disabled(!settings.showTitle)
-            .help("Size of the track title in the menu bar, 9 to 18 pt. Larger sizes take more of the 22 pt menu bar height. Only applies while Track title is on.")
-            Toggle("Transport controls", isOn: $settings.showControls)
-            Picker("When paused", selection: $settings.pausedMenuBarDisplay) {
-                ForEach(PausedMenuBarDisplay.allCases) { mode in
-                    Text(mode.displayName).tag(mode)
+                .disabled(!settings.showTitle)
+                .help("Font family for the track title in the menu bar. Only applies while Title text is on.")
+                HStack {
+                    Text("Font size")
+                    Slider(value: Binding(get: { Double(settings.menuBarFontSize) }, set: { settings.menuBarFontSize = Int($0) }), in: 9...18, step: 1)
+                    Text("\(settings.menuBarFontSize) pt")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
+                .disabled(!settings.showTitle)
+                .help("Size of the track title in the menu bar, 9 to 18 pt. Larger sizes take more of the 22 pt menu bar height. Only applies while Title text is on.")
             }
-            .help("What the menu bar item shows while paused or nothing is playing. Hide item still leaves the popover shortcut and Dock reopen working.")
-            Toggle("Menu bar visualizer", isOn: $settings.menuBarVisualizer)
-            Picker("Menu bar visualizer style", selection: $settings.menuBarVisualizerStyle) {
-                ForEach(VisualizerStyle.allCases.filter { $0 != .pulsar }) { style in
-                    Text(style.displayName).tag(style)
+            Section("Visualizer") {
+                Toggle("Menu bar visualizer", isOn: $settings.menuBarVisualizer)
+                Picker("Style", selection: $settings.menuBarVisualizerStyle) {
+                    ForEach(VisualizerStyle.allCases.filter { $0 != .pulsar }) { style in
+                        Text(style.displayName).tag(style)
+                    }
                 }
-            }
-            .disabled(!settings.menuBarVisualizer)
-            .help("Capsule bars, retro LED columns, a wave, or mirrored bars. Uses the live spectrum, synthesized motion when the audio tap is idle.")
-            Picker("Menu bar visualizer color", selection: $settings.menuBarTintMode) {
-                ForEach(VisualizerTintMode.allCases) { mode in
-                    Text(mode.displayName).tag(mode)
-                }
-            }
-            .disabled(!settings.menuBarVisualizer || settings.menuBarVisualizerStyle == .retro)
-            .help("Color for Spectrum, Mirror, Wave, Orbit, Scope and Pulsar; Retro keeps its green, yellow and red segments, and Aurora, Lava Lamp, Fireflies, Vinyl and Orb keep their own colors. Cover art uses the album's dominant color. Accent follows the popover accent color.")
-            if settings.menuBarTintMode == .custom, settings.menuBarVisualizerStyle != .retro {
-                ColorPicker("Custom menu bar visualizer color", selection: Binding(
-                    get: { AppSettings.color(fromHex: settings.menuBarCustomHex) },
-                    set: { settings.menuBarCustomHex = AppSettings.hexString($0) }
-                ))
                 .disabled(!settings.menuBarVisualizer)
+                .help("Capsule bars, retro LED columns, a wave, or mirrored bars. Uses the live spectrum, synthesized motion when the audio tap is idle.")
+                Picker("Color", selection: $settings.menuBarTintMode) {
+                    ForEach(VisualizerTintMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .disabled(!settings.menuBarVisualizer || settings.menuBarVisualizerStyle == .retro)
+                .help("Color for Spectrum, Mirror, Wave, Orbit, Scope and Pulsar; Retro keeps its green, yellow and red segments, and Aurora, Lava Lamp, Fireflies, Vinyl and Orb keep their own colors. Cover art uses the album's dominant color. Accent follows the popover accent color.")
+                if settings.menuBarTintMode == .custom, settings.menuBarVisualizerStyle != .retro {
+                    ColorPicker("Custom color", selection: Binding(
+                        get: { AppSettings.color(fromHex: settings.menuBarCustomHex) },
+                        set: { settings.menuBarCustomHex = AppSettings.hexString($0) }
+                    ))
+                    .disabled(!settings.menuBarVisualizer)
+                }
+            }
+            Section("When Paused") {
+                Picker("Show", selection: $settings.pausedMenuBarDisplay) {
+                    ForEach(PausedMenuBarDisplay.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .help("What the menu bar item shows while paused or nothing is playing. Hide item still leaves the popover shortcut and Dock reopen working.")
             }
         }
         .formStyle(.grouped)

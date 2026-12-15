@@ -75,6 +75,7 @@ final class MPDSource: PlaybackSource {
         pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
+        pollTimer?.tolerance = 0.3
     }
 
     func stop() {

@@ -4,49 +4,52 @@ import SwiftUI
 /// One visualizer, twelve styles. Live spectrum bands when the tap runs,
 /// synthesized motion otherwise.
 ///
-/// Drawn on a single Canvas at 60fps while playing: one layer, no
-/// per-bar view diffing. The timeline pauses when playback stops, so
-/// an idle menu bar item costs no wakeups for a static frame.
+/// Drawn on a single Canvas while playing: one layer, no per-bar view
+/// diffing. The timeline is not created when playback stops, so an idle
+/// menu bar item costs no wakeups for a static frame.
 struct VisualizerView: View {
     var style: VisualizerStyle
-    var bands: [Float]
     var playing: Bool
     var barCount: Int = 5
     var height: CGFloat = 14
     var tint: Color = .primary
+    var framesPerSecond: Double = 30
 
+    @EnvironmentObject private var spectrum: SpectrumDisplay
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var peaks: [CGFloat] = []
     @State private var peakDates: [Date] = []
 
-    private var barWidth: CGFloat { style == .retro ? max(2.5, height * 0.16) : 2.5 }
-    private var canvasWidth: CGFloat {
-        switch style {
-        case .wave: return CGFloat(barCount) * 4.5
-        case .pulsar: return max(CGFloat(barCount) * 5, height * 2.0)
-        case .orbit: return height * 3.0
-        case .vinyl: return height * 1.5
-        case .scope: return height * 2.4
-        case .aurora: return height * 2.4
-        case .helix: return height * 2.6
-        case .shell: return height * 2.6
-        case .orb: return height * 1.8
-        default: return CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
-        }
+    private var bands: [Float] {
+        spectrum.isRunning ? spectrum.bands : []
     }
 
+    private var barWidth: CGFloat { VisualizerGeometry.barWidth(style: style, height: height) }
+    private var canvasWidth: CGFloat { VisualizerGeometry.canvasWidth(style: style, barCount: barCount, height: height) }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion || !playing)) { context in
-            let date = context.date
-            let frameLevels = (0..<barCount).map { level($0, date: date) }
-            Canvas { graphics, size in
-                draw(levels: frameLevels, date: date, in: graphics, size: size)
+        Group {
+            if reduceMotion || !playing {
+                canvas(date: .now)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / framesPerSecond)) { context in
+                    canvas(date: context.date)
+                }
             }
-            .frame(width: canvasWidth, height: height)
         }
         .frame(height: height)
         .accessibilityHidden(true)
-        .onChange(of: bands) { _, newBands in updatePeaks(newBands) }
+        .onChange(of: spectrum.bands) { _, newBands in
+            if style == .retro { updatePeaks(newBands) }
+        }
+    }
+
+    private func canvas(date: Date) -> some View {
+        let frameLevels = (0..<barCount).map { level($0, date: date) }
+        return Canvas { graphics, size in
+            draw(levels: frameLevels, date: date, in: graphics, size: size)
+        }
+        .frame(width: canvasWidth, height: height)
     }
 
     private func draw(levels: [CGFloat], date: Date, in context: GraphicsContext, size: CGSize) {
@@ -574,7 +577,6 @@ struct SettingsOpenCapture: View {
 struct MenuBarView: View {
     @EnvironmentObject private var coordinator: Coordinator
     @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var analyzer: SpectrumAnalyzer
 
     var onControlFrames: ([String: CGRect]) -> Void = { _ in }
     var onDimmedChange: () -> Void = {}
@@ -602,15 +604,32 @@ struct MenuBarView: View {
                 artworkView
             }
             if settings.showTitle, let track = coordinator.state.track {
-                MarqueeText(
-                    text: track.menuBarText(settings.titleDetail),
-                    width: CGFloat(settings.titleWidth),
-                    scrolling: settings.marquee,
-                    font: settings.menuBarFont
+                let text = track.menuBarText(
+                    songTitle: settings.showSongTitle,
+                    artist: settings.showArtist,
+                    album: settings.showAlbum
                 )
+                let font = MenuBarTypography.font(family: settings.menuBarFontFamily, size: settings.menuBarFontSize)
+                let width = max(1, min(CGFloat(settings.titleWidth), MenuBarTypography.width(text, font: font)))
+                if !text.isEmpty {
+                    if settings.marquee {
+                        Color.clear
+                            .frame(width: width, height: 18)
+                            .background(frameReader("title"))
+                    } else {
+                        MarqueeText(
+                            text: text,
+                            width: width,
+                            scrolling: false,
+                            font: settings.menuBarFont
+                        )
+                    }
+                }
             }
             if settings.menuBarVisualizer {
-                VisualizerView(style: settings.menuBarVisualizerStyle, bands: analyzer.isRunning ? analyzer.bands : [], playing: coordinator.state.isPlaying, barCount: 5, height: 14, tint: settings.menuBarTintColor)
+                Color.clear
+                    .frame(width: VisualizerGeometry.canvasWidth(style: settings.menuBarVisualizerStyle, barCount: 5, height: 14), height: 14)
+                    .background(frameReader("visualizer"))
             }
             if settings.showControls {
                 controlsView

@@ -9,6 +9,9 @@ final class AppSettings: ObservableObject {
         static let showArtwork = "showArtwork"
         static let showTitle = "showTitle"
         static let titleDetail = "titleDetail"
+        static let showSongTitle = "showSongTitle"
+        static let showArtist = "showArtist"
+        static let showAlbum = "showAlbum"
         static let marquee = "marquee"
         static let showControls = "showControls"
         static let showVisualizer = "showVisualizer"
@@ -99,6 +102,9 @@ final class AppSettings: ObservableObject {
     @Published var showArtwork: Bool { didSet { defaults.set(showArtwork, forKey: Key.showArtwork) } }
     @Published var showTitle: Bool { didSet { defaults.set(showTitle, forKey: Key.showTitle) } }
     @Published var titleDetail: TitleDetail { didSet { defaults.set(titleDetail.rawValue, forKey: Key.titleDetail) } }
+    @Published var showSongTitle: Bool { didSet { defaults.set(showSongTitle, forKey: Key.showSongTitle) } }
+    @Published var showArtist: Bool { didSet { defaults.set(showArtist, forKey: Key.showArtist) } }
+    @Published var showAlbum: Bool { didSet { defaults.set(showAlbum, forKey: Key.showAlbum) } }
     @Published var marquee: Bool { didSet { defaults.set(marquee, forKey: Key.marquee) } }
     @Published var showControls: Bool { didSet { defaults.set(showControls, forKey: Key.showControls) } }
     @Published var showVisualizer: Bool { didSet { defaults.set(showVisualizer, forKey: Key.showVisualizer) } }
@@ -290,6 +296,9 @@ final class AppSettings: ObservableObject {
             Key.showArtwork: true,
             Key.showTitle: true,
             Key.titleDetail: TitleDetail.titleAndArtist.rawValue,
+            Key.showSongTitle: true,
+            Key.showArtist: true,
+            Key.showAlbum: false,
             Key.marquee: false,
             Key.showControls: false,
             Key.popoverMarquee: false,
@@ -352,7 +361,16 @@ final class AppSettings: ObservableObject {
 
         showArtwork = defaults.bool(forKey: Key.showArtwork)
         showTitle = defaults.bool(forKey: Key.showTitle)
-        titleDetail = TitleDetail(rawValue: defaults.string(forKey: Key.titleDetail) ?? "") ?? .titleAndArtist
+        let storedDetail = TitleDetail(rawValue: defaults.string(forKey: Key.titleDetail) ?? "") ?? .titleAndArtist
+        titleDetail = storedDetail
+        if defaults.object(forKey: Key.showSongTitle) == nil, defaults.object(forKey: Key.showArtist) == nil {
+            showSongTitle = storedDetail != .artistOnly
+            showArtist = storedDetail != .titleOnly
+        } else {
+            showSongTitle = defaults.bool(forKey: Key.showSongTitle)
+            showArtist = defaults.bool(forKey: Key.showArtist)
+        }
+        showAlbum = defaults.bool(forKey: Key.showAlbum)
         marquee = defaults.bool(forKey: Key.marquee)
         showControls = defaults.bool(forKey: Key.showControls)
         showVisualizer = defaults.bool(forKey: Key.showVisualizer)
