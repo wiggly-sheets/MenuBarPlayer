@@ -236,28 +236,56 @@ struct VisualizerView: View {
             context.fill(Path(ellipseIn: CGRect(x: pivot.x - 1.6, y: pivot.y - 1.6, width: 3.2, height: 3.2)), with: .color(tint))
             context.fill(Path(ellipseIn: CGRect(x: needle.x - 0.9, y: needle.y - 0.9, width: 1.8, height: 1.8)), with: .color(Color.white.opacity(0.9)))
         case .pulsar:
-            // Stacked contour lines, Unknown Pleasures style: each row
-            // is the level contour shifted one step, displacement up
-            // only, top rows peak tallest like the reference stack.
-            let rows = max(12, Int(size.height / 1.0))
-            let steps = 72
+            // Stacked contour lines: one jagged pulse per row, shifted
+            // slightly right toward the top rows so ridges travel, flat
+            // tails at both edges, upward-only displacement.
+            let rows = max(8, min(24, Int((size.height / 1.55).rounded())))
+            let spacing = size.height * 0.60 / CGFloat(max(1, rows - 1))
+            let topBaseline = size.height * 0.36
+            let maxAmplitude = topBaseline - size.height * 0.04
+            let minAmplitude = size.height * 0.035
+            let lineWidth = min(0.6, spacing * 0.52)
+            let steps = 64
+            let contour: [(u: Double, h: Double)] = [
+                (0.08, 0.0), (0.13, 0.08), (0.17, 0.15), (0.215, 0.08), (0.26, 0.30),
+                (0.305, 0.20), (0.355, 0.52), (0.40, 0.32), (0.445, 0.74), (0.475, 0.58),
+                (0.495, 1.0), (0.52, 0.60), (0.555, 0.80), (0.60, 0.50), (0.65, 0.62),
+                (0.70, 0.30), (0.76, 0.34), (0.82, 0.12), (0.88, 0.08), (0.92, 0.0)
+            ]
+            let energy = levels.isEmpty ? 0.5 : Double(levels.reduce(0, +)) / Double(levels.count)
+            let liveGain = CGFloat(0.72 + 0.28 * pow(energy, 0.6))
+            // Live spectrum bends shoulder heights; capped so the centre
+            // peak stays tallest whatever the bands do.
+            let liveContour: [(u: Double, h: Double)] = contour.map { point in
+                let band = min(1, max(0, (point.u - 0.08) / 0.84))
+                let level = Double(levelAt(band, levels: levels))
+                return (point.u, point.h * (0.82 + 0.18 * level))
+            }
+            let contourHeight: (Double) -> Double = { u in
+                guard u > liveContour[0].u, u < liveContour[liveContour.count - 1].u else { return 0 }
+                for index in 1..<liveContour.count where u <= liveContour[index].u {
+                    let a = liveContour[index - 1]
+                    let b = liveContour[index]
+                    return a.h + (b.h - a.h) * (u - a.u) / (b.u - a.u)
+                }
+                return 0
+            }
             for row in 0..<rows {
                 let rowT = rows > 1 ? Double(row) / Double(rows - 1) : 0
-                let baseline = size.height * CGFloat(0.30 + 0.65 * rowT)
-                let amplitude = size.height * CGFloat(0.02 + 0.40 * pow(1 - rowT, 1.4))
+                let topness = 1 - rowT
+                let baseline = topBaseline + spacing * CGFloat(row)
+                let amplitude = (maxAmplitude - minAmplitude) * CGFloat(pow(topness, 1.85)) + minAmplitude
+                let phase = (topness - 0.5) * 0.05
                 let path = Path { path in
                     for step in 0...steps {
                         let fraction = Double(step) / Double(steps)
-                        let shifted = fraction + Double(row) * 0.02
-                        let wrapped = shifted - floor(shifted)
-                        let level = Double(levelAt(wrapped, levels: levels))
-                        let envelope = pow(sin(fraction * Double.pi), 1.3)
-                        let disp = sqrt(max(0, level)) * envelope * Double(amplitude)
+                        let disp = contourHeight(fraction - phase) * Double(liveGain * amplitude)
                         let point = CGPoint(x: CGFloat(fraction) * size.width, y: baseline - CGFloat(disp))
                         if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
                     }
                 }
-                context.stroke(path, with: .color(.primary), lineWidth: 0.65)
+                // Upper rows fade a little, like the reference stack.
+                context.stroke(path, with: .color(tint.opacity(0.6 + 0.4 * rowT)), lineWidth: lineWidth)
             }
         }
     }

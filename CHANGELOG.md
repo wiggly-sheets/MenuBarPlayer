@@ -44,6 +44,8 @@ All notable changes to MenuBarPlayer are documented here.
 - Smooth waveform and Blocks seek bar styles now show peaks precomputed by decoding the local audio file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); sources without a local file keep showing peaks recorded this session.
 ### Fixed
 
+- Pulsar now draws stacked jagged contour lines with a single central peak, flat edge tails, subtle row-by-row ridge travel and thinner evenly spaced strokes, instead of smooth clipped humps.
+- VLC, Lyrion, JRiver and mpv/IINA now show cover art where the player exposes it (VLC meta art URL, Lyrion cover service, JRiver artwork endpoint, embedded art decoded from local files for mpv/IINA).
 - Plexamp now shows cover art when it is the active source: the artwork URL is built from the entry art path, the server address in the timeline, and the user's token read at runtime from Plexamp storage.
 - Jellyfin, Emby and Kodi now show cover art: Jellyfin/Emby build the primary-image URL from the item id and the stored access token, and Kodi decodes the thumb returned by Player.GetItem.
 - Seek bar styles swapped: Blocks now draws the dense mirrored bars, and Waveform (renamed from Smooth waveform) draws a seamless smoothed envelope with no blockiness or separation.
