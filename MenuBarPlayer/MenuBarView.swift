@@ -28,6 +28,8 @@ struct VisualizerView: View {
         case .vinyl: return height * 1.5
         case .scope: return height * 2.4
         case .aurora: return height * 2.4
+        case .helix: return height * 2.2
+        case .ouroboros: return height * 1.4
         default: return CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
         }
     }
@@ -309,6 +311,63 @@ struct VisualizerView: View {
                 // Upper rows fade a little, like the reference stack.
                 context.stroke(path, with: .color(tint.opacity(0.6 + 0.4 * rowT)), lineWidth: lineWidth)
             }
+        case .helix:
+            // DNA double helix: two strands scroll continuously, rungs
+            // link them, amplitude follows the music.
+            let now = date.timeIntervalSinceReferenceDate
+            let midY = size.height / 2
+            let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
+            let twist = now * 1.2
+            let steps = 48
+            let strandPoint: (Double, Double) -> CGPoint = { fraction, phase in
+                let level = levelAt(fraction, levels: levels)
+                let amp = (size.height / 2 - 1.5) * CGFloat(0.25 + 0.75 * Double(max(level, avg * 0.6)))
+                let y = midY + CGFloat(sin(fraction * Double.pi * 4 + twist + phase)) * amp
+                return CGPoint(x: CGFloat(fraction) * size.width, y: y)
+            }
+            for strand in 0..<2 {
+                let phase = Double(strand) * Double.pi
+                let path = Path { path in
+                    for step in 0...steps {
+                        let point = strandPoint(Double(step) / Double(steps), phase)
+                        if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                }
+                context.stroke(path, with: .color(tint), lineWidth: 1.5)
+            }
+            var rung = 0
+            while Double(rung) * 0.12 <= 1 {
+                let fraction = Double(rung) * 0.12
+                let a = strandPoint(fraction, 0)
+                let b = strandPoint(fraction, Double.pi)
+                var rungPath = Path()
+                rungPath.move(to: a)
+                rungPath.addLine(to: b)
+                context.stroke(rungPath, with: .color(tint.opacity(0.45)), lineWidth: 1)
+                rung += 1
+            }
+        case .ouroboros:
+            // Nested rings spiral continuously, rotations alternate per
+            // ring so the whole warps into itself like a fractal curl.
+            let now = date.timeIntervalSinceReferenceDate
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
+            let maxRadius = min(size.width, size.height) / 2 - 1
+            let pulse = CGFloat(1 + 0.08 * Double(avg))
+            for ring in 0..<5 {
+                let radius = maxRadius * CGFloat(pow(0.72, Double(ring))) * pulse
+                guard radius > 2 else { continue }
+                let direction: Double = ring % 2 == 0 ? 1 : -1
+                let start = now * (0.35 + 0.18 * Double(ring)) * direction
+                let sweep = Double.pi * 2 * (0.45 + 0.4 * Double(avg)) * (ring % 2 == 0 ? 1 : 0.75)
+                let path = Path { path in
+                    path.addArc(center: center, radius: radius, startAngle: .radians(start), endAngle: .radians(start + sweep), clockwise: false)
+                }
+                context.stroke(path, with: .color(tint.opacity(0.5 + 0.1 * Double(ring))), lineWidth: max(0.75, size.height * 0.09))
+            }
+            let headAngle = CGFloat(now * 0.35)
+            let head = CGPoint(x: center.x + maxRadius * pulse * cos(headAngle), y: center.y + maxRadius * pulse * sin(headAngle))
+            context.fill(Path(ellipseIn: CGRect(x: head.x - 1.5, y: head.y - 1.5, width: 3, height: 3)), with: .color(tint))
         }
     }
 
