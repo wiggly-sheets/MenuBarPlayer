@@ -4,6 +4,10 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- The "When paused" menu bar display option now also applies while nothing is playing, and the greyed-out icon no longer flashes bright when switching Spaces.
+
 ## [2.0.0] - 2026-12-15
 
 ### Added

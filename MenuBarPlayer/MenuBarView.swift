@@ -580,13 +580,17 @@ struct MenuBarView: View {
 
     @State private var artworkImage: NSImage?
 
-    private var pausedWithTrack: Bool {
-        coordinator.state.hasSession && !coordinator.state.isPlaying
+    private var paused: Bool {
+        !coordinator.state.isPlaying
+    }
+
+    private var dimmed: Bool {
+        settings.pausedMenuBarDisplay == .dim && paused
     }
 
     var body: some View {
         Group {
-        if settings.pausedMenuBarDisplay == .appIcon && pausedWithTrack {
+        if settings.pausedMenuBarDisplay == .appIcon && paused {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .scaledToFit()
@@ -618,8 +622,8 @@ struct MenuBarView: View {
         }
         }
         }
-        .opacity(settings.pausedMenuBarDisplay == .dim && pausedWithTrack ? 0.45 : 1)
-        .grayscale(settings.pausedMenuBarDisplay == .dim && pausedWithTrack ? 1 : 0)
+        .opacity(dimmed ? 0.45 : 1)
+        .grayscale(dimmed ? 1 : 0)
         .padding(.horizontal, 4)
         .background(SettingsOpenCapture())
         .frame(height: 22)

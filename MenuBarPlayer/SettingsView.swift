@@ -110,7 +110,7 @@ struct SettingsView: View {
                     Text(mode.displayName).tag(mode)
                 }
             }
-            .help("What the menu bar item shows while the current track is paused. Hide item still leaves the popover shortcut and Dock reopen working.")
+            .help("What the menu bar item shows while paused or nothing is playing. Hide item still leaves the popover shortcut and Dock reopen working.")
             Toggle("Menu bar visualizer", isOn: $settings.menuBarVisualizer)
             Picker("Menu bar visualizer style", selection: $settings.menuBarVisualizerStyle) {
                 ForEach(VisualizerStyle.allCases.filter { $0 != .pulsar }) { style in
