@@ -51,6 +51,8 @@ struct PlaybackState: Equatable, Sendable {
     var sourceBundleIdentifier: String?
     var shuffle: Bool?
     var repeatMode: RepeatMode?
+    /// False when the player cannot scrub (e.g. Now Playing without command 24); nil = unknown.
+    var supportsSeek: Bool? = nil
 
     var isPlaying: Bool { status == .playing }
     var hasSession: Bool { track != nil }

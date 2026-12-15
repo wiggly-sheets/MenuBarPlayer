@@ -317,7 +317,7 @@ struct PopoverView: View {
                         waveformSeekBar(duration: duration, shown: shown)
                     }
                 }
-                .disabled(coordinator.activeSource == nil)
+                .disabled(coordinator.activeSource == nil || coordinator.state.supportsSeek == false)
                 .background(popFrameReader("popProgress"))
             .tint(settings.accentColor)
                 HStack {
@@ -479,6 +479,7 @@ struct PopoverView: View {
                     .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
+            .disabled(coordinator.state.supportsSeek == false)
             .help("Skip back 10 seconds")
             .accessibilityLabel("Skip back 10 seconds")
             .background(popFrameReader("ctl-" + control.rawValue))
@@ -488,6 +489,7 @@ struct PopoverView: View {
                     .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
+            .disabled(coordinator.state.supportsSeek == false)
             .help("Skip forward 10 seconds")
             .accessibilityLabel("Skip forward 10 seconds")
             .background(popFrameReader("ctl-" + control.rawValue))

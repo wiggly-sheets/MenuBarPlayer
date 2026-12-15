@@ -375,7 +375,7 @@ final class AppSettings: ObservableObject {
         }
         popoverMarquee = defaults.bool(forKey: Key.popoverMarquee)
         popoverControls = Self.parseControls(defaults.string(forKey: Key.popoverControls), appendMissing: true) ?? TransportControl.allCases
-        hiddenPopoverControls = Self.parseControls(defaults.string(forKey: Key.hiddenPopoverControls)) ?? [.skipBack, .skipForward]
+        hiddenPopoverControls = Self.parseControls(defaults.string(forKey: Key.hiddenPopoverControls)) ?? []
         sourcePriority = Self.parsePriority(defaults.string(forKey: Key.sourcePriority))
         sourcePriorityEnabled = defaults.bool(forKey: Key.sourcePriorityEnabled)
         pausedMenuBarDisplay = PausedMenuBarDisplay(rawValue: defaults.string(forKey: Key.pausedMenuBarDisplay) ?? "") ?? .normal

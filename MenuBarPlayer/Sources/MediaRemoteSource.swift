@@ -445,7 +445,9 @@ final class MediaRemoteSource: PlaybackSource {
             publish(nil)
             return
         }
-        publish(stabilize(state))
+        var stabilized = stabilize(state)
+        stabilized.supportsSeek = seekSupported
+        publish(stabilized)
     }
 
 
