@@ -356,6 +356,7 @@ final class PlexampSource: PlaybackSource {
     private var plexToken: String?
 
     private func plexTokenValue() -> String? {
+        if let manual = PlexampKeychain.token(), !manual.isEmpty { return manual }
         if let plexToken { return plexToken }
         let path = NSHomeDirectory() + "/Library/Application Support/tv.plex.plexamp/AsyncStorage.json"
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),

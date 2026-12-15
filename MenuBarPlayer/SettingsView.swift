@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var mpdPasswordDraft = ""
     @State private var vlcPasswordDraft = ""
     @State private var jellyfinTokenDraft = ""
+    @State private var plexampTokenDraft = ""
     @State private var embyTokenDraft = ""
     @State private var kodiPasswordDraft = ""
     @State private var beefwebInstallMessage: String?
@@ -35,7 +36,7 @@ struct SettingsView: View {
         }
         .frame(width: 520)
         .onDisappear { stopShortcutRecording() }
-        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? ""; jellyfinTokenDraft = JellyfinKeychain.token() ?? ""; kodiPasswordDraft = KodiKeychain.password() ?? ""; jriverPasswordDraft = JRiverKeychain.password() ?? ""; embyTokenDraft = EmbyKeychain.token() ?? "" }
+        .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? ""; jellyfinTokenDraft = JellyfinKeychain.token() ?? ""; kodiPasswordDraft = KodiKeychain.password() ?? ""; jriverPasswordDraft = JRiverKeychain.password() ?? ""; embyTokenDraft = EmbyKeychain.token() ?? ""; plexampTokenDraft = PlexampKeychain.token() ?? "" }
     }
 
     private var behaviorTab: some View {
@@ -374,6 +375,13 @@ struct SettingsView: View {
             sourceError(.jellyfin)
             Toggle("Plexamp", isOn: $settings.plexampEnabled)
                 .help("Talk to the running Plexamp app on this Mac (127.0.0.1:32500). Queue details are read from its local PlayQueue file.")
+            if settings.plexampEnabled {
+                HStack {
+                    SecureField("Plex token (cover art)", text: $plexampTokenDraft)
+                    Button("Save") { _ = PlexampKeychain.save(plexampTokenDraft) }
+                        .help("Stored in Keychain. Your Plex server token, needed to fetch cover art. Leave blank and save to remove.")
+                }
+            }
             sourceError(.plexamp)
             Toggle("IINA", isOn: $settings.iinaEnabled)
                 .help("Talk to IINA over the mpv IPC socket. In IINA, open Preferences > Advanced and add the mpv option --input-ipc-server with the socket path below.")
