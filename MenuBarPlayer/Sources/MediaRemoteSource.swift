@@ -445,9 +445,7 @@ final class MediaRemoteSource: PlaybackSource {
             publish(nil)
             return
         }
-        var stabilized = stabilize(state)
-        stabilized.supportsSeek = seekSupported
-        publish(stabilized)
+        publish(stabilize(state))
     }
 
 
@@ -571,6 +569,9 @@ final class MediaRemoteSource: PlaybackSource {
             return
         }
         var next = state
+        // Explicit on every publish: the tick path rebuilds state without
+        // supportsSeek, and nil would read as "seekable" downstream.
+        next.supportsSeek = seekSupported
         if next.track == lastState.track, next.status == lastState.status, !next.isPlaying {
             next.updatedAt = lastState.updatedAt
         }

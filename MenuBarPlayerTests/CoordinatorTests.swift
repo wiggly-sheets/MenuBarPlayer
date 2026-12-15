@@ -255,4 +255,35 @@ struct CoordinatorArtworkTests {
         coordinator.ingest(otherState, from: .mediaRemote)
         #expect(coordinator.state.track?.localPath == nil)
     }
+
+    @Test func canSeekRequiresExplicitTrueForMediaRemote() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .mediaRemote))
+        var s = state("T", .playing)
+        s.track?.duration = 100
+
+        coordinator.ingest(s, from: .mediaRemote)
+        #expect(!coordinator.canSeek)
+        s.supportsSeek = false
+        coordinator.ingest(s, from: .mediaRemote)
+        #expect(!coordinator.canSeek)
+        s.supportsSeek = true
+        coordinator.ingest(s, from: .mediaRemote)
+        #expect(coordinator.canSeek)
+    }
+
+    @Test func canSeekForOtherSourcesNeedsDurationAndNoOptOut() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .mpd))
+        var s = state("T", .playing)
+
+        coordinator.ingest(s, from: .mpd)
+        #expect(!coordinator.canSeek)
+        s.track?.duration = 100
+        coordinator.ingest(s, from: .mpd)
+        #expect(coordinator.canSeek)
+        s.supportsSeek = false
+        coordinator.ingest(s, from: .mpd)
+        #expect(!coordinator.canSeek)
+    }
 }

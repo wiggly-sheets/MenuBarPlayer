@@ -73,6 +73,9 @@ final class PopoverContainerView: NSView {
 /// sources into the coordinator.
 @MainActor final class PopoverDragState: ObservableObject {
     @Published var volume: Double?
+    /// Last dropped volume, authoritative until the poll confirms the
+    /// system volume matches it (or the hold expires).
+    @Published var settledVolume: Double?
     @Published var seek: Double?
     var preMute: Double?
     var volumeHoldUntil = Date.distantPast
@@ -616,8 +619,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             SystemVolume.set(fraction)
             return
         }
-        if hasSource, coordinator.state.supportsSeek != false, let frame = frames["popProgress"], frame.contains(p),
-           let duration = coordinator.state.track?.duration, duration > 0 {
+        if coordinator.canSeek, let frame = frames["popProgress"], frame.contains(p),
+           let duration = coordinator.state.track?.duration {
             activePopoverDrag = .seek(frame, duration)
             pendingSeek = sliderFraction(p, frame: frame) * duration
             dragState.seek = pendingSeek
@@ -640,8 +643,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func handlePopoverMouseUp(point: NSPoint, height: CGFloat) {
-        if case .volume = activePopoverDrag {
+        if case .volume(let frame) = activePopoverDrag {
+            let p = NSPoint(x: point.x, y: (popoverFrames["popRootFrame"]?.height ?? height) - point.y)
+            let fraction = sliderFraction(p, frame: frame)
+            dragState.settledVolume = fraction
             dragState.volumeHoldUntil = Date().addingTimeInterval(3)
+            SystemVolume.set(fraction)
         }
         if case .seek = activePopoverDrag, let seek = pendingSeek {
             coordinator.send(.seek(seek))

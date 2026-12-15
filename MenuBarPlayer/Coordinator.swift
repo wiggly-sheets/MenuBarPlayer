@@ -101,6 +101,15 @@ final class Coordinator: ObservableObject {
     /// Sources without a queue API answer empty.
     var hasMPDSource: Bool { sources[.mpd] != nil }
 
+    /// Whether the active source can actually scrub right now. Now
+    /// Playing must say so explicitly (command 24); other sources seek
+    /// unless they say otherwise. A duration is always required.
+    var canSeek: Bool {
+        guard activeSource != nil, (state.track?.duration ?? 0) > 0 else { return false }
+        if activeSource == .mediaRemote { return state.supportsSeek == true }
+        return state.supportsSeek != false
+    }
+
     /// Whether clicking a queue row jumps playback (the source honors
     /// playAtPosition). List-only sources must not look clickable.
     var activeQueueJumpAvailable: Bool {

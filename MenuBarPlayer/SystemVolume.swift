@@ -4,11 +4,12 @@ import Foundation
 /// Default output device volume (0...1), the same volume the Apple Music
 /// popup slider drives. Works for every source, including Now Playing apps
 /// that expose no volume of their own. Most devices expose the scalar per
-/// channel (elements 1, 2), not on the main element.
+/// channel (elements 1, 2), not on the main element; built-in speakers are
+/// the reverse (main element 0 only), so all three are tried.
 enum SystemVolume {
     static var current: Double? {
         guard let device = outputDevice() else { return nil }
-        for element in [1, 2] {
+        for element in [1, 2, 0] {
             var value: Float = 0
             var size = UInt32(MemoryLayout<Float>.size)
             var address = AudioObjectPropertyAddress(
@@ -28,7 +29,7 @@ enum SystemVolume {
         guard let device = outputDevice() else { return }
         var level = Float(max(0, min(1, value)))
         let size = UInt32(MemoryLayout<Float>.size)
-        for element in [1, 2] {
+        for element in [1, 2, 0] {
             var address = AudioObjectPropertyAddress(
                 mSelector: kAudioDevicePropertyVolumeScalar,
                 mScope: kAudioObjectPropertyScopeOutput,

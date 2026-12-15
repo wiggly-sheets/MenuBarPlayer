@@ -166,9 +166,18 @@ struct PopoverView: View {
         }
         .task {
             while !Task.isCancelled {
-                if dragState.volume == nil && !volumeDragging, let current = SystemVolume.current,
-                   Date() > dragState.volumeHoldUntil || abs(current - (volume ?? current)) <= 0.02 {
-                    volume = current
+                if dragState.volume == nil && !volumeDragging, let current = SystemVolume.current {
+                    if let settled = dragState.settledVolume {
+                        if abs(current - settled) <= 0.02 {
+                            volume = settled
+                            dragState.settledVolume = nil
+                        } else if Date() > dragState.volumeHoldUntil {
+                            dragState.settledVolume = nil
+                            volume = current
+                        }
+                    } else if Date() > dragState.volumeHoldUntil || abs(current - (volume ?? current)) <= 0.02 {
+                        volume = current
+                    }
                 }
                 outputDevices = AudioOutputDevices.outputs()
                 currentOutputID = AudioOutputDevices.currentID
@@ -186,7 +195,7 @@ struct PopoverView: View {
 
     private var volumeView: some View {
         Group {
-            if let shownVolume = dragState.volume ?? volume {
+            if let shownVolume = dragState.volume ?? dragState.settledVolume ?? volume {
                 HStack(spacing: 8) {
                     Button { onToggleMute?() } label: {
                         Image(systemName: shownVolume <= 0.001 ? "speaker.slash.fill" : "speaker.fill")
@@ -203,6 +212,7 @@ struct PopoverView: View {
                     ) { editing in
                         volumeDragging = editing
                         if !editing, let level = volume {
+                            dragState.settledVolume = level
                             dragState.volumeHoldUntil = Date().addingTimeInterval(3)
                             SystemVolume.set(level)
                         }
@@ -295,7 +305,7 @@ struct PopoverView: View {
 
     private func progressView(track: Track) -> some View {
         let duration = max(track.duration ?? 0, 1)
-        let seekable = coordinator.activeSource != nil && coordinator.state.supportsSeek != false && (track.duration ?? 0) > 0
+        let seekable = coordinator.canSeek
         return TimelineView(.periodic(from: .now, by: 0.25)) { context in
             let predicted = anchorPos + (coordinator.state.isPlaying ? context.date.timeIntervalSince(anchorDate) : 0)
             let shown = dragState.seek ?? seekValue ?? min(max(predicted, 0), duration)
@@ -305,11 +315,11 @@ struct PopoverView: View {
                         Slider(
                             value: Binding(
                                 get: { shown },
-                                set: { if coordinator.state.supportsSeek != false { seekValue = $0 } }
+                                set: { if coordinator.canSeek { seekValue = $0 } }
                             ),
                             in: 0...duration
                         ) { editing in
-                            if !editing, coordinator.state.supportsSeek != false, let value = seekValue {
+                            if !editing, coordinator.canSeek, let value = seekValue {
                                 coordinator.send(.seek(value))
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { seekValue = nil }
                             }
@@ -400,12 +410,12 @@ struct PopoverView: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        guard coordinator.state.supportsSeek != false, coordinator.activeSource != nil else { return }
+                        guard coordinator.canSeek else { return }
                         let f = min(1, max(0, value.location.x / width))
                         seekValue = Double(f) * duration
                     }
                     .onEnded { _ in
-                        if coordinator.state.supportsSeek != false, coordinator.activeSource != nil, let value = seekValue {
+                        if coordinator.canSeek, let value = seekValue {
                             coordinator.send(.seek(value))
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { seekValue = nil }
                         }
@@ -479,7 +489,7 @@ struct PopoverView: View {
                     .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
-            .disabled(coordinator.state.supportsSeek == false)
+            .disabled(!coordinator.canSeek)
             .help("Skip back 10 seconds")
             .accessibilityLabel("Skip back 10 seconds")
             .background(popFrameReader("ctl-" + control.rawValue))
@@ -489,7 +499,7 @@ struct PopoverView: View {
                     .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
-            .disabled(coordinator.state.supportsSeek == false)
+            .disabled(!coordinator.canSeek)
             .help("Skip forward 10 seconds")
             .accessibilityLabel("Skip forward 10 seconds")
             .background(popFrameReader("ctl-" + control.rawValue))
