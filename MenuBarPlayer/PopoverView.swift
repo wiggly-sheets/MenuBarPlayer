@@ -380,37 +380,16 @@ struct PopoverView: View {
                     ctx.clip(to: Path(CGRect(x: 0, y: 0, width: size.width * fraction, height: size.height)))
                     ctx.fill(shape, with: .color(settings.accentColor))
                 } else {
-                    let n = max(2, peaks.count)
-                    func smoothed(_ i: Int) -> CGFloat {
-                        let a = CGFloat(displayPeaks[max(0, i - 1)])
-                        let b = CGFloat(displayPeaks[min(displayPeaks.count - 1, i)])
-                        let d = CGFloat(displayPeaks[min(displayPeaks.count - 1, i + 1)])
-                        return (a + 2 * b + d) / 4
-                    }
+                    let n = max(1, peaks.count)
+                    let slot = size.width / CGFloat(n)
                     let midY = size.height / 2
-                    let half = size.height / 2 - 1
-                    var upper: [CGPoint] = []
-                    upper.reserveCapacity(n)
+                    ctx.fill(Path(CGRect(x: 0, y: midY - 0.5, width: size.width, height: 1)), with: .color(Color.secondary.opacity(0.5)))
                     for i in 0..<n {
-                        let x = CGFloat(i) / CGFloat(n - 1) * size.width
-                        let h = max(0.75, smoothed(i) * half)
-                        upper.append(CGPoint(x: x, y: midY - h))
+                        let h = max(1, CGFloat(displayPeaks[i]) * (size.height - 2))
+                        let rect = CGRect(x: CGFloat(i) * slot + slot * 0.14, y: (size.height - h) / 2, width: max(1, slot * 0.72), height: h)
+                        let played = (CGFloat(i) + 0.5) / CGFloat(n) <= fraction
+                        ctx.fill(Path(rect), with: .color(played ? settings.accentColor : Color.secondary.opacity(0.35)))
                     }
-                    let shape = Path { path in
-                        path.move(to: upper[0])
-                        for i in 1..<upper.count {
-                            let mid = CGPoint(x: (upper[i - 1].x + upper[i].x) / 2, y: (upper[i - 1].y + upper[i].y) / 2)
-                            path.addQuadCurve(to: mid, control: upper[i - 1])
-                        }
-                        path.addLine(to: upper[upper.count - 1])
-                        for i in stride(from: upper.count - 1, through: 0, by: -1) {
-                            path.addLine(to: CGPoint(x: upper[i].x, y: size.height - upper[i].y))
-                        }
-                        path.closeSubpath()
-                    }
-                    ctx.fill(shape, with: .color(Color.secondary.opacity(0.35)))
-                    ctx.clip(to: Path(CGRect(x: 0, y: 0, width: size.width * fraction, height: size.height)))
-                    ctx.fill(shape, with: .color(settings.accentColor))
                 }
                 let x = size.width * fraction
                 ctx.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)), with: .color(Color.primary.opacity(0.7)))
