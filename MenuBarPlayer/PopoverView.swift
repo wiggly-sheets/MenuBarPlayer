@@ -349,20 +349,31 @@ struct PopoverView: View {
                 let fraction = CGFloat(min(1, max(0, shown / max(duration, 0.01))))
                 if settings.seekBarStyle == .blocks {
                     let n = max(2, peaks.count)
+                    func smoothed(_ i: Int) -> CGFloat {
+                        let a = CGFloat(displayPeaks[max(0, i - 1)])
+                        let b = CGFloat(displayPeaks[min(displayPeaks.count - 1, i)])
+                        let d = CGFloat(displayPeaks[min(displayPeaks.count - 1, i + 1)])
+                        return (a + b + d) / 3
+                    }
                     let midY = size.height / 2
                     let half = size.height / 2 - 1
                     var upper: [CGPoint] = []
                     upper.reserveCapacity(n)
                     for i in 0..<n {
-                        let x = (CGFloat(i) + 0.5) / CGFloat(n) * size.width
-                        let h = max(0.75, CGFloat(displayPeaks[i]) * half)
+                        let x = CGFloat(i) / CGFloat(n - 1) * size.width
+                        let h = max(0.75, smoothed(i) * half)
                         upper.append(CGPoint(x: x, y: midY - h))
                     }
                     let shape = Path { path in
-                        path.move(to: CGPoint(x: 0, y: midY))
-                        for point in upper { path.addLine(to: point) }
-                        path.addLine(to: CGPoint(x: size.width, y: midY))
-                        for point in upper.reversed() { path.addLine(to: CGPoint(x: point.x, y: size.height - point.y)) }
+                        path.move(to: upper[0])
+                        for i in 1..<upper.count {
+                            let mid = CGPoint(x: (upper[i - 1].x + upper[i].x) / 2, y: (upper[i - 1].y + upper[i].y) / 2)
+                            path.addQuadCurve(to: mid, control: upper[i - 1])
+                        }
+                        path.addLine(to: upper[upper.count - 1])
+                        for i in stride(from: upper.count - 1, through: 0, by: -1) {
+                            path.addLine(to: CGPoint(x: upper[i].x, y: size.height - upper[i].y))
+                        }
                         path.closeSubpath()
                     }
                     ctx.fill(shape, with: .color(Color.secondary.opacity(0.35)))
