@@ -318,8 +318,7 @@ struct PopoverView: View {
                         waveformSeekBar(duration: duration, shown: shown)
                     }
                 }
-                .disabled(coordinator.activeSource == nil || coordinator.state.supportsSeek == false || (track.duration ?? 0) <= 0)
-                .opacity(coordinator.state.supportsSeek == false ? 0.5 : 1)
+                .disabled(coordinator.activeSource == nil)
                 .background(popFrameReader("popProgress"))
             .tint(settings.accentColor)
                 HStack {
