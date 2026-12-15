@@ -234,4 +234,25 @@ struct CoordinatorArtworkTests {
         coordinator.ingest(otherState, from: .appleMusic)
         #expect(coordinator.state.track?.artworkURL == nil)
     }
+
+    @Test func localPathBorrowedFromSameTrackCandidate() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .plexamp))
+        coordinator.attach(FakeSource(id: .mediaRemote))
+        coordinator.setSourcePriorityEnabled(true)
+        coordinator.setSourcePriority([.mediaRemote, .plexamp])
+
+        let stream = "https://example.plex.direct:32400/library/parts/1?X-Plex-Token=TEST"
+        let mrState = PlaybackState(track: Track(title: "Song", artist: "Artist"), status: .playing, position: 0, updatedAt: Date(timeIntervalSince1970: 10), sourceBundleIdentifier: "tv.plex.plexamp")
+        let pxState = PlaybackState(track: Track(title: "Song", artist: "Artist", localPath: stream), status: .playing, position: 0, updatedAt: Date(timeIntervalSince1970: 20), sourceBundleIdentifier: "tv.plex.plexamp")
+        coordinator.ingest(pxState, from: .plexamp)
+        coordinator.ingest(mrState, from: .mediaRemote)
+
+        #expect(coordinator.activeSource == .mediaRemote)
+        #expect(coordinator.state.track?.localPath == stream)
+
+        let otherState = PlaybackState(track: Track(title: "Other", artist: "Artist"), status: .playing, position: 0, updatedAt: Date(timeIntervalSince1970: 30), sourceBundleIdentifier: "tv.plex.plexamp")
+        coordinator.ingest(otherState, from: .mediaRemote)
+        #expect(coordinator.state.track?.localPath == nil)
+    }
 }

@@ -48,6 +48,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Fixed
 
+- Waveform pre-population now works when Now Playing wins arbitration: the local file or stream path is borrowed from another source reporting the same track (e.g. Plexamp).
 - Orbit now fills its wider footprint as an ellipse so it actually renders larger in the menu bar.
 - Orbit fills more of the menu bar with longer, thicker solar flares.
 - Settings > Sources is now grouped into headed sections per source, and the priority list shows every source without clipping.

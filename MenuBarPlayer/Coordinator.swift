@@ -202,6 +202,20 @@ final class Coordinator: ObservableObject {
                 break
             }
         }
+        // Borrow the local file/stream path the same way, so waveform
+        // pre-population works when the winning source (e.g. Now
+        // Playing) exposes no path but another source reporting the
+        // same track (e.g. Plexamp) does.
+        if nextState.track?.localPath == nil, let track = nextState.track {
+            for candidate in candidates where candidate.id != nextSource {
+                guard let other = candidate.state.track, let otherPath = other.localPath, !otherPath.isEmpty,
+                      other.title == track.title, other.artist == track.artist,
+                      nextState.sourceBundleIdentifier == nil || candidate.state.sourceBundleIdentifier == nil || candidate.state.sourceBundleIdentifier == nextState.sourceBundleIdentifier
+                else { continue }
+                nextState.track?.localPath = otherPath
+                break
+            }
+        }
         if state != nextState { state = nextState }
         if activeSource != nextSource { activeSource = nextSource }
         updateQueueAvailability(nextSource: nextSource, state: nextState)
