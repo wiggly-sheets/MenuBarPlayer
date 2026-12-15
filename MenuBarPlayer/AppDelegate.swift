@@ -135,7 +135,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var tintComputed = false
     private var lastVizArtURL: URL?
     private var vizArtComputed = false
-    private var statusDimmed = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusItem()
@@ -214,6 +213,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let view = MenuBarView(
             onControlFrames: { [weak self] frames in
                 Task { @MainActor in self?.controlFrames = frames }
+            },
+            onDimmedChange: { [weak self] in
+                Task { @MainActor in self?.invalidateStatusItem() }
             }
         )
             .environmentObject(coordinator)
@@ -1090,7 +1092,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Task { @MainActor in
                     guard let self else { return }
                     self.updateVisibility()
-                    self.updateStatusDim()
                     self.updateSpectrumGate()
                     let trackKey = self.coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? ""
                     self.analyzer.notePlayback(trackKey: trackKey, position: self.coordinator.state.position, duration: self.coordinator.state.track?.duration)
@@ -1115,7 +1116,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self.refreshWidth()
                         self.updateHoverToolTip()
                         self.updateVisibility()
-                        self.updateStatusDim()
                         self.updateSpectrumGate()
                     }
                 }
@@ -1588,12 +1588,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func updateStatusDim() {
-        let dim = settings.pausedMenuBarDisplay == .dim && !coordinator.state.isPlaying
-        guard dim != statusDimmed, let button = statusItem?.button else { return }
-        statusDimmed = dim
-        // Opacity/grayscale only touch SwiftUI layers; invalidate so the
-        // menu bar replicant redraws instead of flashing the old brightness.
+    private func invalidateStatusItem() {
+        guard let button = statusItem?.button else { return }
+        // Opacity/grayscale only touch SwiftUI layers; invalidate after the
+        // view renders so the menu bar replicant matches the dimmed state.
         button.needsDisplay = true
         button.subviews.forEach { $0.needsDisplay = true }
     }

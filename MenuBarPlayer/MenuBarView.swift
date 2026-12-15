@@ -577,6 +577,7 @@ struct MenuBarView: View {
     @EnvironmentObject private var analyzer: SpectrumAnalyzer
 
     var onControlFrames: ([String: CGRect]) -> Void = { _ in }
+    var onDimmedChange: () -> Void = {}
 
     @State private var artworkImage: NSImage?
 
@@ -617,7 +618,7 @@ struct MenuBarView: View {
             if !showsAnything {
                 Image(systemName: "waveform")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(0.35))
             }
         }
         }
@@ -634,6 +635,7 @@ struct MenuBarView: View {
         }
         .coordinateSpace(name: "statusRoot")
         .onPreferenceChange(ControlFramesKey.self) { onControlFrames($0) }
+        .onChange(of: dimmed, initial: true) { _, _ in onDimmedChange() }
     }
 
     private var showsAnything: Bool {
@@ -656,12 +658,12 @@ struct MenuBarView: View {
         } else if coordinator.state.track != nil {
             Image(systemName: "music.note")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.primary.opacity(0.35))
                 .frame(width: 18, height: 18)
         } else {
             Image(systemName: "waveform")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.primary.opacity(0.35))
                 .frame(width: 18, height: 18)
         }
         }
