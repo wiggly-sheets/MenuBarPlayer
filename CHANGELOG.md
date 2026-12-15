@@ -49,6 +49,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Fixed
 
+- Helix rungs now travel with the strands instead of scrolling the opposite way.
 - Shell visualizer now fills a wider elliptical footprint so it renders larger in the menu bar.
 - Seek bar thumb now stays at the clicked position until the player confirms the seek, instead of bouncing back to the old position and jumping forward again.
 - Orbit solar flares are now tapered spikes jutting off every arc, length driven by each band.

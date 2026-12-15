@@ -346,11 +346,14 @@ struct VisualizerView: View {
                 }
                 context.stroke(path, with: .color(tint), lineWidth: 1.5)
             }
+            // Rungs travel the same direction as the strands scroll
+            // (pattern moves toward smaller fractions as twist grows),
+            // so rungs and strands read as one moving structure.
             let travel = (twist / (Double.pi * 4)).truncatingRemainder(dividingBy: 1)
             var rung = 0
             while Double(rung) * 0.12 <= 1 {
-                let shifted = Double(rung) * 0.12 + travel
-                let fraction = shifted >= 1 ? shifted - 1 : shifted
+                let shifted = Double(rung) * 0.12 - travel
+                let fraction = shifted - floor(shifted)
                 let a = strandPoint(fraction, 0)
                 let b = strandPoint(fraction, Double.pi)
                 var rungPath = Path()
