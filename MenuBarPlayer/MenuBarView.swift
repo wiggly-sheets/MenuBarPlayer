@@ -29,7 +29,8 @@ struct VisualizerView: View {
         case .scope: return height * 2.4
         case .aurora: return height * 2.4
         case .helix: return height * 2.2
-        case .ouroboros: return height * 1.4
+        case .shell: return height * 1.4
+        case .orb: return height * 1.8
         default: return CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
         }
     }
@@ -348,26 +349,26 @@ struct VisualizerView: View {
                 context.stroke(rungPath, with: .color(tint.opacity(0.45)), lineWidth: 1)
                 rung += 1
             }
-        case .ouroboros:
-            // Fractal ouroboros: a spiral snake forever falling into
+        case .shell:
+            // Fractal shell: a spiral snake forever falling into
             // itself. The whole spiral contracts toward the core
             // (devouring itself), then swells back out and becomes
             // itself again. A smaller echo spirals inside it.
             let now = date.timeIntervalSinceReferenceDate
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
-            let beat = CGFloat(0.5 + 0.5 * cos(now * 0.7))
-            let contract = (0.45 + 0.55 * beat) * CGFloat(1 + 0.05 * Double(avg))
+            let beat = CGFloat(0.5 + 0.5 * cos(now * 0.55))
+            let contract = (0.58 + 0.42 * beat) * CGFloat(1 + 0.05 * Double(avg))
             let maxRadius = min(size.width, size.height) / 2 - 1.5
             let baseRadius = maxRadius * contract
             let rotation = now * 0.5
-            let span = Double.pi * 3.2
+            let span = Double.pi * 2.6
             let maxLine = max(2.0, size.height * 0.2)
-            let steps = 30
+            let steps = 36
             for echo in 0..<2 {
                 let echoScale: CGFloat = echo == 0 ? 1 : 0.45
                 let echoRotation = rotation + Double(echo) * 0.9
-                let opacity: Double = echo == 0 ? 1 : 0.4
+                let opacity: Double = echo == 0 ? 1 : 0.3
                 let pointAt: (Double) -> CGPoint = { t in
                     let angle = echoRotation + t * span
                     let radius = baseRadius * echoScale * CGFloat(pow(0.32, t))
@@ -394,9 +395,9 @@ struct VisualizerView: View {
                     let len = max(0.001, hypot(dx, dy))
                     let dir = CGPoint(x: dx / len, y: dy / len)
                     let perp = CGPoint(x: -dir.y, y: dir.x)
-                    let tip = CGPoint(x: headBase.x + dir.x * maxLine * 1.6, y: headBase.y + dir.y * maxLine * 1.6)
-                    let cornerA = CGPoint(x: headBase.x + perp.x * maxLine * 0.85, y: headBase.y + perp.y * maxLine * 0.85)
-                    let cornerB = CGPoint(x: headBase.x - perp.x * maxLine * 0.85, y: headBase.y - perp.y * maxLine * 0.85)
+                    let tip = CGPoint(x: headBase.x + dir.x * maxLine * 2.0, y: headBase.y + dir.y * maxLine * 2.0)
+                    let cornerA = CGPoint(x: headBase.x + perp.x * maxLine * 1.0, y: headBase.y + perp.y * maxLine * 1.0)
+                    let cornerB = CGPoint(x: headBase.x - perp.x * maxLine * 1.0, y: headBase.y - perp.y * maxLine * 1.0)
                     var headPath = Path()
                     headPath.move(to: tip)
                     headPath.addLine(to: cornerA)
@@ -404,6 +405,30 @@ struct VisualizerView: View {
                     headPath.closeSubpath()
                     context.fill(headPath, with: .color(tint))
                 }
+            }
+        case .orb:
+            // Morphing orb: latitude rings flow pole to pole while
+            // the whole sphere squashes and swells, like the
+            // reference morphing ring-sphere.
+            let now = date.timeIntervalSinceReferenceDate
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
+            let beat = CGFloat(0.5 + 0.5 * cos(now * 0.5))
+            let squash = 0.55 + 0.45 * beat
+            let radius = (min(size.width, size.height) / 2 - 1) * CGFloat(1 + 0.08 * Double(avg))
+            let rings = max(8, min(22, Int(size.height / 1.1)))
+            for ring in 0..<rings {
+                let flow = (Double(ring) / Double(rings) + now * 0.045).truncatingRemainder(dividingBy: 1)
+                let y = -1 + 2 * flow
+                let profile = sqrt(max(0, 1 - y * y))
+                let widen = 1 + 0.18 * (1 - Double(beat)) * (1 - y * y)
+                let ringRadius = radius * CGFloat(profile) * CGFloat(widen)
+                if ringRadius < 0.8 { continue }
+                let cy = center.y + CGFloat(y) * radius * squash
+                let hue = (flow * 0.85 + now * 0.03).truncatingRemainder(dividingBy: 1)
+                let color = Color(hue: hue, saturation: 0.75, brightness: 0.9)
+                let rect = CGRect(x: center.x - ringRadius, y: cy - ringRadius * 0.42, width: ringRadius * 2, height: ringRadius * 0.84)
+                context.stroke(Path(ellipseIn: rect), with: .color(color), lineWidth: 0.9)
             }
         }
     }
