@@ -4,6 +4,8 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-15
+
 ### Added
 
 - Independently choose song title, artist and album in the menu bar title text (Settings > Menu Bar > Elements).
