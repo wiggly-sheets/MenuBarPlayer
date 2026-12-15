@@ -253,29 +253,35 @@ struct VisualizerView: View {
                 (0.70, 0.30), (0.76, 0.34), (0.82, 0.12), (0.88, 0.08), (0.92, 0.0)
             ]
             let energy = levels.isEmpty ? 0.5 : Double(levels.reduce(0, +)) / Double(levels.count)
-            let liveGain = CGFloat(0.72 + 0.28 * pow(energy, 0.6))
+            let liveGain = CGFloat(0.45 + 0.55 * pow(energy, 0.6))
             // Live spectrum bends shoulder heights; capped so the centre
             // peak stays tallest whatever the bands do.
             let liveContour: [(u: Double, h: Double)] = contour.map { point in
                 let band = min(1, max(0, (point.u - 0.08) / 0.84))
                 let level = Double(levelAt(band, levels: levels))
-                return (point.u, point.h * (0.82 + 0.18 * level))
+                return (point.u, point.h * (0.55 + 0.45 * level))
+            }
+            // Cap every shoulder at 92% of the (possibly lowered) centre
+            // peak so the middle spike always stays tallest.
+            let centreCapped: [(u: Double, h: Double)] = liveContour.enumerated().map { index, point in
+                index == 10 ? point : (point.u, min(point.h, liveContour[10].h * 0.92))
             }
             let contourHeight: (Double) -> Double = { u in
-                guard u > liveContour[0].u, u < liveContour[liveContour.count - 1].u else { return 0 }
-                for index in 1..<liveContour.count where u <= liveContour[index].u {
-                    let a = liveContour[index - 1]
-                    let b = liveContour[index]
+                guard u > centreCapped[0].u, u < centreCapped[centreCapped.count - 1].u else { return 0 }
+                for index in 1..<centreCapped.count where u <= centreCapped[index].u {
+                    let a = centreCapped[index - 1]
+                    let b = centreCapped[index]
                     return a.h + (b.h - a.h) * (u - a.u) / (b.u - a.u)
                 }
                 return 0
             }
+            let drift = sin(date.timeIntervalSinceReferenceDate * 0.6) * 0.015
             for row in 0..<rows {
                 let rowT = rows > 1 ? Double(row) / Double(rows - 1) : 0
                 let topness = 1 - rowT
                 let baseline = topBaseline + spacing * CGFloat(row)
                 let amplitude = (maxAmplitude - minAmplitude) * CGFloat(pow(topness, 1.85)) + minAmplitude
-                let phase = (topness - 0.5) * 0.05
+                let phase = (topness - 0.5) * 0.05 + drift
                 let path = Path { path in
                     for step in 0...steps {
                         let fraction = Double(step) / Double(steps)

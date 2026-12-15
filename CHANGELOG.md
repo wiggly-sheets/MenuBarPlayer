@@ -44,6 +44,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Smooth waveform and Blocks seek bar styles now show peaks precomputed by decoding the local audio file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); sources without a local file keep showing peaks recorded this session.
 ### Fixed
 
+- Pulsar now moves with the music: wider live gain and shoulder modulation plus a slow horizontal drift, while the centre peak stays tallest.
 - Apple Music (and any source without its own art URL) now borrows cover art from another source reporting the same track, e.g. Now Playing, so the cover shows even when the AppleScript source wins.
 - Pulsar now draws stacked jagged contour lines with a single central peak, flat edge tails, subtle row-by-row ridge travel and thinner evenly spaced strokes, instead of smooth clipped humps.
 - VLC, Lyrion, JRiver and mpv/IINA now show cover art where the player exposes it (VLC meta art URL, Lyrion cover service, JRiver artwork endpoint, embedded art decoded from local files for mpv/IINA).
