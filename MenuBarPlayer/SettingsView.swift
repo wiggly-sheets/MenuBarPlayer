@@ -232,45 +232,52 @@ struct SettingsView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
-            Picker("Popover visualizer style", selection: $settings.popoverVisualizerStyle) {
-                ForEach(VisualizerStyle.allCases.filter { $0 != .pulsar }) { style in
-                    Text(style.displayName).tag(style)
+            Section("Visualizer") {
+                Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
+                Picker("Style", selection: $settings.popoverVisualizerStyle) {
+                    ForEach(VisualizerStyle.allCases.filter { $0 != .pulsar }) { style in
+                        Text(style.displayName).tag(style)
+                    }
                 }
-            }
-            .disabled(!settings.popoverVisualizer)
-            .help("Style for the visualizer inside the popover, independent of the menu bar visualizer.")
-            Picker("Popover visualizer color", selection: $settings.popoverTintMode) {
-                ForEach(VisualizerTintMode.allCases) { mode in
-                    Text(mode.displayName).tag(mode)
-                }
-            }
-            .disabled(!settings.popoverVisualizer || settings.popoverVisualizerStyle == .retro)
-            .help("Color for Spectrum, Mirror, Wave, Orbit, Scope and Pulsar in the popover; Retro keeps its green, yellow and red segments, and Aurora, Lava Lamp, Fireflies, Vinyl and Orb keep their own colors.")
-            if settings.popoverTintMode == .custom, settings.popoverVisualizerStyle != .retro {
-                ColorPicker("Custom popover visualizer color", selection: Binding(
-                    get: { AppSettings.color(fromHex: settings.popoverCustomHex) },
-                    set: { settings.popoverCustomHex = AppSettings.hexString($0) }
-                ))
                 .disabled(!settings.popoverVisualizer)
-            }
-            Picker("Seek bar style", selection: $settings.seekBarStyle) {
-                ForEach(SeekBarStyle.allCases) { style in
-                    Text(style.displayName).tag(style)
+                .help("Style for the visualizer inside the popover, independent of the menu bar visualizer.")
+                Picker("Color", selection: $settings.popoverTintMode) {
+                    ForEach(VisualizerTintMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .disabled(!settings.popoverVisualizer || settings.popoverVisualizerStyle == .retro)
+                .help("Color for Spectrum, Mirror, Wave, Orbit, Scope and Pulsar in the popover; Retro keeps its green, yellow and red segments, and Aurora, Lava Lamp, Fireflies, Vinyl and Orb keep their own colors.")
+                if settings.popoverTintMode == .custom, settings.popoverVisualizerStyle != .retro {
+                    ColorPicker("Custom color", selection: Binding(
+                        get: { AppSettings.color(fromHex: settings.popoverCustomHex) },
+                        set: { settings.popoverCustomHex = AppSettings.hexString($0) }
+                    ))
+                    .disabled(!settings.popoverVisualizer)
                 }
             }
-            .help("Flat is a plain slider. Waveform and Blocks draw peaks decoded from the local file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); otherwise peaks recorded during playback in this session. Sections never played stay flat for recorded peaks.")
-            Picker("Accent", selection: $settings.accentModeRaw) {
-                Text("System").tag("system")
-                Text("Custom").tag("custom")
+            Section("Seek Bar") {
+                Picker("Seek bar style", selection: $settings.seekBarStyle) {
+                    ForEach(SeekBarStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .help("Flat is a plain slider. Waveform and Blocks draw peaks decoded from the local file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); otherwise peaks recorded during playback in this session. Sections never played stay flat for recorded peaks.")
             }
-            .pickerStyle(.segmented)
-            .help("Slider color in the popover. System follows your macOS accent color.")
-            if settings.accentModeRaw == "custom" {
-                ColorPicker("Custom accent", selection: Binding(
-                    get: { AppSettings.color(fromHex: settings.accentHex) },
-                    set: { settings.accentHex = AppSettings.hexString($0) }
-                ))
+            Section("Accent") {
+                Picker("Accent", selection: $settings.accentModeRaw) {
+                    Text("System").tag("system")
+                    Text("Album art").tag("artwork")
+                    Text("Custom").tag("custom")
+                }
+                .pickerStyle(.segmented)
+                .help("Color for popover controls and accent-based visualizer tints. System follows your macOS accent color; Album art uses the cover's dominant color.")
+                if settings.accentModeRaw == "custom" {
+                    ColorPicker("Custom accent", selection: Binding(
+                        get: { AppSettings.color(fromHex: settings.accentHex) },
+                        set: { settings.accentHex = AppSettings.hexString($0) }
+                    ))
+                }
             }
         }
         .formStyle(.grouped)

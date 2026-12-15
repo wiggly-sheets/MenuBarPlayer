@@ -226,7 +226,11 @@ final class AppSettings: ObservableObject {
     var preferredSourceID: SourceID? { SourceID(rawValue: preferredSourceRaw) }
 
     var accentColor: Color {
-        accentModeRaw == "custom" ? Self.color(fromHex: accentHex) : Color(nsColor: .controlAccentColor)
+        switch accentModeRaw {
+        case "custom": return Self.color(fromHex: accentHex)
+        case "artwork": return artworkTint ?? Color(nsColor: .controlAccentColor)
+        default: return Color(nsColor: .controlAccentColor)
+        }
     }
 
     /// Resolved visualizer color for the white-based styles (Spectrum,

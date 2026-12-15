@@ -4,6 +4,11 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Popover visualizer controls now sit in a matching Visualizer section with Style, Color and Custom color.
+- Popover accent now supports System, Album art or Custom color, and applies to shuffle/repeat controls too.
+
 ## [2.1.0] - 2026-12-15
 
 ### Added

@@ -532,7 +532,7 @@ struct PopoverView: View {
             Button { if let on = coordinator.state.shuffle { coordinator.send(.setShuffle(!on)) } } label: {
                 Image(systemName: "shuffle").font(.system(size: smallGlyph))
                     .frame(width: otherFrame, height: otherFrame)
-                    .foregroundStyle(coordinator.state.shuffle == true ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(coordinator.state.shuffle == true ? settings.accentColor : Color.secondary)
             }
             .buttonStyle(.plain)
             .disabled(coordinator.state.shuffle == nil)
@@ -546,7 +546,7 @@ struct PopoverView: View {
             } label: {
                 Image(systemName: coordinator.state.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: smallGlyph))
                     .frame(width: otherFrame, height: otherFrame)
-                    .foregroundStyle(coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off ? settings.accentColor : Color.secondary)
             }
             .buttonStyle(.plain)
             .disabled(coordinator.state.repeatMode == nil)
