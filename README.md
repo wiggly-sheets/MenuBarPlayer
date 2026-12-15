@@ -110,7 +110,7 @@ still honours, and the helper streams now-playing information back as JSON
 and sends transport commands. Verified live on macOS 27.2.1 against Plexamp;
 IINA, VLC, QuickTime and browsers publish to the same session.
 
-MPD cover art and volume, and lyrics are out of scope for now.
+MPD mixer volume and lyrics are out of scope for now.
 
 ## Build
 
