@@ -122,12 +122,32 @@ enum WaveformBuckets {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
         process.arguments = ["-name", base]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = Pipe()
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("menubarplayer-mdfind-\(UUID().uuidString)")
+        FileManager.default.createFile(atPath: outputURL.path, contents: nil)
+        guard let outputHandle = try? FileHandle(forWritingTo: outputURL) else { return nil }
+        defer {
+            try? outputHandle.close()
+            try? FileManager.default.removeItem(at: outputURL)
+        }
+        process.standardOutput = outputHandle
+        process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        let deadline = Date().addingTimeInterval(1)
+        while process.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        if process.isRunning {
+            process.terminate()
+            let stopDeadline = Date().addingTimeInterval(0.5)
+            while process.isRunning && Date() < stopDeadline {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            return nil
+        }
+        try? outputHandle.synchronize()
+        let data = (try? Data(contentsOf: outputURL)) ?? Data()
         let found = (String(data: data, encoding: .utf8) ?? "")
             .split(separator: "\n", omittingEmptySubsequences: true)
             .map(String.init)

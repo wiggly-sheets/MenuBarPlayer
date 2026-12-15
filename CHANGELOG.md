@@ -13,6 +13,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 - Menu bar title width now fits short titles and grows up to the configured maximum; long titles still scroll when enabled.
 - Settings > Menu Bar is grouped into Elements, Title, Visualizer and When Paused sections.
+- The menu bar title font uses the native macOS Fonts panel, so any installed font can be chosen.
 - Lower CPU and memory use: visualizer and scrolling title render at 60fps only while playing, idle stops the spectrum tap and overlay drawing, timers use adaptive polling and tolerance, and the artwork cache is smaller and cleared when idle.
 
 ### Fixed
@@ -22,6 +23,7 @@ All notable changes to MenuBarPlayer are documented here.
 - Fixed a leaked MediaRemote pipe handler that spun CPU after stream restarts.
 - Base64 artwork data is no longer retained after decoding.
 - The menu bar visualizer and scrolling title hide while Mission Control or Exposé is open, so they are not copied into Space thumbnails.
+- Spotlight file lookup now times out after one second instead of hanging on a stuck search.
 
 ## [2.0.0] - 2026-12-15
 

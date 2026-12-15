@@ -609,7 +609,7 @@ struct MenuBarView: View {
                     artist: settings.showArtist,
                     album: settings.showAlbum
                 )
-                let font = MenuBarTypography.font(family: settings.menuBarFontFamily, size: settings.menuBarFontSize)
+                let font = MenuBarTypography.font(fontName: settings.menuBarFontName, size: settings.menuBarFontSize)
                 let width = max(1, min(CGFloat(settings.titleWidth), MenuBarTypography.width(text, font: font)))
                 if !text.isEmpty {
                     if settings.marquee {

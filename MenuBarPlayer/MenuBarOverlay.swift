@@ -563,12 +563,15 @@ final class MenuBarVisualizerPainter {
 }
 
 enum MenuBarTypography {
-    static func font(family: MenuBarFontFamily, size: Int) -> NSFont {
+    static func font(fontName: String, size: Int) -> NSFont {
         let pointSize = CGFloat(size)
-        switch family {
-        case .system: return .systemFont(ofSize: pointSize)
-        default: return NSFont(name: family.rawValue, size: pointSize) ?? .systemFont(ofSize: pointSize)
-        }
+        if fontName == "System" { return .systemFont(ofSize: pointSize) }
+        return NSFont(name: fontName, size: pointSize) ?? .systemFont(ofSize: pointSize)
+    }
+
+    static func displayName(_ name: String) -> String {
+        if name == "System" { return "System" }
+        return NSFont(name: name, size: 13)?.displayName ?? name
     }
 
     static func width(_ text: String, font: NSFont) -> CGFloat {

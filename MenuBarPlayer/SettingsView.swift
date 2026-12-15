@@ -1,6 +1,27 @@
 import AppKit
 import SwiftUI
 
+@MainActor
+final class MenuBarFontPanel: NSObject {
+    static let shared = MenuBarFontPanel()
+    private var onChange: ((String, Int) -> Void)?
+
+    func present(fontName: String, size: Int, onChange: @escaping (String, Int) -> Void) {
+        self.onChange = onChange
+        let font = MenuBarTypography.font(fontName: fontName, size: size)
+        let manager = NSFontManager.shared
+        manager.target = self
+        manager.setSelectedFont(font, isMultiple: false)
+        NSFontPanel.shared.setPanelFont(font, isMultiple: false)
+        NSFontPanel.shared.orderFront(nil)
+    }
+
+    @objc private func changeFont(_ sender: NSFontManager) {
+        guard let font = sender.selectedFont else { return }
+        onChange?(font.fontName, Int(font.pointSize.rounded()))
+    }
+}
+
 /// Settings window: tabbed pages for behavior, menu bar composition,
 /// popover and playback sources. Tabs keep each page short and let
 /// every Form scroll on its own instead of one long screen.
@@ -92,13 +113,21 @@ struct SettingsView: View {
                 }
                 .disabled(!settings.showTitle)
                 .help("Maximum width the track title in the menu bar can grow to. Short titles shrink to fit.")
-                Picker("Font", selection: $settings.menuBarFontFamily) {
-                    ForEach(MenuBarFontFamily.allCases) { family in
-                        Text(family.displayName).tag(family)
+                HStack {
+                    Text("Font")
+                    Spacer()
+                    Button(MenuBarTypography.displayName(settings.menuBarFontName)) {
+                        MenuBarFontPanel.shared.present(
+                            fontName: settings.menuBarFontName,
+                            size: settings.menuBarFontSize
+                        ) { name, size in
+                            settings.menuBarFontName = name
+                            settings.menuBarFontSize = min(18, max(9, size))
+                        }
                     }
+                    .disabled(!settings.showTitle)
+                    .help("Pick any installed font with the macOS Fonts panel. Only applies while Title text is on.")
                 }
-                .disabled(!settings.showTitle)
-                .help("Font family for the track title in the menu bar. Only applies while Title text is on.")
                 HStack {
                     Text("Font size")
                     Slider(value: Binding(get: { Double(settings.menuBarFontSize) }, set: { settings.menuBarFontSize = Int($0) }), in: 9...18, step: 1)

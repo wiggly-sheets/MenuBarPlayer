@@ -90,6 +90,7 @@ final class AppSettings: ObservableObject {
         static let previousHotKeyDisplay = "previousHotKeyDisplay"
         static let titleWidth = "titleWidth"
         static let menuBarFontFamily = "menuBarFontFamily"
+        static let menuBarFontName = "menuBarFontName"
         static let menuBarFontSize = "menuBarFontSize"
         static let timeDisplayMode = "timeDisplayMode"
         static let statusClickAction = "statusClickAction"
@@ -117,7 +118,7 @@ final class AppSettings: ObservableObject {
     @Published var sourcePriorityEnabled: Bool { didSet { defaults.set(sourcePriorityEnabled, forKey: Key.sourcePriorityEnabled) } }
     @Published var pausedMenuBarDisplay: PausedMenuBarDisplay { didSet { defaults.set(pausedMenuBarDisplay.rawValue, forKey: Key.pausedMenuBarDisplay) } }
     @Published var titleWidth: Int { didSet { defaults.set(titleWidth, forKey: Key.titleWidth) } }
-    @Published var menuBarFontFamily: MenuBarFontFamily { didSet { defaults.set(menuBarFontFamily.rawValue, forKey: Key.menuBarFontFamily) } }
+    @Published var menuBarFontName: String { didSet { defaults.set(menuBarFontName, forKey: Key.menuBarFontName) } }
     @Published var menuBarFontSize: Int { didSet { defaults.set(menuBarFontSize, forKey: Key.menuBarFontSize) } }
     @Published var timeDisplayMode: TimeDisplayMode { didSet { defaults.set(timeDisplayMode.rawValue, forKey: Key.timeDisplayMode) } }
     @Published var statusClickAction: StatusClickAction { didSet { defaults.set(statusClickAction.rawValue, forKey: Key.statusClickAction) } }
@@ -243,10 +244,8 @@ final class AppSettings: ObservableObject {
 
     var menuBarFont: Font {
         let size = CGFloat(menuBarFontSize)
-        switch menuBarFontFamily {
-        case .system: return .system(size: size)
-        default: return .custom(menuBarFontFamily.rawValue, size: size)
-        }
+        if menuBarFontName == "System" { return .system(size: size) }
+        return .custom(menuBarFontName, size: size)
     }
     var popoverTintColor: Color { tintColor(mode: popoverTintMode, customHex: popoverCustomHex) }
 
@@ -303,7 +302,7 @@ final class AppSettings: ObservableObject {
             Key.showControls: false,
             Key.popoverMarquee: false,
             Key.titleWidth: 170,
-            Key.menuBarFontFamily: MenuBarFontFamily.system.rawValue,
+            Key.menuBarFontFamily: "System",
             Key.menuBarFontSize: 13,
             Key.timeDisplayMode: TimeDisplayMode.elapsed.rawValue,
             Key.statusClickAction: StatusClickAction.popover.rawValue,
@@ -398,7 +397,16 @@ final class AppSettings: ObservableObject {
         sourcePriorityEnabled = defaults.bool(forKey: Key.sourcePriorityEnabled)
         pausedMenuBarDisplay = PausedMenuBarDisplay(rawValue: defaults.string(forKey: Key.pausedMenuBarDisplay) ?? "") ?? .normal
         titleWidth = defaults.integer(forKey: Key.titleWidth)
-        menuBarFontFamily = MenuBarFontFamily(rawValue: defaults.string(forKey: Key.menuBarFontFamily) ?? "") ?? .system
+        if let storedFontName = defaults.string(forKey: Key.menuBarFontName), !storedFontName.isEmpty {
+            menuBarFontName = storedFontName
+        } else {
+            let legacy = defaults.string(forKey: Key.menuBarFontFamily) ?? "System"
+            if legacy == "System" || legacy.isEmpty {
+                menuBarFontName = "System"
+            } else {
+                menuBarFontName = NSFont(name: legacy, size: 13)?.fontName ?? legacy
+            }
+        }
         let storedMenuBarFontSize = defaults.integer(forKey: Key.menuBarFontSize)
         menuBarFontSize = storedMenuBarFontSize == 0 ? 13 : min(18, max(9, storedMenuBarFontSize))
         timeDisplayMode = TimeDisplayMode(rawValue: defaults.string(forKey: Key.timeDisplayMode) ?? "") ?? .elapsed

@@ -318,7 +318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func menuBarNSFont() -> NSFont {
-        MenuBarTypography.font(family: settings.menuBarFontFamily, size: settings.menuBarFontSize)
+        MenuBarTypography.font(fontName: settings.menuBarFontName, size: settings.menuBarFontSize)
     }
 
     private func statusRectToButton(_ rect: CGRect, hostingFrame: CGRect) -> CGRect {
