@@ -24,7 +24,7 @@ struct VisualizerView: View {
         switch style {
         case .wave: return CGFloat(barCount) * 4.5
         case .pulsar: return max(CGFloat(barCount) * 5, height * 2.0)
-        case .orbit: return height * 2.2
+        case .orbit: return height * 3.0
         case .vinyl: return height * 1.5
         case .scope: return height * 2.4
         case .aurora: return height * 2.4
@@ -98,7 +98,7 @@ struct VisualizerView: View {
             // circle, arc length follows each band's level.
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let maxRadius = min(size.width, size.height) / 2 - 1
-            let ringRadius = maxRadius * 0.70
+            let ringRadius = maxRadius * 0.60
             let segments = barCount * 3
             let rotation = date.timeIntervalSinceReferenceDate * 0.9
             let baseRing = Path(ellipseIn: CGRect(x: center.x - ringRadius, y: center.y - ringRadius, width: ringRadius * 2, height: ringRadius * 2))
@@ -109,15 +109,16 @@ struct VisualizerView: View {
                 let start = rotation + fraction * Double.pi * 2
                 let sweep = (Double.pi * 2 / Double(segments)) * (0.3 + 0.7 * Double(levels[index]))
                 let arc = Path { path in path.addArc(center: center, radius: ringRadius, startAngle: .radians(start), endAngle: .radians(start + sweep), clockwise: false) }
-                context.stroke(arc, with: .color(tint), lineWidth: 2.5)
+                context.stroke(arc, with: .color(tint), lineWidth: 3)
                 let flareAngle = start + sweep / 2
-                let flareLength = (maxRadius - ringRadius) * (0.15 + 0.85 * Double(levels[index]))
+                let flareLength = (maxRadius - ringRadius) * (0.05 + 1.30 * Double(levels[index]))
                 let flareInner = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * ringRadius, y: center.y + CGFloat(sin(flareAngle)) * ringRadius)
-                let flareOuter = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * (ringRadius + flareLength), y: center.y + CGFloat(sin(flareAngle)) * (ringRadius + flareLength))
+                let flareOuterRadius = min(ringRadius + flareLength, maxRadius)
+                let flareOuter = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * flareOuterRadius, y: center.y + CGFloat(sin(flareAngle)) * flareOuterRadius)
                 var flare = Path()
                 flare.move(to: flareInner)
                 flare.addLine(to: flareOuter)
-                context.stroke(flare, with: .color(tint.opacity(0.85)), lineWidth: 1.5)
+                context.stroke(flare, with: .color(tint), lineWidth: 2.25)
             }
         case .scope:
             // Lissajous oscilloscope: low bands steer X, high bands steer Y.
