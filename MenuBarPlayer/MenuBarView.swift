@@ -28,8 +28,8 @@ struct VisualizerView: View {
         case .vinyl: return height * 1.5
         case .scope: return height * 2.4
         case .aurora: return height * 2.4
-        case .helix: return height * 2.2
-        case .shell: return height * 1.4
+        case .helix: return height * 2.6
+        case .shell: return height * 1.8
         case .orb: return height * 1.8
         default: return CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
         }
@@ -322,7 +322,7 @@ struct VisualizerView: View {
             let steps = 48
             let strandPoint: (Double, Double) -> CGPoint = { fraction, phase in
                 let level = levelAt(fraction, levels: levels)
-                let amp = (size.height / 2 - 1.5) * CGFloat(0.25 + 0.75 * Double(max(level, avg * 0.6)))
+                let amp = (size.height / 2 - 1) * CGFloat(0.45 + 0.55 * Double(max(level, avg * 0.6)))
                 let y = midY + CGFloat(sin(fraction * Double.pi * 4 + twist + phase)) * amp
                 return CGPoint(x: CGFloat(fraction) * size.width, y: y)
             }
@@ -350,19 +350,20 @@ struct VisualizerView: View {
                 rung += 1
             }
         case .shell:
-            // Fractal shell: a spiral snake forever falling into
-            // itself. The whole spiral contracts toward the core
-            // (devouring itself), then swells back out and becomes
-            // itself again. A smaller echo spirals inside it.
+            // Fractal shell: a smooth spiral forever coiling
+            // into itself and uncoiling back out. It contracts
+            // and twists toward the core, then swells and unwinds
+            // back to full spread. A smaller echo spirals inside
+            // it. No head: the outer end tapers smoothly.
             let now = date.timeIntervalSinceReferenceDate
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
             let beat = CGFloat(0.5 + 0.5 * cos(now * 0.55))
-            let contract = (0.58 + 0.42 * beat) * CGFloat(1 + 0.05 * Double(avg))
+            let contract = (0.45 + 0.55 * beat) * CGFloat(1 + 0.05 * Double(avg))
             let maxRadius = min(size.width, size.height) / 2 - 1.5
             let baseRadius = maxRadius * contract
-            let rotation = now * 0.5
-            let span = Double.pi * 2.6
+            let rotation = now * 0.5 + sin(now * 0.7) * 0.6
+            let span = Double.pi * (3.3 - 0.6 * Double(beat))
             let maxLine = max(2.0, size.height * 0.2)
             let steps = 36
             for echo in 0..<2 {
@@ -371,39 +372,19 @@ struct VisualizerView: View {
                 let opacity: Double = echo == 0 ? 1 : 0.3
                 let pointAt: (Double) -> CGPoint = { t in
                     let angle = echoRotation + t * span
-                    let radius = baseRadius * echoScale * CGFloat(pow(0.32, t))
+                    let radius = baseRadius * echoScale * CGFloat(pow(0.5, t))
                     return CGPoint(x: center.x + cos(CGFloat(angle)) * radius, y: center.y + sin(CGFloat(angle)) * radius)
                 }
                 for step in 0..<steps {
                     let t0 = Double(step) / Double(steps)
                     let t1 = Double(step + 1) / Double(steps)
                     let midT = (t0 + t1) / 2
-                    let lineWidth = max(0.6, maxLine * echoScale * CGFloat(1 - 0.85 * midT))
+                    let taperIn = 0.35 + 0.65 * min(1, midT * 6)
+                    let lineWidth = max(0.6, maxLine * echoScale * CGFloat(1 - 0.85 * midT) * CGFloat(taperIn))
                     var segment = Path()
                     segment.move(to: pointAt(t0))
                     segment.addLine(to: pointAt(t1))
                     context.stroke(segment, with: .color(tint.opacity(opacity)), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                }
-                if echo == 0 {
-                    // Head at the outer end, pointing along the spiral
-                    // toward the tail coiled at the core: always chasing,
-                    // always falling in.
-                    let headBase = pointAt(0)
-                    let ahead = pointAt(0.04)
-                    let dx = ahead.x - headBase.x
-                    let dy = ahead.y - headBase.y
-                    let len = max(0.001, hypot(dx, dy))
-                    let dir = CGPoint(x: dx / len, y: dy / len)
-                    let perp = CGPoint(x: -dir.y, y: dir.x)
-                    let tip = CGPoint(x: headBase.x + dir.x * maxLine * 2.0, y: headBase.y + dir.y * maxLine * 2.0)
-                    let cornerA = CGPoint(x: headBase.x + perp.x * maxLine * 1.0, y: headBase.y + perp.y * maxLine * 1.0)
-                    let cornerB = CGPoint(x: headBase.x - perp.x * maxLine * 1.0, y: headBase.y - perp.y * maxLine * 1.0)
-                    var headPath = Path()
-                    headPath.move(to: tip)
-                    headPath.addLine(to: cornerA)
-                    headPath.addLine(to: cornerB)
-                    headPath.closeSubpath()
-                    context.fill(headPath, with: .color(tint))
                 }
             }
         case .orb:
