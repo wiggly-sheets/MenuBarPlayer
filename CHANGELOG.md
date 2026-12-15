@@ -48,6 +48,8 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Fixed
 
+- Seek bar drag now springs back to the playing position on release for every seek-capable source, like Now Playing scrubbing.
+- Volume slider now stays where dropped instead of snapping back before the system volume settles.
 - Seek controls disable honestly when the player cannot scrub (e.g. Now Playing without scrub support); skip back/forward buttons stay opt-in via Settings controls.
 - Waveform pre-population now works when Now Playing wins arbitration: the local file or stream path is borrowed from another source reporting the same track (e.g. Plexamp).
 - Orbit now fills its wider footprint as an ellipse so it actually renders larger in the menu bar.

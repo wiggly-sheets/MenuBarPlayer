@@ -36,6 +36,7 @@ struct PopoverView: View {
     @State private var powerHovered = false
     @State private var volume: Double?
     @State private var volumeDragging = false
+    @State private var volumeHoldUntil = Date.distantPast
     @State private var outputDevices: [AudioOutputDevice] = []
     @State private var currentOutputID: AudioDeviceID?
 
@@ -166,7 +167,8 @@ struct PopoverView: View {
         }
         .task {
             while !Task.isCancelled {
-                if dragState.volume == nil && !volumeDragging, let current = SystemVolume.current {
+                if dragState.volume == nil && !volumeDragging, let current = SystemVolume.current,
+                   Date() > volumeHoldUntil || abs(current - (volume ?? current)) <= 0.02 {
                     volume = current
                 }
                 outputDevices = AudioOutputDevices.outputs()
@@ -202,6 +204,7 @@ struct PopoverView: View {
                     ) { editing in
                         volumeDragging = editing
                         if !editing, let level = volume {
+                            volumeHoldUntil = Date().addingTimeInterval(1.5)
                             SystemVolume.set(level)
                         }
                     }
@@ -308,9 +311,7 @@ struct PopoverView: View {
                         ) { editing in
                             if !editing, let value = seekValue {
                                 coordinator.send(.seek(value))
-                                seekValue = nil
-                                anchorPos = value
-                                anchorDate = Date()
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { seekValue = nil }
                             }
                         }
                     } else {
@@ -405,9 +406,7 @@ struct PopoverView: View {
                     .onEnded { _ in
                         if let value = seekValue {
                             coordinator.send(.seek(value))
-                            seekValue = nil
-                            anchorPos = value
-                            anchorDate = Date()
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { seekValue = nil }
                         }
                     }
             )
