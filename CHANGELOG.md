@@ -44,8 +44,11 @@ All notable changes to MenuBarPlayer are documented here.
 - Smooth waveform and Blocks seek bar styles now show peaks precomputed by decoding the local audio file when the source provides a path (mpv, IINA, VLC, Kodi and MPD on this Mac, Music, Swinsian, Beefweb); sources without a local file keep showing peaks recorded this session.
 ### Fixed
 
+- Pulsar contours now travel and undulate with the music instead of holding a fixed shape.
 - Plexamp cover art can now use your own Plex server token (Settings > Sources > Plexamp, stored in Keychain) when the token Plexamp keeps locally is rejected by the server.
-- Blocks seek bar style is now a seamless jagged waveform with no gaps between columns, like the old smooth style but unsmoothed.
+- Plexamp cover art now uses the album path instead of the artist photo Plexamp tags as art.
+- Plexamp tracks now pre-populate waveform peaks by resolving the server stream URL and decoding it.
+- Blocks seek bar style restored to the original seamless smoothed waveform envelope.
 - Pulsar now moves with the music: wider live gain and shoulder modulation plus a slow horizontal drift, while the centre peak stays tallest.
 - Apple Music (and any source without its own art URL) now borrows cover art from another source reporting the same track, e.g. Now Playing, so the cover shows even when the AppleScript source wins.
 - Pulsar now draws stacked jagged contour lines with a single central peak, flat edge tails, subtle row-by-row ridge travel and thinner evenly spaced strokes, instead of smooth clipped humps.

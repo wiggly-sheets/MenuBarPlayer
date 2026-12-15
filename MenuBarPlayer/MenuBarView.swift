@@ -253,13 +253,13 @@ struct VisualizerView: View {
                 (0.70, 0.30), (0.76, 0.34), (0.82, 0.12), (0.88, 0.08), (0.92, 0.0)
             ]
             let energy = levels.isEmpty ? 0.5 : Double(levels.reduce(0, +)) / Double(levels.count)
-            let liveGain = CGFloat(0.45 + 0.55 * pow(energy, 0.6))
+            let liveGain = CGFloat(0.30 + 0.70 * pow(energy, 0.6))
             // Live spectrum bends shoulder heights; capped so the centre
             // peak stays tallest whatever the bands do.
             let liveContour: [(u: Double, h: Double)] = contour.map { point in
                 let band = min(1, max(0, (point.u - 0.08) / 0.84))
                 let level = Double(levelAt(band, levels: levels))
-                return (point.u, point.h * (0.55 + 0.45 * level))
+                return (point.u, point.h * (0.35 + 0.65 * level))
             }
             // Cap every shoulder at 92% of the (possibly lowered) centre
             // peak so the middle spike always stays tallest.
@@ -275,7 +275,8 @@ struct VisualizerView: View {
                 }
                 return 0
             }
-            let drift = sin(date.timeIntervalSinceReferenceDate * 0.6) * 0.015
+            let now = date.timeIntervalSinceReferenceDate
+            let drift = sin(now * 1.1) * 0.03
             for row in 0..<rows {
                 let rowT = rows > 1 ? Double(row) / Double(rows - 1) : 0
                 let topness = 1 - rowT
@@ -285,7 +286,9 @@ struct VisualizerView: View {
                 let path = Path { path in
                     for step in 0...steps {
                         let fraction = Double(step) / Double(steps)
-                        let disp = contourHeight(fraction - phase) * Double(liveGain * amplitude)
+                        let base = contourHeight(fraction - phase)
+                        let ripple = sin(fraction * Double.pi * 4 + now * 2.2 - Double(row) * 0.7) * 0.08 * base
+                        let disp = (base + ripple) * Double(liveGain * amplitude)
                         let point = CGPoint(x: CGFloat(fraction) * size.width, y: baseline - CGFloat(disp))
                         if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
                     }
