@@ -210,3 +210,28 @@ struct TrackTextTests {
         #expect(track.menuBarText(.artistAndTitle) == "Song")
     }
 }
+
+@Suite("Coordinator artwork")
+@MainActor
+struct CoordinatorArtworkTests {
+    @Test func coverArtBorrowedFromNowPlayingForSameTrack() {
+        let coordinator = Coordinator()
+        coordinator.attach(FakeSource(id: .appleMusic))
+        coordinator.attach(FakeSource(id: .mediaRemote))
+        coordinator.setSourcePriorityEnabled(true)
+        coordinator.setSourcePriority([.appleMusic, .mediaRemote, .spotify, .mpd])
+
+        let art = URL(string: "menubarplayer-artwork://artwork/x")!
+        let musicState = PlaybackState(track: Track(title: "Song", artist: "Artist"), status: .playing, position: 0, updatedAt: Date(timeIntervalSince1970: 10), sourceBundleIdentifier: "com.apple.Music")
+        let mrState = PlaybackState(track: Track(title: "Song", artist: "Artist", artworkURL: art), status: .playing, position: 0, updatedAt: Date(timeIntervalSince1970: 20), sourceBundleIdentifier: "com.apple.Music")
+        coordinator.ingest(mrState, from: .mediaRemote)
+        coordinator.ingest(musicState, from: .appleMusic)
+
+        #expect(coordinator.activeSource == .appleMusic)
+        #expect(coordinator.state.track?.artworkURL == art)
+
+        let otherState = PlaybackState(track: Track(title: "Other", artist: "Artist"), status: .playing, position: 0, updatedAt: Date(timeIntervalSince1970: 30), sourceBundleIdentifier: "com.apple.Music")
+        coordinator.ingest(otherState, from: .appleMusic)
+        #expect(coordinator.state.track?.artworkURL == nil)
+    }
+}

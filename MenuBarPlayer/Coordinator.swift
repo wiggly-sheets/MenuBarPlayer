@@ -187,8 +187,21 @@ final class Coordinator: ObservableObject {
             }
         }
 
-        let nextState = winner?.state ?? .idle
+        var nextState = winner?.state ?? .idle
         let nextSource = winner?.id
+        // Borrow cover art from another source reporting the same track
+        // (e.g. Apple Music via AppleScript has no art URL, while Now
+        // Playing carries the real cover for the same playback).
+        if nextState.track?.artworkURL == nil, let track = nextState.track {
+            for candidate in candidates where candidate.id != nextSource {
+                guard let other = candidate.state.track, other.artworkURL != nil,
+                      other.title == track.title, other.artist == track.artist,
+                      nextState.sourceBundleIdentifier == nil || candidate.state.sourceBundleIdentifier == nil || candidate.state.sourceBundleIdentifier == nextState.sourceBundleIdentifier
+                else { continue }
+                nextState.track?.artworkURL = other.artworkURL
+                break
+            }
+        }
         if state != nextState { state = nextState }
         if activeSource != nextSource { activeSource = nextSource }
         updateQueueAvailability(nextSource: nextSource, state: nextState)
