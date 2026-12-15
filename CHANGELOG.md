@@ -48,6 +48,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Fixed
 
+- Settings > Sources is now grouped into headed sections per source, and the priority list shows every source without clipping.
 - Pulsar contours now travel and undulate with the music instead of holding a fixed shape.
 - Plexamp cover art can now use your own Plex server token (Settings > Sources > Plexamp, stored in Keychain) when the token Plexamp keeps locally is rejected by the server.
 - Plexamp cover art now uses the album path instead of the artist photo Plexamp tags as art.

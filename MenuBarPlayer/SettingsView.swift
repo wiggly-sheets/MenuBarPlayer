@@ -282,6 +282,7 @@ struct SettingsView: View {
 
     private var sourcesTab: some View {
         Form {
+            Section(header: Text("Priority")) {
             Toggle("Use this priority order", isOn: $settings.sourcePriorityEnabled)
             Text("Auto priority")
                 .foregroundStyle(settings.sourcePriorityEnabled ? .primary : .secondary)
@@ -296,11 +297,15 @@ struct SettingsView: View {
                 }
                 .onMove { from, to in settings.sourcePriority.move(fromOffsets: from, toOffset: to) }
             }
-            .frame(height: 360)
+            .frame(height: CGFloat(settings.sourcePriority.count) * 30 + 12)
             .opacity(settings.sourcePriorityEnabled ? 1 : 0.45)
             .disabled(!settings.sourcePriorityEnabled)
+            }
+            Section(header: Text("Now Playing")) {
             Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
             sourceError(.mediaRemote)
+            }
+            Section(header: Text("Spotify")) {
             HStack {
                 Text("Spotify")
                 if !AppleScriptSource.isSpotifyLocated {
@@ -317,8 +322,12 @@ struct SettingsView: View {
                     .accessibilityLabel("Spotify")
             }
             sourceError(.spotify)
+            }
+            Section(header: Text("Apple Music")) {
             Toggle("Apple Music", isOn: $settings.musicEnabled)
             sourceError(.appleMusic)
+            }
+            Section(header: Text("MPD")) {
             Toggle("MPD", isOn: $settings.mpdEnabled)
                 .help("Host and port are edited below when enabled.")
             if settings.mpdEnabled {
@@ -340,12 +349,16 @@ struct SettingsView: View {
                 }
             }
             sourceError(.mpd)
+            }
+            Section(header: Text("mpv")) {
             Toggle("mpv", isOn: $settings.mpvEnabled)
                 .help("Connect to a running mpv over its IPC socket. Start mpv with --input-ipc-server=<path>.")
             if settings.mpvEnabled {
                 TextField("Socket path", text: $settings.mpvSocketPath)
             }
             sourceError(.mpv)
+            }
+            Section(header: Text("VLC")) {
             Toggle("VLC", isOn: $settings.vlcEnabled)
                 .help("Connect to VLC over its HTTP web interface. Enable the web interface in VLC and set its password here.")
             if settings.vlcEnabled {
@@ -362,6 +375,8 @@ struct SettingsView: View {
                 }
             }
             sourceError(.vlc)
+            }
+            Section(header: Text("Jellyfin")) {
             Toggle("Jellyfin", isOn: $settings.jellyfinEnabled)
                 .help("Connect to a Jellyfin server. Create an access token in Jellyfin and paste it here.")
             if settings.jellyfinEnabled {
@@ -373,6 +388,8 @@ struct SettingsView: View {
                 }
             }
             sourceError(.jellyfin)
+            }
+            Section(header: Text("Plexamp")) {
             Toggle("Plexamp", isOn: $settings.plexampEnabled)
                 .help("Talk to the running Plexamp app on this Mac (127.0.0.1:32500). Queue details are read from its local PlayQueue file.")
             if settings.plexampEnabled {
@@ -383,15 +400,21 @@ struct SettingsView: View {
                 }
             }
             sourceError(.plexamp)
+            }
+            Section(header: Text("IINA")) {
             Toggle("IINA", isOn: $settings.iinaEnabled)
                 .help("Talk to IINA over the mpv IPC socket. In IINA, open Preferences > Advanced and add the mpv option --input-ipc-server with the socket path below.")
             if settings.iinaEnabled {
                 TextField("Socket path", text: $settings.iinaSocketPath)
             }
             sourceError(.iina)
+            }
+            Section(header: Text("Swinsian")) {
             Toggle("Swinsian", isOn: $settings.swinsianEnabled)
                 .help("Control Swinsian over AppleScript, including its playback queue (display-only).")
             sourceError(.swinsian)
+            }
+            Section(header: Text("Kodi")) {
             Toggle("Kodi", isOn: $settings.kodiEnabled)
                 .help("Control Kodi over its JSON-RPC HTTP interface. Enable remote control over HTTP in Kodi settings; set a username/password there if required.")
             if settings.kodiEnabled {
@@ -407,6 +430,8 @@ struct SettingsView: View {
                 }
             }
             sourceError(.kodi)
+            }
+            Section(header: Text("JRiver")) {
             Toggle("JRiver", isOn: $settings.jriverEnabled)
                 .help("Control JRiver Media Center over its web interface (MCWS). Enable Media Network in JRiver; credentials are only needed if you set them there.")
             if settings.jriverEnabled {
@@ -422,6 +447,8 @@ struct SettingsView: View {
                 }
             }
             sourceError(.jriver)
+            }
+            Section(header: Text("Beefweb")) {
             Toggle("Beefweb (foobar2000/DeaDBeeF)", isOn: $settings.foobarEnabled)
                 .help("Control foobar2000 or DeaDBeeF over the Beefweb plugin's HTTP API. Install Beefweb in your player, or use the button below to install the bundled foobar2000 build (built from upstream master; restart foobar2000 after installing).")
             if settings.foobarEnabled {
@@ -437,6 +464,8 @@ struct SettingsView: View {
                 }
             }
             sourceError(.foobar)
+            }
+            Section(header: Text("Lyrion")) {
             Toggle("Lyrion", isOn: $settings.lyrionEnabled)
                 .help("Control players on a Lyrion Media Server (formerly Logitech Media Server) over its JSON-RPC API.")
             if settings.lyrionEnabled {
@@ -446,6 +475,8 @@ struct SettingsView: View {
                 }
             }
             sourceError(.lyrion)
+            }
+            Section(header: Text("Emby")) {
             Toggle("Emby", isOn: $settings.embyEnabled)
                 .help("Control playback on Emby clients over the Emby server API. Paste an API key from Dashboard > Advanced > Security.")
             if settings.embyEnabled {
@@ -456,8 +487,11 @@ struct SettingsView: View {
                 }
             }
             sourceError(.emby)
+            }
+            Section(header: Text("Diagnostics")) {
             Button("Copy diagnostics") { copyDiagnostics() }
                 .help("Copies app version, source states and toggles — paste into a bug report.")
+            }
         }
         .formStyle(.grouped)
     }
