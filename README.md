@@ -12,6 +12,7 @@
   </p>
 
 <p>
+  <a href="https://github.com/wiggly-sheets/MenuBarPlayer/releases/latest"><img src="https://img.shields.io/badge/download-MenuBarPlayer-2EA043?style=flat&logo=apple&logoColor=white" alt="Download MenuBarPlayer" /></a>
   <a href="https://github.com/wiggly-sheets/MenuBarPlayer/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wiggly-sheets/MenuBarPlayer/ci.yml?branch=main&label=build" alt="Build status" /></a>
   <a href="https://github.com/wiggly-sheets/MenuBarPlayer/blob/main/LICENSE"><img src="https://img.shields.io/github/license/wiggly-sheets/MenuBarPlayer?color=blue" alt="License: MIT" /></a>
   <a href="https://github.com/wiggly-sheets/MenuBarPlayer/releases/latest"><img src="https://img.shields.io/github/v/release/wiggly-sheets/MenuBarPlayer?label=latest&color=red" alt="Latest release" /></a>
@@ -20,9 +21,7 @@
 </p>
 
   <p>
-    <a href="https://github.com/wiggly-sheets/MenuBarPlayer/releases/latest"><b>Download</b></a>
-    &nbsp;·&nbsp;
-    <a href="#installation">Install guide</a>
+    <a href="#download"><b>Download</b></a>
     &nbsp;·&nbsp;
     <a href="#build-from-source">Build from source</a>
     &nbsp;·&nbsp;
@@ -113,17 +112,7 @@ Details, per-source settings, and known limits are documented in [docs/SOURCES.m
 
 ## Download
 
-<div align="center">
-
-<a href="https://github.com/wiggly-sheets/MenuBarPlayer/releases/latest"><img src="https://img.shields.io/badge/download-MenuBarPlayer-2EA043?style=flat&logo=apple&logoColor=white" alt="Download MenuBarPlayer" /></a>
-
-</div>
-
----
-
-## Installation
-
-Two ways: Homebrew, or download a DMG directly. Both install the same app.
+Two ways to install: Homebrew, or download a DMG directly. Both install the same app.
 
 ### Install with Homebrew
 
