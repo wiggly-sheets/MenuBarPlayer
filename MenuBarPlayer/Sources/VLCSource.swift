@@ -240,6 +240,8 @@ final class VLCSource: PlaybackSource {
             if lastStatusString == "playing" {
                 paths.append("status.xml?command=pl_pause")
             }
+        case .stop:
+            paths.append("status.xml?command=pl_stop")
         case .next:
             paths.append("status.xml?command=pl_next")
         case .previous:

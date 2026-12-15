@@ -96,6 +96,8 @@ final class AppleScriptSource: PlaybackSource {
             script = "tell application \(target) to play"
         case .pause:
             script = "tell application \(target) to pause"
+        case .stop:
+            script = id == .spotify ? "tell application \(target) to pause" : "tell application \(target) to stop"
         case .next:
             script = "tell application \(target) to next track"
         case .previous:

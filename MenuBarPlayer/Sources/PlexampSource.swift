@@ -316,6 +316,8 @@ final class PlexampSource: PlaybackSource {
             return "/player/playback/play?commandID=\(nextCommandID())&type=music"
         case .pause:
             return "/player/playback/pause?commandID=\(nextCommandID())&type=music"
+        case .stop:
+            return "/player/playback/stop?commandID=\(nextCommandID())&type=music"
         case .next:
             return "/player/playback/skipNext?commandID=\(nextCommandID())&type=music"
         case .previous:

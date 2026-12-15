@@ -156,6 +156,8 @@ final class LyrionSource: PlaybackSource {
                 _ = await request(params: [resolved, ["play"]])
             case .pause:
                 _ = await request(params: [resolved, ["pause", "1"]])
+            case .stop:
+                _ = await request(params: [resolved, ["stop"]])
             case .next:
                 _ = await request(params: [resolved, ["playlist", "index", "+1"]])
             case .previous:

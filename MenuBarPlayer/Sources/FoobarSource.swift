@@ -208,6 +208,7 @@ final class FoobarSource: PlaybackSource {
         case .playPause: request = ("player/play-pause", Data("{}".utf8))
         case .play: request = ("player/play", Data("{}".utf8))
         case .pause: request = ("player/pause", Data("{}".utf8))
+        case .stop: request = ("player/stop", Data("{}".utf8))
         case .next: request = ("player/next", Data("{}".utf8))
         case .previous: request = ("player/previous", Data("{}".utf8))
         case .seek(let seconds):

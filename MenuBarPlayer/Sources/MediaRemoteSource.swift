@@ -170,6 +170,7 @@ final class MediaRemoteSource: PlaybackSource {
     private var continuityDate: Date = .distantPast
     private var expectedSeekDate: Date?
     private var seekSupported = false
+    private var stopSupported = false
     private var shuffleRepeatSupported = false
     /// True only while the elected player advertises command 131
     /// (PlayItemInPlaybackQueue); only Apple Music does today.
@@ -240,6 +241,7 @@ final class MediaRemoteSource: PlaybackSource {
         case .playPause: arguments = ["send", "2"]
         case .play: arguments = ["send", "0"]
         case .pause: arguments = ["send", "1"]
+        case .stop: arguments = ["send", stopSupported ? "3" : "1"]
         case .next: arguments = ["send", "4"]
         case .previous: arguments = ["send", "5"]
         case .seek(let seconds):
@@ -435,6 +437,7 @@ final class MediaRemoteSource: PlaybackSource {
         restartAttempts = 0
         lastLineDate = Date()
         seekSupported = Self.scrubbingSupported(info)
+        stopSupported = Self.commandSupported(info, id: 3)
         shuffleRepeatSupported = Self.shuffleRepeatSupported(info)
         queueJumpSupported = Self.queueJumpSupported(info)
         if let mode = (info["shuffleMode"] as? NSNumber)?.intValue, mode == 2 || mode == 3 {
@@ -463,6 +466,16 @@ final class MediaRemoteSource: PlaybackSource {
 
     /// True only when the session advertises command 131
     /// (PlayItemInPlaybackQueue) and it is enabled.
+    private static func commandSupported(_ info: [String: Any], id: Int) -> Bool {
+        guard let commands = info["supportedCommands"] as? [[String: Any]] else { return false }
+        return commands.contains { command in
+            let cid = (command["id"] as? NSNumber)?.intValue ?? -1
+            guard cid == id else { return false }
+            if let enabled = command["enabled"] as? NSNumber { return enabled.boolValue }
+            return true
+        }
+    }
+
     private static func queueJumpSupported(_ info: [String: Any]) -> Bool {
         guard let commands = info["supportedCommands"] as? [[String: Any]] else { return false }
         return commands.contains { command in

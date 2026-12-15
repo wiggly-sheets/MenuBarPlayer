@@ -574,6 +574,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case "playPause": coordinator.send(.playPause)
                 case "previous": coordinator.send(.previous)
                 case "next": coordinator.send(.next)
+                case "stop": coordinator.send(.stop)
                 case "skipBack": coordinator.send(.seekRelative(-10))
                 case "skipForward": coordinator.send(.seekRelative(10))
                 case "shuffle":

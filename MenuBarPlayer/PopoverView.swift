@@ -496,6 +496,15 @@ struct PopoverView: View {
             .help("Next")
             .accessibilityLabel("Next track")
             .background(popFrameReader("ctl-" + control.rawValue))
+        case .stop:
+            Button { coordinator.send(.stop) } label: {
+                Image(systemName: "stop.fill").font(.system(size: glyph))
+                    .frame(width: otherFrame, height: otherFrame)
+            }
+            .buttonStyle(.plain)
+            .help("Stop")
+            .accessibilityLabel("Stop")
+            .background(popFrameReader("ctl-" + control.rawValue))
         case .skipBack:
             Button { coordinator.send(.seekRelative(-10)) } label: {
                 Image(systemName: "gobackward.10").font(.system(size: glyph))

@@ -4,6 +4,7 @@ enum PlaybackCommand: Equatable, Sendable {
     case playPause
     case play
     case pause
+    case stop
     case next
     case previous
     case seek(TimeInterval)
@@ -105,13 +106,14 @@ enum PausedMenuBarDisplay: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum TransportControl: String, CaseIterable, Identifiable, Sendable {
-    case previous, playPause, next, skipBack, skipForward, shuffle, toggleRepeat, queue
+    case previous, playPause, next, stop, skipBack, skipForward, shuffle, toggleRepeat, queue
     var id: String { rawValue }
     var displayName: String {
         switch self {
         case .previous: return "Previous track"
         case .playPause: return "Play / pause"
         case .next: return "Next track"
+        case .stop: return "Stop"
         case .skipBack: return "Skip back 10 seconds"
         case .skipForward: return "Skip forward 10 seconds"
         case .shuffle: return "Shuffle"
@@ -124,6 +126,7 @@ enum TransportControl: String, CaseIterable, Identifiable, Sendable {
         case .previous: return "backward.fill"
         case .playPause: return "playpause.fill"
         case .next: return "forward.fill"
+        case .stop: return "stop.fill"
         case .skipBack: return "gobackward.10"
         case .skipForward: return "goforward.10"
         case .shuffle: return "shuffle"

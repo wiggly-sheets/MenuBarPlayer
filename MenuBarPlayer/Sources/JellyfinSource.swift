@@ -235,6 +235,8 @@ final class JellyfinSource: PlaybackSource {
             if lastIsPaused == true {
                 playing("Unpause")
             }
+        case .stop:
+            playing("Stop")
         case .pause:
             if lastIsPaused == false {
                 playing("Pause")

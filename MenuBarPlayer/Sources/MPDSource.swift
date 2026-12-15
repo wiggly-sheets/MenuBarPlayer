@@ -100,6 +100,8 @@ final class MPDSource: PlaybackSource {
             request("play")
         case .pause:
             request("pause 1")
+        case .stop:
+            request("stop")
         case .next:
             request("next")
         case .previous:

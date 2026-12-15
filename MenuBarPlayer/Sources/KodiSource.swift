@@ -163,6 +163,8 @@ final class KodiSource: PlaybackSource {
                 call = ("Player.PlayPause", ["playerid": playerID, "play": true])
             case .pause:
                 call = ("Player.PlayPause", ["playerid": playerID, "play": false])
+            case .stop:
+                call = ("Player.PlayPause", ["playerid": playerID, "play": false])
             case .next:
                 call = ("Player.GoTo", ["playerid": playerID, "to": "next"])
             case .previous:

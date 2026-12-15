@@ -147,6 +147,7 @@ final class JRiverSource: PlaybackSource {
         case .playPause: path = "Playback/PlayPause?\(zoneQuery)"
         case .play: path = "Playback/Play?\(zoneQuery)"
         case .pause: path = "Playback/Pause?\(zoneQuery)"
+        case .stop: path = "Playback/Stop?\(zoneQuery)"
         case .next: path = "Playback/Next?\(zoneQuery)"
         case .previous: path = "Playback/Previous?\(zoneQuery)"
         case .seek(let seconds): path = "Playback/Position?Position=\(Int(max(0, seconds) * 1000))&\(zoneQuery)"

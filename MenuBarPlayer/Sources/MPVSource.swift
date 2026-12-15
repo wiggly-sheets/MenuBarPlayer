@@ -221,6 +221,8 @@ final class MPVSource: PlaybackSource {
             obj(["set_property", "pause", false], id: 1)
         case .pause:
             obj(["set_property", "pause", true], id: 1)
+        case .stop:
+            obj(["stop"], id: 1)
         case .next:
             obj(["playlist-next"], id: 1)
         case .previous:
