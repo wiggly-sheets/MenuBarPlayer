@@ -14,6 +14,8 @@ enum PlexampWire {
         var album: String
         var artPath: String? = nil
         var thumbPath: String? = nil
+        var parentRatingKey: String? = nil
+        var grandparentRatingKey: String? = nil
     }
 
     struct QueueFile {
@@ -89,14 +91,53 @@ enum PlexampWire {
         return nil
     }
 
+    /// Metadata id embedded in an art/thumb path, if any.
+    static func metadataID(from path: String?) -> String? {
+        guard let path, path.hasPrefix("/library/metadata/") else { return nil }
+        return path.dropFirst("/library/metadata/".count).split(separator: "/").first.map(String.init)
+    }
+
+    /// Album cover path: the candidate tagged with the album (parent)
+    /// rating key; Plexamp queues tag `art` with the artist instead.
+    static func albumCoverPath(_ entry: Entry?) -> String? {
+        guard let entry else { return nil }
+        if let parent = entry.parentRatingKey, !parent.isEmpty {
+            if metadataID(from: entry.artPath) == parent { return entry.artPath }
+            if metadataID(from: entry.thumbPath) == parent { return entry.thumbPath }
+            return entry.thumbPath ?? entry.artPath
+        }
+        return entry.artPath ?? entry.thumbPath
+    }
+
     /// Cover URL on the Plex server named by the timeline attrs, using
     /// the user's own token read from Plexamp storage at runtime.
+    /// Part key from PMS metadata XML: first <Part key="..."> attribute.
+    static func partKey(fromXML data: Data) -> String? {
+        guard let xml = String(data: data, encoding: .utf8),
+              let partRange = xml.range(of: "<Part ") else { return nil }
+        let tail = xml[partRange.lowerBound...]
+        guard let keyRange = tail.range(of: "key=\"") else { return nil }
+        let rest = tail[keyRange.upperBound...]
+        return rest.split(separator: "\"", maxSplits: 1).first.map(String.init)
+    }
+
+    /// Direct stream URL for a metadata item part on the timeline server.
+    /// partKey is the full PMS path ("/library/parts/...").
+    static func streamURL(timeline: Attrs, token: String?, partKey: String) -> URL? {
+        guard let token, !token.isEmpty,
+              let proto = timeline["protocol"], !proto.isEmpty,
+              let address = timeline["address"], !address.isEmpty,
+              let port = timeline["port"], !port.isEmpty else { return nil }
+        let encoded = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token
+        return URL(string: "\(proto)://\(address):\(port)\(partKey)?X-Plex-Token=\(encoded)")
+    }
+
     static func artworkURL(entry: Entry?, timeline: Attrs, token: String?) -> URL? {
         guard let token, !token.isEmpty,
               let proto = timeline["protocol"], !proto.isEmpty,
               let address = timeline["address"], !address.isEmpty,
               let port = timeline["port"], !port.isEmpty,
-              let path = entry?.artPath ?? entry?.thumbPath, !path.isEmpty else { return nil }
+              let path = albumCoverPath(entry), !path.isEmpty else { return nil }
         let encoded = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token
         return URL(string: "\(proto)://\(address):\(port)\(path)?X-Plex-Token=\(encoded)")
     }
@@ -165,7 +206,7 @@ enum PlexampWire {
                 artist: (raw["grandparentTitle"] as? String) ?? "",
                 album: (raw["parentTitle"] as? String) ?? "",
                 artPath: raw["art"] as? String,
-                thumbPath: raw["thumb"] as? String))
+                thumbPath: raw["thumb"] as? String, parentRatingKey: stringID(raw["parentRatingKey"]), grandparentRatingKey: stringID(raw["grandparentRatingKey"]) ))
         }
         return QueueFile(
             entries: entries,
@@ -366,6 +407,29 @@ final class PlexampSource: PlaybackSource {
         return token
     }
 
+    private var streamRatingKey: String?
+    private var streamURLCache: String?
+
+    /// Direct PMS stream URL for the timeline item, resolved once per
+    /// ratingKey so waveform precompute can decode the streamed file.
+    private func streamURL(timeline: PlexampWire.Attrs, token: String?) async -> String? {
+        guard let ratingKey = timeline["ratingKey"], !ratingKey.isEmpty,
+              let token, !token.isEmpty,
+              let proto = timeline["protocol"], !proto.isEmpty,
+              let address = timeline["address"], !address.isEmpty,
+              let port = timeline["port"], !port.isEmpty else { return nil }
+        if streamRatingKey == ratingKey, let streamURLCache { return streamURLCache }
+        let encoded = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token
+        guard let url = URL(string: "\(proto)://\(address):\(port)/library/metadata/\(ratingKey)?checkFiles=1&X-Plex-Token=\(encoded)"),
+              let (data, response) = try? await URLSession.shared.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let partKey = PlexampWire.partKey(fromXML: data),
+              let stream = PlexampWire.streamURL(timeline: timeline, token: token, partKey: partKey) else { return nil }
+        streamRatingKey = ratingKey
+        streamURLCache = stream.absoluteString
+        return streamURLCache
+    }
+
     private func poll() {
         guard running else { return }
         generation += 1
@@ -392,7 +456,13 @@ final class PlexampSource: PlaybackSource {
             }
             self.lastTimeline = timeline
             self.reportError(nil)
-            self.publish(PlexampWire.state(timeline: timeline, entries: self.lastEntries, artworkToken: self.plexTokenValue()))
+            var state = PlexampWire.state(timeline: timeline, entries: self.lastEntries, artworkToken: self.plexTokenValue())
+            if var current = state {
+                current.track?.localPath = await self.streamURL(timeline: timeline, token: self.plexTokenValue())
+                state = current
+            }
+            guard self.running, self.generation == gen else { return }
+            self.publish(state)
         }
     }
 

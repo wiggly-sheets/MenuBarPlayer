@@ -82,3 +82,29 @@ struct PlexampWireTests {
         #expect(byTimeline.map(\.isCurrent) == [true, false, false])
     }
 }
+
+@Suite("Plexamp album cover")
+struct PlexampAlbumCoverTests {
+    @Test func artworkPrefersAlbumPathOverArtistArt() {
+        let entry = PlexampWire.Entry(
+            playQueueItemID: "19922", ratingKey: "119916", key: "/library/metadata/119916",
+            title: "Song", artist: "Artist", album: "Album",
+            artPath: "/library/metadata/119875/art/1",
+            thumbPath: "/library/metadata/119914/thumb/2",
+            parentRatingKey: "119914", grandparentRatingKey: "119875")
+        let timeline: [String: String] = ["protocol": "https", "address": "example.plex.direct", "port": "32400"]
+        let url = PlexampWire.artworkURL(entry: entry, timeline: timeline, token: "TEST")
+        #expect(url?.absoluteString == "https://example.plex.direct:32400/library/metadata/119914/thumb/2?X-Plex-Token=TEST")
+    }
+}
+
+@Suite("Plexamp stream")
+struct PlexampStreamTests {
+    @Test func partKeyAndStreamURL() {
+        let xml = "<MediaContainer><Video><Media><Part key=\"/library/parts/7/8/song.flac\"/></Media></Video></MediaContainer>"
+        #expect(PlexampWire.partKey(fromXML: Data(xml.utf8)) == "/library/parts/7/8/song.flac")
+        let timeline: [String: String] = ["protocol": "https", "address": "example.plex.direct", "port": "32400"]
+        let url = PlexampWire.streamURL(timeline: timeline, token: "TEST", partKey: "/library/parts/7/8/song.flac")
+        #expect(url?.absoluteString == "https://example.plex.direct:32400/library/parts/7/8/song.flac?X-Plex-Token=TEST")
+    }
+}

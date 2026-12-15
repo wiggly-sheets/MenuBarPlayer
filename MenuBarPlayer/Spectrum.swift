@@ -143,6 +143,17 @@ enum WaveformBuckets {
         return nil
     }
 
+    /// Downloads a remote media URL to a temp file and decodes its peaks.
+    /// Used for streamed sources (Plexamp) with no local file. Returns nil
+    /// on any download or decode failure.
+    static func decodePeaks(url: URL) -> [Float]? {
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("waveform-download-\(abs(url.absoluteString.hashValue))")
+        guard (try? data.write(to: temp)) != nil else { return nil }
+        defer { try? FileManager.default.removeItem(at: temp) }
+        return decodePeaks(path: temp.path)
+    }
+
     static func decodePeaks(path: String) -> [Float]? {
         guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)), file.length > 0 else { return nil }
         let total = Int(file.length)
@@ -306,6 +317,9 @@ final class SpectrumAnalyzer: ObservableObject {
             guard let self else { return }
             let duration = self.waveformDuration
             let peaks = await Task.detached(priority: .utility) { () -> [Float]? in
+                if path.hasPrefix("http://") || path.hasPrefix("https://") {
+                    return URL(string: path).flatMap(WaveformBuckets.decodePeaks(url:))
+                }
                 guard let resolved = WaveformBuckets.resolveFile(path, durationSeconds: duration) else { return nil }
                 return WaveformBuckets.decodePeaks(path: resolved)
             }.value

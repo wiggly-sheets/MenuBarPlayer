@@ -72,3 +72,10 @@ struct SpectrumTests {
         #expect(WaveformBuckets.resolveFile(missing, durationSeconds: nil) == nil)
     }
 }
+
+@Suite("waveform remote decode")
+struct WaveformRemoteDecodeTests {
+    @Test func unreachableURLYieldsNil() {
+        #expect(WaveformBuckets.decodePeaks(url: URL(string: "http://127.0.0.1:9/nope.mp3")!) == nil)
+    }
+}
