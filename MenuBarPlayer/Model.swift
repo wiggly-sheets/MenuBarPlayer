@@ -208,7 +208,7 @@ enum PopoverMaterial: String, CaseIterable, Identifiable {
 }
 
 enum VisualizerStyle: String, CaseIterable, Identifiable, Sendable {
-    case spectrum, retro, wave, mirror, orbit, scope, aurora, lava, fireflies, vinyl, pulsar
+    case spectrum, retro, wave, mirror, orbit, scope, aurora, lava, fireflies, vinyl, pulsar // unfinished: hidden from pickers until it matches the reference
     var id: String { rawValue }
     var displayName: String {
         switch self {

@@ -235,6 +235,7 @@ struct VisualizerView: View {
             context.stroke(armPath, with: .color(tint), lineWidth: 1.25)
             context.fill(Path(ellipseIn: CGRect(x: pivot.x - 1.6, y: pivot.y - 1.6, width: 3.2, height: 3.2)), with: .color(tint))
             context.fill(Path(ellipseIn: CGRect(x: needle.x - 0.9, y: needle.y - 0.9, width: 1.8, height: 1.8)), with: .color(Color.white.opacity(0.9)))
+        // Unfinished: hidden from pickers until it matches the reference.
         case .pulsar:
             // Stacked contour lines: one jagged pulse per row, shifted
             // slightly right toward the top rows so ridges travel, flat

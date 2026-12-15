@@ -428,8 +428,12 @@ final class AppSettings: ObservableObject {
         // Per-surface visualizer settings; fall back to the legacy shared
         // keys so existing choices carry over. New keys intentionally not
         // in register(defaults:) so the legacy fallback can see absence.
-        menuBarVisualizerStyle = VisualizerStyle(rawValue: defaults.string(forKey: Key.menuBarVisualizerStyle) ?? defaults.string(forKey: Key.visualizerStyle) ?? "") ?? .spectrum
-        popoverVisualizerStyle = VisualizerStyle(rawValue: defaults.string(forKey: Key.popoverVisualizerStyle) ?? defaults.string(forKey: Key.visualizerStyle) ?? "") ?? .spectrum
+        let parseStyle: (String?) -> VisualizerStyle = { raw in
+            let parsed = raw.flatMap(VisualizerStyle.init) ?? .spectrum
+            return parsed == .pulsar ? .spectrum : parsed
+        }
+        menuBarVisualizerStyle = parseStyle(defaults.string(forKey: Key.menuBarVisualizerStyle) ?? defaults.string(forKey: Key.visualizerStyle))
+        popoverVisualizerStyle = parseStyle(defaults.string(forKey: Key.popoverVisualizerStyle) ?? defaults.string(forKey: Key.visualizerStyle))
         seekBarStyle = SeekBarStyle(rawValue: defaults.string(forKey: Key.seekBarStyle) ?? "") ?? .flat
         menuBarTintMode = VisualizerTintMode(rawValue: defaults.string(forKey: Key.menuBarTintMode) ?? defaults.string(forKey: Key.visualizerTintMode) ?? "") ?? .primary
         popoverTintMode = VisualizerTintMode(rawValue: defaults.string(forKey: Key.popoverTintMode) ?? defaults.string(forKey: Key.visualizerTintMode) ?? "") ?? .primary

@@ -113,7 +113,7 @@ struct SettingsView: View {
             .help("What the menu bar item shows while the current track is paused. Hide item still leaves the popover shortcut and Dock reopen working.")
             Toggle("Menu bar visualizer", isOn: $settings.menuBarVisualizer)
             Picker("Menu bar visualizer style", selection: $settings.menuBarVisualizerStyle) {
-                ForEach(VisualizerStyle.allCases) { style in
+                ForEach(VisualizerStyle.allCases.filter { $0 != .pulsar }) { style in
                     Text(style.displayName).tag(style)
                 }
             }
@@ -197,7 +197,7 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Toggle("Popover visualizer", isOn: $settings.popoverVisualizer)
             Picker("Popover visualizer style", selection: $settings.popoverVisualizerStyle) {
-                ForEach(VisualizerStyle.allCases) { style in
+                ForEach(VisualizerStyle.allCases.filter { $0 != .pulsar }) { style in
                     Text(style.displayName).tag(style)
                 }
             }
