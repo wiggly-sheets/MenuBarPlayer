@@ -4,6 +4,8 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-15
+
 ### Added
 
 - Helix, Shell and Orb menu bar visualizers: a continuously spinning DNA strand, a fractal Shell spiral that keeps collapsing into itself and being reborn (echoed smaller inside itself), and a morphing orb of rainbow rings flowing pole to pole.
