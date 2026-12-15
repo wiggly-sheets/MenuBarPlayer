@@ -48,7 +48,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Fixed
 
-- Skip back/forward buttons are shown by default, and seek controls disable honestly when the player cannot scrub (e.g. Now Playing without scrub support).
+- Seek controls disable honestly when the player cannot scrub (e.g. Now Playing without scrub support); skip back/forward buttons stay opt-in via Settings controls.
 - Waveform pre-population now works when Now Playing wins arbitration: the local file or stream path is borrowed from another source reporting the same track (e.g. Plexamp).
 - Orbit now fills its wider footprint as an ellipse so it actually renders larger in the menu bar.
 - Orbit fills more of the menu bar with longer, thicker solar flares.
