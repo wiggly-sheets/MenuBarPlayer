@@ -1,6 +1,44 @@
 import AppKit
 import QuartzCore
 
+/// Mission Control and Exposé draw a full-screen WindowManager shield at
+/// layer 19. The menu bar overlay is a separate window, so hide it while the
+/// shield is up instead of copying it into every Space thumbnail.
+enum MissionControlGuard {
+    static func isActive() -> Bool {
+        let windows = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] ?? []
+        return isActive(windows: windows)
+    }
+
+    static func isActive(
+        windows: [[String: Any]],
+        screenSizes: [CGSize]? = nil,
+        isWindowManager: (pid_t) -> Bool = {
+            NSRunningApplication(processIdentifier: $0)?.bundleIdentifier == "com.apple.WindowManager"
+        }
+    ) -> Bool {
+        let sizes = screenSizes ?? NSScreen.screens.map(\.frame.size)
+        for window in windows {
+            guard let layer = window[kCGWindowLayer as String] as? Int, layer == 19,
+                  let owner = window[kCGWindowOwnerPID as String] as? Int,
+                  isWindowManager(pid_t(owner)),
+                  let rawBounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let bounds = CGRect(dictionaryRepresentation: rawBounds as CFDictionary) else {
+                continue
+            }
+            if sizes.contains(where: {
+                bounds.width >= $0.width * 0.5 && bounds.height >= $0.height * 0.5
+            }) {
+                return true
+            }
+        }
+        return false
+    }
+}
+
 enum VisualizerGeometry {
     static func barWidth(style: VisualizerStyle, height: CGFloat) -> CGFloat {
         style == .retro ? max(2.5, height * 0.16) : 2.5

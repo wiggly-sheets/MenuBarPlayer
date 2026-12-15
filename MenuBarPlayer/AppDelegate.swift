@@ -96,6 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hostingView: NSView?
     private let menuBarOverlays = MenuBarOverlayController()
     private var overlayObservers: [NSObjectProtocol] = []
+    private var missionControlTimer: Timer?
+    private var overlayHiddenForMissionControl = false
     private var popover: NSPopover?
     private var cancellables: Set<AnyCancellable> = []
     private var currentMPDConfig = ""
@@ -187,6 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         for id in SourceID.allCases { coordinator.detach(id) }
+        missionControlTimer?.invalidate()
         analyzer.stop()
         sleepTimer?.invalidate()
         popoverHotKey.shutdown()
@@ -355,6 +358,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if canShow, !appIconPaused, settings.menuBarVisualizer, let rect = controlFrames["visualizer"] {
             visualizerFrame = statusRectToButton(rect, hostingFrame: hostFrame)
         }
+        let titleSlotAvailable = canShow && !appIconPaused && settings.showTitle && settings.marquee
+            && coordinator.state.track != nil && controlFrames["title"] != nil
+        updateMissionControlPoll(needsPoll: visualizerFrame != nil || titleSlotAvailable)
+        if overlayHiddenForMissionControl {
+            visualizerFrame = nil
+        }
         menuBarOverlays.updateVisualizer(
             frame: visualizerFrame,
             style: settings.menuBarVisualizerStyle,
@@ -369,7 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         var titleFrame: CGRect?
         var titleText: String?
-        if canShow, !appIconPaused, settings.showTitle, settings.marquee,
+        if titleSlotAvailable, !overlayHiddenForMissionControl,
            let track = coordinator.state.track, let rect = controlFrames["title"] {
             let text = track.menuBarText(
                 songTitle: settings.showSongTitle,
@@ -390,6 +399,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             reduceMotion: reduceMotion
         )
         menuBarOverlays.present(frame: (visualizerFrame != nil || titleFrame != nil) ? windowFrame : nil)
+    }
+
+    private func updateMissionControlPoll(needsPoll: Bool) {
+        if needsPoll, missionControlTimer == nil {
+            let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.pollMissionControl() }
+            }
+            timer.tolerance = 0.05
+            RunLoop.main.add(timer, forMode: .common)
+            missionControlTimer = timer
+        } else if !needsPoll, let missionControlTimer {
+            missionControlTimer.invalidate()
+            self.missionControlTimer = nil
+            if overlayHiddenForMissionControl {
+                overlayHiddenForMissionControl = false
+            }
+        }
+    }
+
+    private func pollMissionControl() {
+        let active = MissionControlGuard.isActive()
+        guard active != overlayHiddenForMissionControl else { return }
+        overlayHiddenForMissionControl = active
+        updateMenuBarOverlays()
+        updateSpectrumGate()
     }
 
     private func togglePopover() {
@@ -1747,7 +1781,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateSpectrumGate() {
-        let menuBarVisible = statusItem?.isVisible == true
+        let menuBarVisible = statusItem?.isVisible == true && !overlayHiddenForMissionControl
         let popoverVisible = popover?.isShown == true
         let shouldRun = coordinator.state.isPlaying
             && ((settings.menuBarVisualizer && menuBarVisible) || (settings.popoverVisualizer && popoverVisible))

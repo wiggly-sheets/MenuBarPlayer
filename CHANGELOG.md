@@ -21,6 +21,7 @@ All notable changes to MenuBarPlayer are documented here.
 - The MediaRemote stream no longer times out after 15 seconds without metadata changes, and brief stream gaps keep the last now-playing state instead of flickering.
 - Fixed a leaked MediaRemote pipe handler that spun CPU after stream restarts.
 - Base64 artwork data is no longer retained after decoding.
+- The menu bar visualizer and scrolling title hide while Mission Control or Exposé is open, so they are not copied into Space thumbnails.
 
 ## [2.0.0] - 2026-12-15
 
