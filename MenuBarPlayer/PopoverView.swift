@@ -305,11 +305,11 @@ struct PopoverView: View {
                         Slider(
                             value: Binding(
                                 get: { shown },
-                                set: { seekValue = $0 }
+                                set: { if coordinator.state.supportsSeek != false { seekValue = $0 } }
                             ),
                             in: 0...duration
                         ) { editing in
-                            if !editing, let value = seekValue {
+                            if !editing, coordinator.state.supportsSeek != false, let value = seekValue {
                                 coordinator.send(.seek(value))
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { seekValue = nil }
                             }
@@ -318,7 +318,8 @@ struct PopoverView: View {
                         waveformSeekBar(duration: duration, shown: shown)
                     }
                 }
-                .disabled(coordinator.activeSource == nil || coordinator.state.supportsSeek == false)
+                .disabled(coordinator.activeSource == nil || coordinator.state.supportsSeek == false || (track.duration ?? 0) <= 0)
+                .opacity(coordinator.state.supportsSeek == false ? 0.5 : 1)
                 .background(popFrameReader("popProgress"))
             .tint(settings.accentColor)
                 HStack {
@@ -400,11 +401,12 @@ struct PopoverView: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
+                        guard coordinator.state.supportsSeek != false, coordinator.activeSource != nil else { return }
                         let f = min(1, max(0, value.location.x / width))
                         seekValue = Double(f) * duration
                     }
                     .onEnded { _ in
-                        if let value = seekValue {
+                        if coordinator.state.supportsSeek != false, coordinator.activeSource != nil, let value = seekValue {
                             coordinator.send(.seek(value))
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { seekValue = nil }
                         }
