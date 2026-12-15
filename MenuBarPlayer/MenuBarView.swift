@@ -29,7 +29,7 @@ struct VisualizerView: View {
         case .scope: return height * 2.4
         case .aurora: return height * 2.4
         case .helix: return height * 2.6
-        case .shell: return height * 1.8
+        case .shell: return height * 2.6
         case .orb: return height * 1.8
         default: return CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
         }
@@ -370,8 +370,10 @@ struct VisualizerView: View {
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
             let beat = CGFloat(0.5 + 0.5 * cos(now * 0.55))
             let contract = (0.45 + 0.55 * beat) * CGFloat(1 + 0.05 * Double(avg))
-            let maxRadius = min(size.width, size.height) / 2 - 1.5
-            let baseRadius = maxRadius * contract
+            // Ellipse radii: the spiral fills the wide footprint
+            // instead of being capped by the frame height.
+            let radiiX = size.width / 2 - 1.5
+            let radiiY = size.height / 2 - 1.5
             let rotation = now * 0.5 + sin(now * 0.7) * 0.6
             let span = Double.pi * (3.3 - 0.6 * Double(beat))
             let maxLine = max(2.0, size.height * 0.2)
@@ -382,8 +384,8 @@ struct VisualizerView: View {
                 let opacity: Double = echo == 0 ? 1 : 0.3
                 let pointAt: (Double) -> CGPoint = { t in
                     let angle = echoRotation + t * span
-                    let radius = baseRadius * echoScale * CGFloat(pow(0.5, t))
-                    return CGPoint(x: center.x + cos(CGFloat(angle)) * radius, y: center.y + sin(CGFloat(angle)) * radius)
+                    let scale = contract * echoScale * CGFloat(pow(0.5, t))
+                    return CGPoint(x: center.x + cos(CGFloat(angle)) * radiiX * scale, y: center.y + sin(CGFloat(angle)) * radiiY * scale)
                 }
                 for step in 0..<steps {
                     let t0 = Double(step) / Double(steps)
