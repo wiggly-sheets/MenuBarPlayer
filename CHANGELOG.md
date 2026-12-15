@@ -48,6 +48,7 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Fixed
 
+- Orbit now fills its wider footprint as an ellipse so it actually renders larger in the menu bar.
 - Orbit fills more of the menu bar with longer, thicker solar flares.
 - Settings > Sources is now grouped into headed sections per source, and the priority list shows every source without clipping.
 - Pulsar contours now travel and undulate with the music instead of holding a fixed shape.

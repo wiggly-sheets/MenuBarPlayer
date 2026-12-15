@@ -94,27 +94,38 @@ struct VisualizerView: View {
             }
             context.stroke(path, with: .color(tint), lineWidth: 1.5)
         case .orbit:
-            // Plain ring turning in place: bold arcs ride a faint full
-            // circle, arc length follows each band's level.
+            // Wide ellipse ring turning in place: bold arcs ride a faint
+            // full ellipse, arc length follows each band's level, flares
+            // jut outward. Ellipse fills the wide footprint so the ring
+            // actually renders larger instead of a height-capped circle.
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let maxRadius = min(size.width, size.height) / 2 - 1
-            let ringRadius = maxRadius * 0.60
+            let rx = size.width / 2 - 1
+            let ry = size.height / 2 - 0.5
+            let ringScale: CGFloat = 0.62
+            let ringRX = rx * ringScale
+            let ringRY = ry * ringScale
             let segments = barCount * 3
             let rotation = date.timeIntervalSinceReferenceDate * 0.9
-            let baseRing = Path(ellipseIn: CGRect(x: center.x - ringRadius, y: center.y - ringRadius, width: ringRadius * 2, height: ringRadius * 2))
+            let baseRing = Path(ellipseIn: CGRect(x: center.x - ringRX, y: center.y - ringRY, width: ringRX * 2, height: ringRY * 2))
             context.stroke(baseRing, with: .color(tint.opacity(0.25)), lineWidth: 1.5)
             for segment in 0..<segments {
                 let fraction = Double(segment) / Double(segments)
                 let index = min(barCount - 1, Int(fraction * Double(barCount)))
                 let start = rotation + fraction * Double.pi * 2
                 let sweep = (Double.pi * 2 / Double(segments)) * (0.3 + 0.7 * Double(levels[index]))
-                let arc = Path { path in path.addArc(center: center, radius: ringRadius, startAngle: .radians(start), endAngle: .radians(start + sweep), clockwise: false) }
+                let arc = Path { path in
+                    let steps = 8
+                    for step in 0...steps {
+                        let angle = start + sweep * Double(step) / Double(steps)
+                        let point = CGPoint(x: center.x + CGFloat(cos(angle)) * ringRX, y: center.y + CGFloat(sin(angle)) * ringRY)
+                        if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                }
                 context.stroke(arc, with: .color(tint), lineWidth: 3)
                 let flareAngle = start + sweep / 2
-                let flareLength = (maxRadius - ringRadius) * (0.05 + 1.30 * Double(levels[index]))
-                let flareInner = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * ringRadius, y: center.y + CGFloat(sin(flareAngle)) * ringRadius)
-                let flareOuterRadius = min(ringRadius + flareLength, maxRadius)
-                let flareOuter = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * flareOuterRadius, y: center.y + CGFloat(sin(flareAngle)) * flareOuterRadius)
+                let flareScale = min(1.0, ringScale + (1 - ringScale) * (0.05 + 1.30 * Double(levels[index])))
+                let flareInner = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * ringRX, y: center.y + CGFloat(sin(flareAngle)) * ringRY)
+                let flareOuter = CGPoint(x: center.x + CGFloat(cos(flareAngle)) * rx * CGFloat(flareScale), y: center.y + CGFloat(sin(flareAngle)) * ry * CGFloat(flareScale))
                 var flare = Path()
                 flare.move(to: flareInner)
                 flare.addLine(to: flareOuter)
