@@ -348,16 +348,26 @@ struct PopoverView: View {
             Canvas { ctx, size in
                 let fraction = CGFloat(min(1, max(0, shown / max(duration, 0.01))))
                 if settings.seekBarStyle == .blocks {
-                    let n = max(1, peaks.count)
-                    let slot = size.width / CGFloat(n)
+                    let n = max(2, peaks.count)
                     let midY = size.height / 2
-                    ctx.fill(Path(CGRect(x: 0, y: midY - 0.5, width: size.width, height: 1)), with: .color(Color.secondary.opacity(0.5)))
+                    let half = size.height / 2 - 1
+                    var upper: [CGPoint] = []
+                    upper.reserveCapacity(n)
                     for i in 0..<n {
-                        let h = max(1, CGFloat(displayPeaks[i]) * (size.height - 2))
-                        let rect = CGRect(x: CGFloat(i) * slot + slot * 0.14, y: (size.height - h) / 2, width: max(1, slot * 0.72), height: h)
-                        let played = (CGFloat(i) + 0.5) / CGFloat(n) <= fraction
-                        ctx.fill(Path(rect), with: .color(played ? settings.accentColor : Color.secondary.opacity(0.35)))
+                        let x = (CGFloat(i) + 0.5) / CGFloat(n) * size.width
+                        let h = max(0.75, CGFloat(displayPeaks[i]) * half)
+                        upper.append(CGPoint(x: x, y: midY - h))
                     }
+                    let shape = Path { path in
+                        path.move(to: CGPoint(x: 0, y: midY))
+                        for point in upper { path.addLine(to: point) }
+                        path.addLine(to: CGPoint(x: size.width, y: midY))
+                        for point in upper.reversed() { path.addLine(to: CGPoint(x: point.x, y: size.height - point.y)) }
+                        path.closeSubpath()
+                    }
+                    ctx.fill(shape, with: .color(Color.secondary.opacity(0.35)))
+                    ctx.clip(to: Path(CGRect(x: 0, y: 0, width: size.width * fraction, height: size.height)))
+                    ctx.fill(shape, with: .color(settings.accentColor))
                 } else {
                     let n = max(2, peaks.count)
                     func smoothed(_ i: Int) -> CGFloat {
