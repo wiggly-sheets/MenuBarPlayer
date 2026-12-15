@@ -184,12 +184,21 @@ struct PopoverView: View {
                 volumeResolved = true
                 analyzer.notePlayback(trackKey: coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? "", position: coordinator.state.position, duration: coordinator.state.track?.duration)
                 analyzer.preparePrecompute(trackKey: coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? "", path: coordinator.state.track?.localPath)
+                if dragState.seekHold != nil, Date() > dragState.seekHoldUntil {
+                    dragState.seekHold = nil
+                    resetAnchor()
+                }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
         .onAppear { resetAnchor(); coordinator.refreshQueueProbe() }
         .onChange(of: coordinator.state.track.map { "\($0.title)|\($0.artist)|\($0.duration ?? -1)" } ?? "") { _, _ in resetAnchor() }
-        .onChange(of: coordinator.state.position) { _, newPos in resyncAnchor(to: newPos) }
+        .onChange(of: coordinator.state.position) { _, newPos in
+            resyncAnchor(to: newPos)
+            if let hold = dragState.seekHold, abs(newPos - hold) <= 1.5 {
+                dragState.seekHold = nil
+            }
+        }
         .onChange(of: coordinator.state.isPlaying) { _, _ in resetAnchor() }
     }
 
@@ -308,7 +317,7 @@ struct PopoverView: View {
         let seekable = coordinator.canSeek
         return TimelineView(.periodic(from: .now, by: 0.25)) { context in
             let predicted = anchorPos + (coordinator.state.isPlaying ? context.date.timeIntervalSince(anchorDate) : 0)
-            let shown = dragState.seek ?? seekValue ?? min(max(predicted, 0), duration)
+            let shown = dragState.seek ?? dragState.seekHold ?? seekValue ?? min(max(predicted, 0), duration)
             VStack(spacing: 2) {
                 Group {
                     if settings.seekBarStyle == .flat {
@@ -321,7 +330,9 @@ struct PopoverView: View {
                         ) { editing in
                             if !editing, coordinator.canSeek, let value = seekValue {
                                 coordinator.send(.seek(value))
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { seekValue = nil }
+                                dragState.seekHold = value
+                                dragState.seekHoldUntil = Date().addingTimeInterval(4)
+                                seekValue = nil
                             }
                         }
                     } else {
@@ -417,7 +428,9 @@ struct PopoverView: View {
                     .onEnded { _ in
                         if coordinator.canSeek, let value = seekValue {
                             coordinator.send(.seek(value))
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { seekValue = nil }
+                            dragState.seekHold = value
+                            dragState.seekHoldUntil = Date().addingTimeInterval(4)
+                            seekValue = nil
                         }
                     }
             )

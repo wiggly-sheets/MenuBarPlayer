@@ -77,6 +77,11 @@ final class PopoverContainerView: NSView {
     /// system volume matches it (or the hold expires).
     @Published var settledVolume: Double?
     @Published var seek: Double?
+    /// Dropped seek target, displayed until the source position
+    /// confirms it (or the hold expires) so the thumb does not
+    /// bounce back to the old position while waiting.
+    @Published var seekHold: Double?
+    var seekHoldUntil = Date.distantPast
     var preMute: Double?
     var volumeHoldUntil = Date.distantPast
 }
@@ -652,6 +657,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if case .seek = activePopoverDrag, let seek = pendingSeek {
             coordinator.send(.seek(seek))
+            dragState.seekHold = seek
+            dragState.seekHoldUntil = Date().addingTimeInterval(4)
         }
         activePopoverDrag = nil
         pendingSeek = nil
