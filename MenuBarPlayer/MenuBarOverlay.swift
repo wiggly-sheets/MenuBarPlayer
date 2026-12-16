@@ -1,44 +1,6 @@
 import AppKit
 import QuartzCore
 
-/// Mission Control and Exposé draw a full-screen WindowManager shield at
-/// layer 19. The menu bar overlay is a separate window, so hide it while the
-/// shield is up instead of copying it into every Space thumbnail.
-enum MissionControlGuard {
-    static func isActive() -> Bool {
-        let windows = CGWindowListCopyWindowInfo(
-            [.optionOnScreenOnly, .excludeDesktopElements],
-            kCGNullWindowID
-        ) as? [[String: Any]] ?? []
-        return isActive(windows: windows)
-    }
-
-    static func isActive(
-        windows: [[String: Any]],
-        screenSizes: [CGSize]? = nil,
-        isWindowManager: (pid_t) -> Bool = {
-            NSRunningApplication(processIdentifier: $0)?.bundleIdentifier == "com.apple.WindowManager"
-        }
-    ) -> Bool {
-        let sizes = screenSizes ?? NSScreen.screens.map(\.frame.size)
-        for window in windows {
-            guard let layer = window[kCGWindowLayer as String] as? Int, layer == 19,
-                  let owner = window[kCGWindowOwnerPID as String] as? Int,
-                  isWindowManager(pid_t(owner)),
-                  let rawBounds = window[kCGWindowBounds as String] as? [String: Any],
-                  let bounds = CGRect(dictionaryRepresentation: rawBounds as CFDictionary) else {
-                continue
-            }
-            if sizes.contains(where: {
-                bounds.width >= $0.width * 0.5 && bounds.height >= $0.height * 0.5
-            }) {
-                return true
-            }
-        }
-        return false
-    }
-}
-
 enum VisualizerGeometry {
     static func barWidth(style: VisualizerStyle, height: CGFloat) -> CGFloat {
         style == .retro ? max(2.5, height * 0.16) : 2.5
@@ -579,90 +541,19 @@ enum MenuBarTypography {
     }
 }
 
-final class OverlayHostView: NSView {
-    var onAppearanceChange: (() -> Void)?
-    var onMouseDown: (() -> Void)?
-    var onScrollWheel: ((NSEvent) -> Void)?
-    var onMouseEntered: (() -> Void)?
-    var onMouseExited: (() -> Void)?
-    private var trackingArea: NSTrackingArea?
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseDown(with event: NSEvent) { onMouseDown?() }
-    override func scrollWheel(with event: NSEvent) { onScrollWheel?(event) }
-    override func mouseEntered(with event: NSEvent) { onMouseEntered?() }
-    override func mouseExited(with event: NSEvent) { onMouseExited?() }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        onAppearanceChange?()
-    }
-}
-
 @MainActor
 final class MenuBarOverlayController {
-    let host = OverlayHostView()
-    let visualizerView = VisualizerOverlayView()
-    let marqueeView = MarqueeOverlayView()
-    private let overlayWindow: NSWindow
+    private let visualizerView = VisualizerOverlayView()
+    private let marqueeView = MarqueeOverlayView()
 
     init() {
-        overlayWindow = NSWindow(
-            contentRect: .zero,
-            styleMask: .borderless,
-            backing: .buffered,
-            defer: false
-        )
-        overlayWindow.isOpaque = false
-        overlayWindow.backgroundColor = .clear
-        overlayWindow.hasShadow = false
-        overlayWindow.ignoresMouseEvents = false
-        overlayWindow.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
-        overlayWindow.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        overlayWindow.isReleasedWhenClosed = false
-        host.wantsLayer = true
-        host.autoresizingMask = [.width, .height]
-        host.addSubview(visualizerView)
-        host.addSubview(marqueeView)
-        overlayWindow.contentView = host
         visualizerView.isHidden = true
         marqueeView.isHidden = true
-        host.onAppearanceChange = { [weak self] in
-            Task { @MainActor in self?.onAppearanceChange?() }
-        }
     }
 
-    var onAppearanceChange: (() -> Void)?
-
-    func present(frame: CGRect?) {
-        guard let frame, frame.width > 0, frame.height > 0 else {
-            if overlayWindow.isVisible { overlayWindow.orderOut(nil) }
-            return
-        }
-        if overlayWindow.frame != frame {
-            overlayWindow.setFrame(frame, display: false)
-        }
-        if !overlayWindow.isVisible {
-            overlayWindow.orderFrontRegardless()
-        }
-    }
-
-    func updateHostFrame(_ frame: CGRect) {
-        if host.frame != frame { host.frame = frame }
+    func attach(to view: NSView) {
+        view.addSubview(visualizerView)
+        view.addSubview(marqueeView)
     }
 
     func updateVisualizer(

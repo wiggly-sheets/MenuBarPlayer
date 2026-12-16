@@ -12,11 +12,16 @@ import SwiftUI
 final class StatusHostingView<Content: View>: NSHostingView<Content> {
     var onMouseDown: ((NSEvent) -> Void)?
     var onScrollWheel: ((NSEvent) -> Void)?
+    var onAppearanceChange: (() -> Void)?
     override func mouseDown(with event: NSEvent) {
         onMouseDown?(event)
     }
     override func scrollWheel(with event: NSEvent) {
         onScrollWheel?(event)
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onAppearanceChange?()
     }
 }
 
@@ -95,9 +100,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var hostingView: NSView?
     private let menuBarOverlays = MenuBarOverlayController()
-    private var overlayObservers: [NSObjectProtocol] = []
-    private var missionControlTimer: Timer?
-    private var overlayHiddenForMissionControl = false
     private var popover: NSPopover?
     private var cancellables: Set<AnyCancellable> = []
     private var currentMPDConfig = ""
@@ -189,7 +191,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         for id in SourceID.allCases { coordinator.detach(id) }
-        missionControlTimer?.invalidate()
         analyzer.stop()
         sleepTimer?.invalidate()
         popoverHotKey.shutdown()
@@ -202,10 +203,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.keyMonitor = nil
         }
         removeOutsideClickMonitors()
-        for observer in overlayObservers {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        overlayObservers = []
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -258,25 +255,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         button.addSubview(hosting)
         hostingView = hosting
-        menuBarOverlays.onAppearanceChange = { [weak self] in
+        hosting.onAppearanceChange = { [weak self] in
             Task { @MainActor in self?.updateMenuBarOverlays() }
         }
-        menuBarOverlays.host.menu = hosting.menu
-        menuBarOverlays.host.onMouseDown = { [weak self, weak hosting] in
-            guard let hosting, let window = hosting.window else { return }
-            let windowPoint = window.convertFromScreen(NSRect(origin: NSEvent.mouseLocation, size: .zero)).origin
-            let point = hosting.convert(windowPoint, from: nil)
-            let height = hosting.bounds.height
-            Task { @MainActor in self?.handleStatusMouseDown(point: point, height: height) }
-        }
-        menuBarOverlays.host.onScrollWheel = { [weak self] event in
-            self?.handleStatusScrollWheel(event)
-        }
-        menuBarOverlays.host.onMouseEntered = { [weak self] in self?.scheduleHoverPanel() }
-        menuBarOverlays.host.onMouseExited = { [weak self] in self?.hideHoverPanel() }
-        DispatchQueue.main.async { [weak self] in
-            Task { @MainActor in self?.observeOverlayWindow() }
-        }
+        menuBarOverlays.attach(to: button)
         let owner = HoverTrackingOwner()
         owner.onEntered = { [weak self] in self?.scheduleHoverPanel() }
         owner.onExited = { [weak self] in self?.hideHoverPanel() }
@@ -288,24 +270,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             userInfo: nil
         ))
         statusItem.isVisible = true
-    }
-
-    private func observeOverlayWindow() {
-        for observer in overlayObservers {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        overlayObservers = []
-        let center = NotificationCenter.default
-        if let window = statusItem?.button?.window {
-            for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
-                overlayObservers.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    Task { @MainActor in self?.updateMenuBarOverlays() }
-                })
-            }
-        }
-        overlayObservers.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.updateMenuBarOverlays() }
-        })
     }
 
     private func refreshWidth() {
@@ -333,14 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateMenuBarOverlays() {
         guard let button = statusItem?.button, let hostingView else { return }
         let hostFrame = hostingView.frame
-        let visible = statusItem.isVisible
-        let windowFrame: CGRect? = visible
-            ? button.window.map { $0.convertToScreen(button.convert(button.bounds, to: nil)) }
-            : nil
-        if let windowFrame {
-            menuBarOverlays.updateHostFrame(CGRect(origin: .zero, size: windowFrame.size))
-        }
-        let canShow = windowFrame != nil
+        let canShow = statusItem.isVisible
         let playing = coordinator.state.isPlaying
         let paused = !playing
         let appIconPaused = settings.pausedMenuBarDisplay == .appIcon && paused
@@ -358,12 +315,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if canShow, !appIconPaused, settings.menuBarVisualizer, let rect = controlFrames["visualizer"] {
             visualizerFrame = statusRectToButton(rect, hostingFrame: hostFrame)
         }
-        let titleSlotAvailable = canShow && !appIconPaused && settings.showTitle && settings.marquee
-            && coordinator.state.track != nil && controlFrames["title"] != nil
-        updateMissionControlPoll(needsPoll: visualizerFrame != nil || titleSlotAvailable)
-        if overlayHiddenForMissionControl {
-            visualizerFrame = nil
-        }
         menuBarOverlays.updateVisualizer(
             frame: visualizerFrame,
             style: settings.menuBarVisualizerStyle,
@@ -378,7 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         var titleFrame: CGRect?
         var titleText: String?
-        if titleSlotAvailable, !overlayHiddenForMissionControl,
+        if canShow, !appIconPaused, settings.showTitle, settings.marquee,
            let track = coordinator.state.track, let rect = controlFrames["title"] {
             let text = track.menuBarText(
                 songTitle: settings.showSongTitle,
@@ -398,32 +349,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             dimmed: dimmed,
             reduceMotion: reduceMotion
         )
-        menuBarOverlays.present(frame: (visualizerFrame != nil || titleFrame != nil) ? windowFrame : nil)
-    }
-
-    private func updateMissionControlPoll(needsPoll: Bool) {
-        if needsPoll, missionControlTimer == nil {
-            let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.pollMissionControl() }
-            }
-            timer.tolerance = 0.05
-            RunLoop.main.add(timer, forMode: .common)
-            missionControlTimer = timer
-        } else if !needsPoll, let missionControlTimer {
-            missionControlTimer.invalidate()
-            self.missionControlTimer = nil
-            if overlayHiddenForMissionControl {
-                overlayHiddenForMissionControl = false
-            }
-        }
-    }
-
-    private func pollMissionControl() {
-        let active = MissionControlGuard.isActive()
-        guard active != overlayHiddenForMissionControl else { return }
-        overlayHiddenForMissionControl = active
-        updateMenuBarOverlays()
-        updateSpectrumGate()
     }
 
     private func togglePopover() {
@@ -1782,7 +1707,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateSpectrumGate() {
-        let menuBarVisible = statusItem?.isVisible == true && !overlayHiddenForMissionControl
+        let menuBarVisible = statusItem?.isVisible == true
         let popoverVisible = popover?.isShown == true
         let shouldRun = coordinator.state.isPlaying
             && ((settings.menuBarVisualizer && menuBarVisible) || (settings.popoverVisualizer && popoverVisible))
