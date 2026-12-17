@@ -12,14 +12,15 @@ enum SpectrumBands {
         let binWidth = sampleRate / Double(magnitudes.count * 2)
         let low = 50.0
         let high = min(12000.0, sampleRate / 2 - 100)
+        guard high > low else { return Array(repeating: 0, count: count) }
         var bands: [Float] = []
         bands.reserveCapacity(count)
         for index in 0..<count {
             func edge(_ fraction: Double) -> Double {
                 low * pow(high / low, fraction)
             }
-            let startBin = max(1, Int(edge(Double(index) / Double(count)) / binWidth))
-            let endBin = min(magnitudes.count - 1, max(startBin + 1, Int(edge(Double(index + 1) / Double(count)) / binWidth)))
+            let startBin = min(magnitudes.count - 1, max(1, Int(floor(edge(Double(index) / Double(count)) / binWidth))))
+            let endBin = min(magnitudes.count, max(startBin + 1, Int(floor(edge(Double(index + 1) / Double(count)) / binWidth)) + 1))
             var peak: Float = 0
             for bin in startBin..<endBin {
                 peak = max(peak, magnitudes[bin])
@@ -55,10 +56,6 @@ enum WaveformBuckets {
         return updated
     }
 
-    /// Peak per bucket decoded from a local audio file. Samples a short
-    /// slice near each bucket start instead of reading the whole file,
-    /// so long tracks stay cheap. Nil when the file cannot be decoded
-    /// or yields no audio above silence.
     /// Resolves a source-supplied path hint to a real local file.
     /// Absolute paths that exist win; relative and basename hints are
     /// tried under configured music roots, mounted volumes, and home
@@ -256,34 +253,46 @@ enum WaveformBuckets {
         decodePeaks(path: path, isCancelled: { false })
     }
 
-    static func decodePeaks(path: String, isCancelled: () -> Bool) -> [Float]? {
-        guard !isCancelled(), let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)), file.length > 0 else { return nil }
+    /// Peak per bucket decoded from a local audio file. Reads every frame
+    /// so peaks inside a bucket are not missed. Nil when the file cannot be
+    /// decoded or yields no audio above silence.
+    static func decodePeaks(path: String, count: Int = WaveformBuckets.count, isCancelled: () -> Bool) -> [Float]? {
+        guard count > 0, !isCancelled(),
+              let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)),
+              file.length > 0 else { return nil }
         let total = Int(file.length)
-        let framesPerBucket = max(1, total / count)
-        let readFrames = min(8192, framesPerBucket)
-        var peaks: [Float] = []
-        peaks.reserveCapacity(count)
-        for bucket in 0..<count {
+        let framesPerBucket = max(1, Int(ceil(Double(total) / Double(count))))
+        let bufferFrames = 8192
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(bufferFrames)) else { return nil }
+        var peaks = Array(repeating: Float(0), count: count)
+        var frameOffset = 0
+        while frameOffset < total {
             if isCancelled() { return nil }
-            let start = bucket * framesPerBucket
-            guard start < total,
-                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(readFrames)) else {
-                peaks.append(0)
-                continue
+            let requested = AVAudioFrameCount(min(bufferFrames, total - frameOffset))
+            do {
+                try file.read(into: buffer, frameCount: requested)
+            } catch {
+                return nil
             }
-            file.framePosition = AVAudioFramePosition(start)
-            do { try file.read(into: buffer) } catch { peaks.append(0); continue }
-            guard buffer.frameLength > 0, let channelData = buffer.floatChannelData else { peaks.append(0); continue }
-            var peak: Float = 0
             let frames = Int(buffer.frameLength)
-            for channel in 0..<Int(buffer.format.channelCount) {
+            guard frames > 0, let channelData = buffer.floatChannelData else { break }
+            let channels = Int(buffer.format.channelCount)
+            for channel in 0..<channels {
                 let samples = channelData[channel]
-                for i in 0..<frames {
-                    let value = abs(samples[i])
-                    if value > peak { peak = value }
+                var i = 0
+                while i < frames {
+                    let bucket = min(count - 1, (frameOffset + i) / framesPerBucket)
+                    let end = min(frames, (bucket + 1) * framesPerBucket - frameOffset)
+                    var peak = peaks[bucket]
+                    while i < end {
+                        let value = abs(samples[i])
+                        if value > peak { peak = value }
+                        i += 1
+                    }
+                    peaks[bucket] = min(peak, 1)
                 }
             }
-            peaks.append(min(peak, 1))
+            frameOffset += frames
         }
         return peaks.contains { $0 > 0 } ? peaks : nil
     }
@@ -520,9 +529,9 @@ final class SpectrumAnalyzer: ObservableObject {
     private var deviceListenerBlock: AudioObjectPropertyListenerBlock?
     private var drainTimer: Timer?
     private var sampleRate: Double = 48000
-    private let fftSize = 1024
-    private static let hannWindow: [Float] = (0..<1024).map {
-        Float(0.5 - 0.5 * cos(2 * Double.pi * Double($0) / 1023))
+    private static let fftSize = 2048
+    private static let hannWindow: [Float] = (0..<fftSize).map {
+        Float(0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(fftSize - 1)))
     }
 
 
@@ -762,26 +771,32 @@ final class SpectrumAnalyzer: ObservableObject {
             let updated = WaveformBuckets.recording(peaks: waveform, position: waveformPosition, duration: duration, peak: peak)
             if updated != waveform { waveform = updated }
         }
-        guard snapshot.count >= 256 else {
+        guard let target = Self.analyze(samples: snapshot, sampleRate: sampleRate, bandCount: display.bands.count) else {
             decay()
             return
         }
+        smooth(toward: target)
+    }
 
-        var input = Array(snapshot.suffix(fftSize))
-        if input.count < fftSize {
-            input += Array(repeating: 0, count: fftSize - input.count)
+    /// Windowed FFT bands from the latest samples, normalized so a
+    /// full-scale sine maps to a full bar.
+    static func analyze(samples: [Float], sampleRate: Double, bandCount: Int) -> [Float]? {
+        guard samples.count >= 256 else { return nil }
+        var input = Array(samples.suffix(Self.fftSize))
+        if input.count < Self.fftSize {
+            input += Array(repeating: 0, count: Self.fftSize - input.count)
         }
         for index in input.indices {
             input[index] *= Self.hannWindow[index]
         }
-
-        let magnitudes = Self.fftMagnitudes(input)
-        let target = SpectrumBands.map(magnitudes: magnitudes, sampleRate: sampleRate, count: display.bands.count)
-        smooth(toward: target)
+        let gain = Self.hannWindow.reduce(0, +) / Float(Self.fftSize)
+        let magnitudes = Self.fftMagnitudes(input).map { gain > 0 ? $0 / gain : $0 }
+        return SpectrumBands.map(magnitudes: magnitudes, sampleRate: sampleRate, count: bandCount)
     }
 
-    /// Iterative radix-2 FFT magnitudes. 1024 points every 50 ms costs
-    /// nothing next to the audio stack and keeps this file free of
+    /// Iterative radix-2 single-sided amplitude FFT, so an unwindowed
+    /// full-scale sine has magnitude 1 at its bin. 2048 points every 50 ms
+    /// costs nothing next to the audio stack and keeps this file free of
     /// Accelerate signature roulette.
     nonisolated static func fftMagnitudes(_ input: [Float]) -> [Float] {
         let n = input.count
@@ -832,7 +847,7 @@ final class SpectrumAnalyzer: ObservableObject {
 
         var magnitudes = [Float](repeating: 0, count: n / 2)
         for index in magnitudes.indices {
-            magnitudes[index] = hypot(re[index], im[index]) / Float(n)
+            magnitudes[index] = 2 * hypot(re[index], im[index]) / Float(n)
         }
         return magnitudes
     }

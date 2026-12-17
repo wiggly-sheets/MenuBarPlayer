@@ -21,6 +21,19 @@ enum VisualizerGeometry {
         default: return CGFloat(barCount) * barWidth + CGFloat(max(0, barCount - 1)) * 2
         }
     }
+
+    /// Linearly samples spectrum bands across the bar positions.
+    static func sample(_ bands: [Float], index: Int, count: Int) -> CGFloat? {
+        guard !bands.isEmpty, count > 0, index >= 0, index < count else { return nil }
+        guard count > 1 else { return CGFloat(bands.max() ?? 0) }
+        let position = Double(index) * Double(bands.count - 1) / Double(count - 1)
+        let lowerIndex = Int(position.rounded(.down))
+        let upperIndex = min(bands.count - 1, lowerIndex + 1)
+        let blend = CGFloat(position - Double(lowerIndex))
+        let lower = CGFloat(bands[lowerIndex])
+        let upper = CGFloat(bands[upperIndex])
+        return lower + (upper - lower) * blend
+    }
 }
 
 /// Draws the menu bar visualizer into a small bitmap outside SwiftUI.
@@ -182,12 +195,17 @@ final class MenuBarVisualizerPainter {
                 }
             }
         case .scope:
-            let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
-            let scale = 0.72 + 0.28 * Double(avg)
+            let half = max(1, levels.count / 2)
+            let low = levels.prefix(half)
+            let high = levels.suffix(half)
+            let lowAvg = low.isEmpty ? 0.3 : low.reduce(0, +) / CGFloat(low.count)
+            let highAvg = high.isEmpty ? lowAvg : high.reduce(0, +) / CGFloat(high.count)
+            let scaleX = 0.55 + 0.45 * Double(lowAvg)
+            let scaleY = 0.55 + 0.45 * Double(highAvg)
             let fx = 3.0
             let fy = 2.0
-            let ampX = Double(size.width / 2 - 1) * scale
-            let ampY = Double(size.height / 2 - 1) * scale
+            let ampX = Double(size.width / 2 - 1) * scaleX
+            let ampY = Double(size.height / 2 - 1) * scaleY
             let phase = date.timeIntervalSinceReferenceDate * 0.9
             let path = CGMutablePath()
             let steps = 160
@@ -266,7 +284,7 @@ final class MenuBarVisualizerPainter {
             let now = date.timeIntervalSinceReferenceDate
             let glow = NSColor(srgbRed: 0.85, green: 1.0, blue: 0.45, alpha: 1)
             for fly in 0..<24 {
-                let level = CGFloat(bands.isEmpty ? 0.3 : bands[fly % bands.count])
+                let level = levels.isEmpty ? 0.3 : levels[fly % levels.count]
                 let driftAmp = 0.03 + 0.07 * Double(level)
                 let x = size.width * CGFloat(hash01(fly * 17 + 11) + sin(now * (0.3 + hash01(fly)) + Double(fly) * 3.7) * driftAmp)
                 let y = size.height * CGFloat(0.15 + 0.7 * hash01(fly * 23 + 7) + sin(now * (0.4 + hash01(fly + 40)) + Double(fly) * 5.1) * driftAmp * 0.6)
@@ -443,19 +461,21 @@ final class MenuBarVisualizerPainter {
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
             let beat = CGFloat(0.5 + 0.5 * cos(now * 0.5))
             let squash = 0.55 + 0.45 * beat
-            let radius = (min(size.width, size.height) / 2 - 1) * CGFloat(1 + 0.08 * Double(avg))
+            let radiiX = (size.width / 2 - 1) * CGFloat(1 + 0.08 * Double(avg))
+            let radiiY = (size.height / 2 - 1) * CGFloat(1 + 0.08 * Double(avg))
             let rings = max(8, min(22, Int(size.height / 1.1)))
             for ring in 0..<rings {
                 let flow = (Double(ring) / Double(rings) + now * 0.045).truncatingRemainder(dividingBy: 1)
                 let y = -1 + 2 * flow
                 let profile = sqrt(max(0, 1 - y * y))
                 let widen = 1 + 0.18 * (1 - Double(beat)) * (1 - y * y)
-                let ringRadius = radius * CGFloat(profile) * CGFloat(widen)
-                if ringRadius < 0.8 { continue }
-                let cy = center.y + CGFloat(y) * radius * squash
+                let ringRadiusX = radiiX * CGFloat(profile) * CGFloat(widen)
+                let ringRadiusY = radiiY * CGFloat(profile) * 0.42
+                if ringRadiusX < 0.8 { continue }
+                let cy = center.y + CGFloat(y) * radiiY * squash
                 let hue = (flow * 0.85 + now * 0.03).truncatingRemainder(dividingBy: 1)
                 let color = NSColor(calibratedHue: CGFloat(hue), saturation: 0.75, brightness: 0.9, alpha: 1)
-                let rect = CGRect(x: center.x - ringRadius, y: cy - ringRadius * 0.42, width: ringRadius * 2, height: ringRadius * 0.84)
+                let rect = CGRect(x: center.x - ringRadiusX, y: cy - ringRadiusY, width: ringRadiusX * 2, height: ringRadiusY * 2)
                 stroke(CGPath(ellipseIn: rect, transform: nil), color, width: 0.9, in: ctx)
             }
         }
@@ -503,12 +523,8 @@ final class MenuBarVisualizerPainter {
     }
 
     private func level(_ index: Int, date: Date, bands: [Float], playing: Bool) -> CGFloat {
-        if !bands.isEmpty, barCount > 1 {
-            let position = Double(index) * Double(bands.count - 1) / Double(barCount - 1)
-            let lower = bands[Int(position.rounded(.down))]
-            let upper = bands[min(bands.count - 1, Int(position.rounded(.up)))]
-            let value = position.truncatingRemainder(dividingBy: 1) == 0 ? lower : (lower + upper) / 2
-            return min(1, max(0.08, CGFloat(value)))
+        if let value = VisualizerGeometry.sample(bands, index: index, count: barCount) {
+            return min(1, max(0.08, value))
         }
         guard playing else { return 0.18 }
         let phase = date.timeIntervalSinceReferenceDate

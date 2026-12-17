@@ -9,6 +9,11 @@ All notable changes to MenuBarPlayer are documented here.
 - Popover visualizer controls now sit in a matching Visualizer section with Style, Color and Custom color.
 - Popover accent now supports System, Album art or Custom color, and applies to shuffle/repeat controls too.
 
+### Fixed
+
+- Spectrum visualizers now normalize FFT amplitudes so full-scale audio fills the bands, use a higher-resolution transform, and interpolate bands smoothly across bars in both popover and menu bar. Scope now scales X and Y from low and high bands separately, and Orb fills its wide footprint.
+- Precomputed seek bar waveforms now scan every frame in each bucket, so peaks inside long tracks are no longer missed.
+
 ## [2.1.0] - 2026-12-15
 
 ### Added

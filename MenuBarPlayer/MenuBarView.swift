@@ -150,12 +150,17 @@ struct VisualizerView: View {
             }
         case .scope:
             // Lissajous oscilloscope: low bands steer X, high bands steer Y.
-            let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
-            let scale = 0.72 + 0.28 * Double(avg)
+            let half = max(1, levels.count / 2)
+            let low = levels.prefix(half)
+            let high = levels.suffix(half)
+            let lowAvg = low.isEmpty ? 0.3 : low.reduce(0, +) / CGFloat(low.count)
+            let highAvg = high.isEmpty ? lowAvg : high.reduce(0, +) / CGFloat(high.count)
+            let scaleX = 0.55 + 0.45 * Double(lowAvg)
+            let scaleY = 0.55 + 0.45 * Double(highAvg)
             let fx = 3.0
             let fy = 2.0
-            let ampX = Double(size.width / 2 - 1) * scale
-            let ampY = Double(size.height / 2 - 1) * scale
+            let ampX = Double(size.width / 2 - 1) * scaleX
+            let ampY = Double(size.height / 2 - 1) * scaleY
             let phase = date.timeIntervalSinceReferenceDate * 0.9
             let steps = 160
             let scopePath = Path { path in
@@ -415,19 +420,21 @@ struct VisualizerView: View {
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
             let beat = CGFloat(0.5 + 0.5 * cos(now * 0.5))
             let squash = 0.55 + 0.45 * beat
-            let radius = (min(size.width, size.height) / 2 - 1) * CGFloat(1 + 0.08 * Double(avg))
+            let radiiX = (size.width / 2 - 1) * CGFloat(1 + 0.08 * Double(avg))
+            let radiiY = (size.height / 2 - 1) * CGFloat(1 + 0.08 * Double(avg))
             let rings = max(8, min(22, Int(size.height / 1.1)))
             for ring in 0..<rings {
                 let flow = (Double(ring) / Double(rings) + now * 0.045).truncatingRemainder(dividingBy: 1)
                 let y = -1 + 2 * flow
                 let profile = sqrt(max(0, 1 - y * y))
                 let widen = 1 + 0.18 * (1 - Double(beat)) * (1 - y * y)
-                let ringRadius = radius * CGFloat(profile) * CGFloat(widen)
-                if ringRadius < 0.8 { continue }
-                let cy = center.y + CGFloat(y) * radius * squash
+                let ringRadiusX = radiiX * CGFloat(profile) * CGFloat(widen)
+                let ringRadiusY = radiiY * CGFloat(profile) * 0.42
+                if ringRadiusX < 0.8 { continue }
+                let cy = center.y + CGFloat(y) * radiiY * squash
                 let hue = (flow * 0.85 + now * 0.03).truncatingRemainder(dividingBy: 1)
                 let color = Color(hue: hue, saturation: 0.75, brightness: 0.9)
-                let rect = CGRect(x: center.x - ringRadius, y: cy - ringRadius * 0.42, width: ringRadius * 2, height: ringRadius * 0.84)
+                let rect = CGRect(x: center.x - ringRadiusX, y: cy - ringRadiusY, width: ringRadiusX * 2, height: ringRadiusY * 2)
                 context.stroke(Path(ellipseIn: rect), with: .color(color), lineWidth: 0.9)
             }
         }
@@ -481,12 +488,8 @@ struct VisualizerView: View {
     }
 
     private func level(_ index: Int, date: Date) -> CGFloat {
-        if !bands.isEmpty, barCount > 1 {
-            let position = Double(index) * Double(bands.count - 1) / Double(barCount - 1)
-            let lower = bands[Int(position.rounded(.down))]
-            let upper = bands[min(bands.count - 1, Int(position.rounded(.up)))]
-            let value = position.truncatingRemainder(dividingBy: 1) == 0 ? lower : (lower + upper) / 2
-            return min(1, max(0.08, CGFloat(value)))
+        if let value = VisualizerGeometry.sample(bands, index: index, count: barCount) {
+            return min(1, max(0.08, value))
         }
         guard playing else { return 0.18 }
         let phase = date.timeIntervalSinceReferenceDate

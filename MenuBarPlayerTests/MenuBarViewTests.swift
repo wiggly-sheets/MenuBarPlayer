@@ -2,6 +2,29 @@ import AppKit
 import Testing
 @testable import MenuBarPlayer
 
+@Suite("visualizer sampling")
+struct VisualizerSamplingTests {
+    @Test func samplesBandsLinearly() {
+        let two: [Float] = [0, 1]
+        let first = VisualizerGeometry.sample(two, index: 1, count: 4) ?? -1
+        let second = VisualizerGeometry.sample(two, index: 2, count: 4) ?? -1
+        #expect(abs(first - CGFloat(1.0 / 3.0)) < 0.001)
+        #expect(abs(second - CGFloat(2.0 / 3.0)) < 0.001)
+        var bands = Array(repeating: Float(0), count: 16)
+        bands[3] = 0.2
+        bands[4] = 0.6
+        let from16 = VisualizerGeometry.sample(bands, index: 1, count: 5) ?? -1
+        #expect(abs(from16 - 0.5) < 0.001)
+    }
+
+    @Test func singleBarUsesLoudestBandAndRejectsBadIndexes() {
+        let loudest = VisualizerGeometry.sample([0.1, 0.8, 0.2], index: 0, count: 1) ?? -1
+        #expect(abs(loudest - 0.8) < 0.001)
+        #expect(VisualizerGeometry.sample([], index: 0, count: 5) == nil)
+        #expect(VisualizerGeometry.sample([0.5], index: 5, count: 5) == nil)
+    }
+}
+
 @Suite("menu bar artwork")
 struct MenuBarViewTests {
     @Test func dimmedArtworkGrayscalesAndDims() {

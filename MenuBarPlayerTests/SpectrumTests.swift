@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 
@@ -24,6 +25,15 @@ struct SpectrumTests {
     @Test func badInputYieldsZeroBands() {
         #expect(SpectrumBands.map(magnitudes: [], sampleRate: 48000, count: 4) == [0, 0, 0, 0])
         #expect(SpectrumBands.map(magnitudes: [1], sampleRate: 0, count: 2) == [0, 0])
+        #expect(SpectrumBands.map(magnitudes: [1, 1], sampleRate: 100, count: 2) == [0, 0])
+    }
+
+    @Test func highestBandIncludesItsUpperEdgeBin() {
+        var magnitudes = Array(repeating: Float(0), count: 512)
+        // 8 kHz input: high edge 3.9 kHz lands in bin 499.
+        magnitudes[499] = 1.0
+        let bands = SpectrumBands.map(magnitudes: magnitudes, sampleRate: 8000, count: 16)
+        #expect(bands[15] > 0.99)
     }
 
     @Test func fftPeaksAtTheSineBin() {
@@ -37,7 +47,15 @@ struct SpectrumTests {
         #expect(magnitudes.count == n / 2)
         let peak = magnitudes.enumerated().max(by: { $0.element < $1.element })?.offset ?? -1
         #expect(peak == bin)
-        #expect(abs(magnitudes[bin] - 0.5) < 0.02)
+        #expect(abs(magnitudes[bin] - 1.0) < 0.02)
+    }
+
+    @Test @MainActor func fullScaleSineThroughAnalyzerMapsToFullBand() {
+        let n = 2048
+        let bin = 64
+        let samples = (0..<n).map { Float(sin(2 * Double.pi * Double(bin) * Double($0) / Double(n))) }
+        let bands = SpectrumAnalyzer.analyze(samples: samples, sampleRate: 48000, bandCount: 16)
+        #expect((bands?.max() ?? 0) > 0.99)
     }
 
     @Test func waveformBucketIndexClampsToRange() {
@@ -56,6 +74,45 @@ struct SpectrumTests {
         #expect(peaks[WaveformBuckets.count / 2] == 0.8)
         let unchanged = WaveformBuckets.recording(peaks: peaks, position: 10, duration: 0, peak: 1)
         #expect(unchanged == peaks)
+    }
+
+    @Test func decodePeaksScansEveryFrameInBucket() throws {
+        let rate = 8000.0
+        let bucketCount = 4
+        let framesPerBucket = 20_000
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("menubarplayer-peaks-" + UUID().uuidString + ".wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: rate,
+                AVNumberOfChannelsKey: 1,
+                AVLinearPCMBitDepthKey: 32,
+                AVLinearPCMIsFloatKey: true,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false,
+            ]
+            let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(framesPerBucket)) else {
+                Issue.record("could not create PCM buffer")
+                return
+            }
+            buffer.frameLength = AVAudioFrameCount(framesPerBucket)
+            let samples = try #require(buffer.floatChannelData?[0])
+            for bucket in 0..<bucketCount {
+                for i in 0..<framesPerBucket { samples[i] = 0 }
+                if bucket == 0 { samples[framesPerBucket - 1] = 0.75 }
+                if bucket == 1 { samples[framesPerBucket / 2] = 0.4 }
+                try file.write(from: buffer)
+            }
+        }
+        let peaks = try #require(WaveformBuckets.decodePeaks(path: url.path, count: bucketCount, isCancelled: { false }))
+        #expect(peaks.count == bucketCount)
+        #expect(abs(peaks[0] - 0.75) < 0.01)
+        #expect(abs(peaks[1] - 0.4) < 0.01)
+        #expect(peaks[2] == 0)
+        #expect(peaks[3] == 0)
     }
 
     @Test func resolveFileKeepsExistingAbsolutePath() {
