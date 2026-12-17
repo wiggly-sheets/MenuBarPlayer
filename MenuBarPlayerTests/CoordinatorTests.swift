@@ -702,4 +702,49 @@ struct CoordinatorArtworkTests {
         coordinator.ingest(paused, from: .mediaRemote)
         #expect(coordinator.canSend(.playPause))
     }
+
+    @Test func duplicateSourcesSwitchIndependently() {
+        let coordinator = Coordinator()
+        let remote = FakeSource(id: .mediaRemote)
+        let plex = FakeSource(id: .plexamp)
+        coordinator.attach(remote)
+        coordinator.attach(plex)
+        #expect(coordinator.isAttached(.mediaRemote))
+        #expect(coordinator.isAttached(.plexamp))
+
+        var remoteState = state("Same", .playing, at: 10)
+        remoteState.position = 30
+        remoteState.supportsSeek = false
+        remoteState.shuffle = nil
+        remoteState.repeatMode = nil
+        remoteState.sourceBundleIdentifier = "tv.plex.plexamp"
+        var plexState = state("Same", .playing, at: 20)
+        plexState.position = 31
+        plexState.supportsSeek = true
+        plexState.shuffle = true
+        plexState.repeatMode = .all
+        plexState.sourceBundleIdentifier = "tv.plex.plexamp"
+        plexState.track?.localPath = "plex-stream"
+        remote.onUpdate?(remoteState)
+        plex.onUpdate?(plexState)
+
+        coordinator.setPreferredSource(.mediaRemote)
+        #expect(coordinator.activeSource == .mediaRemote)
+        #expect(coordinator.state.position == 30)
+        #expect(coordinator.state.supportsSeek == false)
+        #expect(coordinator.state.shuffle == nil)
+        #expect(coordinator.state.repeatMode == nil)
+
+        coordinator.setPreferredSource(.plexamp)
+        #expect(coordinator.activeSource == .plexamp)
+        #expect(coordinator.state.position == 31)
+        #expect(coordinator.state.supportsSeek == true)
+        #expect(coordinator.state.shuffle == true)
+        #expect(coordinator.state.repeatMode == .all)
+        #expect(coordinator.state.track?.localPath == "plex-stream")
+
+        coordinator.setPreferredSource(nil)
+        #expect(coordinator.activeSource == .mediaRemote || coordinator.activeSource == .plexamp)
+    }
+
 }
