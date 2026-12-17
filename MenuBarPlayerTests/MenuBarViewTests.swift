@@ -17,6 +17,37 @@ struct VisualizerSamplingTests {
         #expect(abs(from16 - 0.5) < 0.001)
     }
 
+    @Test func scopeKeepsMiddleBarInLowHalf() {
+        let averages = VisualizerGeometry.scopeAverages([0.1, 0.1, 1, 0.1, 0.1])
+        #expect(abs(averages.low - 0.4) < 0.001)
+        #expect(abs(averages.high - 0.1) < 0.001)
+        let empty = VisualizerGeometry.scopeAverages([])
+        #expect(empty.low == 0.3 && empty.high == 0.3)
+    }
+
+    @Test func orbRingsStayInsideCanvasBounds() {
+        for width in [CGFloat(22), 54, 100] {
+            for height in [CGFloat(14), 30, 100] {
+                for average in [CGFloat(0), 1] {
+                    for y in [-1.0, -0.5, 0, 0.5, 1.0] {
+                        for beat in [CGFloat(0), 1] {
+                            let ring = VisualizerGeometry.orbRing(
+                                width: width, height: height, average: average,
+                                y: y, squash: 0.55 + 0.45 * beat, beat: beat
+                            )
+                            let maxX = width / 2 - 0.5
+                            let maxY = height / 2 - 0.5
+                            #expect(ring.radiusX >= 0 && ring.radiusX <= maxX + 0.001)
+                            #expect(ring.radiusY >= 0 && ring.radiusY <= maxY + 0.001)
+                            #expect(ring.offsetY + ring.radiusY <= maxY + 0.001)
+                            #expect(-ring.offsetY + ring.radiusY <= maxY + 0.001)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test func singleBarUsesLoudestBandAndRejectsBadIndexes() {
         let loudest = VisualizerGeometry.sample([0.1, 0.8, 0.2], index: 0, count: 1) ?? -1
         #expect(abs(loudest - 0.8) < 0.001)

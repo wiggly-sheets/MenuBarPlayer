@@ -22,6 +22,17 @@ struct SpectrumTests {
         #expect(loudest >= 0 && loudest <= 3)
     }
 
+    @Test func eachFrequencyBinLandsInOnlyOneBand() {
+        for bin in [2, 3, 4, 10, 50, 100, 200, 256] {
+            var magnitudes = Array(repeating: Float(0), count: 512)
+            magnitudes[bin] = 1.0
+            let bands = SpectrumBands.map(magnitudes: magnitudes, sampleRate: 48000, count: 16)
+            let loud = bands.filter { $0 > 0 }
+            #expect(loud.count == 1, "bin \(bin) leaked across bands")
+            #expect(loud.first ?? 0 > 0.99)
+        }
+    }
+
     @Test func badInputYieldsZeroBands() {
         #expect(SpectrumBands.map(magnitudes: [], sampleRate: 48000, count: 4) == [0, 0, 0, 0])
         #expect(SpectrumBands.map(magnitudes: [1], sampleRate: 0, count: 2) == [0, 0])
@@ -55,7 +66,18 @@ struct SpectrumTests {
         let bin = 64
         let samples = (0..<n).map { Float(sin(2 * Double.pi * Double(bin) * Double($0) / Double(n))) }
         let bands = SpectrumAnalyzer.analyze(samples: samples, sampleRate: 48000, bandCount: 16)
-        #expect((bands?.max() ?? 0) > 0.99)
+        let peak = bands?.enumerated().max(by: { $0.element < $1.element })
+        #expect(peak?.offset == 9)
+        #expect((peak?.element ?? 0) > 0.99)
+    }
+
+    @Test @MainActor func shortFullScaleSineNormalizesWithMatchingWindow() {
+        let n = 512
+        let samples = (0..<n).map { Float(sin(2 * Double.pi * 256 * Double($0) / 2048)) }
+        let bands = SpectrumAnalyzer.analyze(samples: samples, sampleRate: 48000, bandCount: 16)
+        let peak = bands?.enumerated().max(by: { $0.element < $1.element })
+        #expect(peak?.offset == 13)
+        #expect((peak?.element ?? 0) > 0.99)
     }
 
     @Test func waveformBucketIndexClampsToRange() {
@@ -113,6 +135,46 @@ struct SpectrumTests {
         #expect(abs(peaks[1] - 0.4) < 0.01)
         #expect(peaks[2] == 0)
         #expect(peaks[3] == 0)
+    }
+
+    @Test func decodePeaksMapsNondivisibleFramesAcrossAllChannels() throws {
+        let rate = 8000.0
+        let bucketCount = 4
+        let totalFrames = 5
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("menubarplayer-peaks-short-" + UUID().uuidString + ".wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: rate,
+                AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 32,
+                AVLinearPCMIsFloatKey: true,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false,
+            ]
+            let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(totalFrames)) else {
+                Issue.record("could not create PCM buffer")
+                return
+            }
+            buffer.frameLength = AVAudioFrameCount(totalFrames)
+            let channels = try #require(buffer.floatChannelData)
+            for channel in 0..<2 {
+                for i in 0..<totalFrames { channels[channel][i] = 0 }
+            }
+            channels[0][1] = 0.5
+            channels[1][4] = 0.8
+            try file.write(from: buffer)
+        }
+        let peaks = try #require(WaveformBuckets.decodePeaks(path: url.path, count: bucketCount, isCancelled: { false }))
+        #expect(peaks.count == bucketCount)
+        #expect(abs(peaks[0] - 0.5) < 0.01)
+        #expect(peaks[1] == 0)
+        #expect(peaks[2] == 0)
+        #expect(abs(peaks[3] - 0.8) < 0.01)
+        #expect(WaveformBuckets.decodePeaks(path: url.path, count: bucketCount, isCancelled: { true }) == nil)
     }
 
     @Test func resolveFileKeepsExistingAbsolutePath() {

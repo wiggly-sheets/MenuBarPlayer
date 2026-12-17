@@ -34,6 +34,45 @@ enum VisualizerGeometry {
         let upper = CGFloat(bands[upperIndex])
         return lower + (upper - lower) * blend
     }
+
+    /// Splits levels so an odd count keeps the middle band with the low half.
+    static func scopeAverages(_ levels: [CGFloat]) -> (low: CGFloat, high: CGFloat) {
+        guard !levels.isEmpty else { return (0.3, 0.3) }
+        let lowCount = (levels.count + 1) / 2
+        let low = levels.prefix(lowCount)
+        let high = levels.suffix(levels.count - lowCount)
+        let lowAvg = low.reduce(0, +) / CGFloat(low.count)
+        let highAvg = high.isEmpty ? lowAvg : high.reduce(0, +) / CGFloat(high.count)
+        return (lowAvg, highAvg)
+    }
+
+    /// Clamps one Orb latitude ring inside the canvas bounds.
+    static func orbRing(
+        width: CGFloat,
+        height: CGFloat,
+        average: CGFloat,
+        y: Double,
+        squash: CGFloat,
+        beat: CGFloat
+    ) -> (radiusX: CGFloat, radiusY: CGFloat, offsetY: CGFloat) {
+        let centerXInset: CGFloat = 0.5
+        let centerYInset: CGFloat = 0.5
+        let maxX = max(0, width / 2 - centerXInset)
+        let maxY = max(0, height / 2 - centerYInset)
+        let level = min(1, max(0, average))
+        let pulse = 1 + 0.08 * level
+        let clampedBeat = min(1, max(0, beat))
+        let radiiX = max(0, width / 2 - 1) * pulse
+        let radiiY = max(0, height / 2 - 1) * pulse
+        let profile = sqrt(max(0, 1 - y * y))
+        let widen = 1 + 0.18 * (1 - Double(clampedBeat)) * (1 - y * y)
+        let radiusX = min(maxX, radiiX * CGFloat(profile) * CGFloat(widen))
+        let radiusY = min(maxY, radiiY * CGFloat(profile) * 0.42)
+        let rawOffset = y * Double(radiiY * squash)
+        let allowedOffset = max(0, maxY - radiusY)
+        let offsetY = CGFloat(min(max(rawOffset, -Double(allowedOffset)), Double(allowedOffset)))
+        return (radiusX, radiusY, offsetY)
+    }
 }
 
 /// Draws the menu bar visualizer into a small bitmap outside SwiftUI.
@@ -195,13 +234,9 @@ final class MenuBarVisualizerPainter {
                 }
             }
         case .scope:
-            let half = max(1, levels.count / 2)
-            let low = levels.prefix(half)
-            let high = levels.suffix(half)
-            let lowAvg = low.isEmpty ? 0.3 : low.reduce(0, +) / CGFloat(low.count)
-            let highAvg = high.isEmpty ? lowAvg : high.reduce(0, +) / CGFloat(high.count)
-            let scaleX = 0.55 + 0.45 * Double(lowAvg)
-            let scaleY = 0.55 + 0.45 * Double(highAvg)
+            let averages = VisualizerGeometry.scopeAverages(levels)
+            let scaleX = 0.55 + 0.45 * Double(averages.low)
+            let scaleY = 0.55 + 0.45 * Double(averages.high)
             let fx = 3.0
             let fy = 2.0
             let ampX = Double(size.width / 2 - 1) * scaleX
@@ -461,21 +496,22 @@ final class MenuBarVisualizerPainter {
             let avg = levels.isEmpty ? 0.3 : levels.reduce(0, +) / CGFloat(levels.count)
             let beat = CGFloat(0.5 + 0.5 * cos(now * 0.5))
             let squash = 0.55 + 0.45 * beat
-            let radiiX = (size.width / 2 - 1) * CGFloat(1 + 0.08 * Double(avg))
-            let radiiY = (size.height / 2 - 1) * CGFloat(1 + 0.08 * Double(avg))
             let rings = max(8, min(22, Int(size.height / 1.1)))
             for ring in 0..<rings {
                 let flow = (Double(ring) / Double(rings) + now * 0.045).truncatingRemainder(dividingBy: 1)
                 let y = -1 + 2 * flow
-                let profile = sqrt(max(0, 1 - y * y))
-                let widen = 1 + 0.18 * (1 - Double(beat)) * (1 - y * y)
-                let ringRadiusX = radiiX * CGFloat(profile) * CGFloat(widen)
-                let ringRadiusY = radiiY * CGFloat(profile) * 0.42
-                if ringRadiusX < 0.8 { continue }
-                let cy = center.y + CGFloat(y) * radiiY * squash
+                let geometry = VisualizerGeometry.orbRing(
+                    width: size.width, height: size.height, average: avg,
+                    y: y, squash: squash, beat: beat
+                )
+                if geometry.radiusX < 0.8 { continue }
+                let cy = center.y + geometry.offsetY
                 let hue = (flow * 0.85 + now * 0.03).truncatingRemainder(dividingBy: 1)
                 let color = NSColor(calibratedHue: CGFloat(hue), saturation: 0.75, brightness: 0.9, alpha: 1)
-                let rect = CGRect(x: center.x - ringRadiusX, y: cy - ringRadiusY, width: ringRadiusX * 2, height: ringRadiusY * 2)
+                let rect = CGRect(
+                    x: center.x - geometry.radiusX, y: cy - geometry.radiusY,
+                    width: geometry.radiusX * 2, height: geometry.radiusY * 2
+                )
                 stroke(CGPath(ellipseIn: rect, transform: nil), color, width: 0.9, in: ctx)
             }
         }
@@ -678,7 +714,6 @@ final class VisualizerOverlayView: NSView {
     func stop() {
         timer?.invalidate()
         timer = nil
-        playing = false
     }
 
     private func start() {

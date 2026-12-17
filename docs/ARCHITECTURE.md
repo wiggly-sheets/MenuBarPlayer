@@ -53,7 +53,7 @@ Shared state lives in `PopoverDragState` (AppDelegate): `volume`, `seek`, `settl
 ## Waveform peaks and precompute
 
 - Seek bar styles: Flat (default slider), Waveform (seamless smoothed envelope), Blocks (dense mirrored bars). Display scaling normalizes by track peak (gain capped at 4x) with a square-root expansion; raw peaks are never mutated.
-- Precomputed peaks scan every frame in each bucket; session-recorded peaks only raise buckets as audio plays.
+- Precomputed peaks scan every frame in each bucket, mapping frames proportionally so non-divisible lengths still fill the last buckets; session-recorded peaks only raise buckets as audio plays.
 - Two peak sources, in priority order: (1) precomputed by decoding a real file/stream, (2) session-recorded peaks from the spectrum tap while audio actually plays. Unplayed sections of (2) stay flat — that is honest, not a bug.
 - `SpectrumAnalyzer.preparePrecompute(trackKey:path:)` runs on track changes from both AppDelegate state observation and the popover loop, deduped by track+path, decoded on a detached utility-priority task.
 - Central resolver `WaveformBuckets.resolveFile`: absolute existing path wins; relative names are tried under the mpd.conf `music_directory`, every mounted volume (`/Volumes/<vol>` and `<vol>/Music`), `~/Music`, `~/Movies`, `~/Downloads`, then a Spotlight `mdfind -name` basename fallback (duration-matched when multiple hits). `http/https` paths go through `decodePeaks(url:)` (Plexamp stream URLs). No hit = session peaks. Never guess sibling cover/art files.
@@ -61,12 +61,12 @@ Shared state lives in `PopoverDragState` (AppDelegate): `volume`, `seek`, `settl
 
 ## Visualizers
 
-Styles: Spectrum, Retro, Wave, Mirror, Orbit, Scope, Aurora, Lava Lamp, Fireflies, Vinyl, Helix, Shell, Orb. All are cases in `VisualizerView.draw(...)` plus a `canvasWidth` entry; Settings pickers iterate `VisualizerStyle.allCases` minus hidden styles. Spectrum bands are sampled across bars with linear interpolation via `VisualizerGeometry.sample`; Scope drives X from low bands and Y from high bands.
+Styles: Spectrum, Retro, Wave, Mirror, Orbit, Scope, Aurora, Lava Lamp, Fireflies, Vinyl, Helix, Shell, Orb. All are cases in `VisualizerView.draw(...)` plus a `canvasWidth` entry; Settings pickers iterate `VisualizerStyle.allCases` minus hidden styles. Spectrum bands are sampled across bars with linear interpolation via `VisualizerGeometry.sample`; Scope drives X from low bands and Y from high bands via `VisualizerGeometry.scopeAverages`, keeping the middle level in the low half for odd bar counts. FFT analysis normalizes amplitudes with a Hann window matching short buffer length, and band bin ranges partition the bins without overlap.
 
 - Orbit: wide ellipse filling its footprint (rx from width, ry from height), tapered solar-flare spikes at two points per arc, length driven by band level, clamped at the ellipse edge.
 - Helix: two phase-opposed sine strands scrolling continuously; rungs must travel in the same direction as the strands (subtract travel, wrap fraction).
 - Shell: fractal spiral that contracts into its core and is reborn (beat-driven), echoed smaller inside itself, tapered smooth ends, elliptical footprint. Renamed from Ouroboros; raw value stays `ouroboros`.
-- Orb: rainbow latitude rings flowing pole to pole with a squash beat.
+- Orb: rainbow latitude rings flowing pole to pole with a squash beat; `VisualizerGeometry.orbRing` clamps each ring and its vertical offset inside the canvas.
 - Pulsar: **hidden and labelled unfinished in code and Model comments.** Pickers filter it out; a persisted `pulsar` setting parses to Spectrum. The draw code is dormant. Do not re-enable until it matches the Plexamp Unknown Pleasures reference (thin stacked contours, one central peak, flat tails, travelling ridge) at menu bar size.
 
 ## Settings model

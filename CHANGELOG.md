@@ -11,8 +11,9 @@ All notable changes to MenuBarPlayer are documented here.
 
 ### Fixed
 
-- Spectrum visualizers now normalize FFT amplitudes so full-scale audio fills the bands, use a higher-resolution transform, and interpolate bands smoothly across bars in both popover and menu bar. Scope now scales X and Y from low and high bands separately, and Orb fills its wide footprint.
-- Precomputed seek bar waveforms now scan every frame in each bucket, so peaks inside long tracks are no longer missed.
+- Spectrum visualizers now normalize FFT amplitudes so full-scale audio fills the bands, including short analysis buffers, use a higher-resolution transform with contiguous non-overlapping bands, and interpolate bands smoothly across bars in both popover and menu bar. Scope now scales X and Y from low and high bands separately, keeps the middle bar for odd bar counts, and Orb fills its wide footprint without clipping.
+- The menu bar visualizer now keeps the current frame's audio levels when reduced motion freezes playback.
+- Precomputed seek bar waveforms now scan every frame in each bucket and distribute non-divisible lengths across the final buckets, so peaks inside long tracks are no longer missed.
 
 ## [2.1.0] - 2026-12-15
 

@@ -15,12 +15,18 @@ enum SpectrumBands {
         guard high > low else { return Array(repeating: 0, count: count) }
         var bands: [Float] = []
         bands.reserveCapacity(count)
+        func edge(_ fraction: Double) -> Double {
+            low * pow(high / low, fraction)
+        }
+        var startBin = min(magnitudes.count - 1, max(1, Int(floor(edge(0) / binWidth))))
         for index in 0..<count {
-            func edge(_ fraction: Double) -> Double {
-                low * pow(high / low, fraction)
+            let nextEdgeBin = Int(floor(edge(Double(index + 1) / Double(count)) / binWidth))
+            let endBin: Int
+            if index == count - 1 {
+                endBin = min(magnitudes.count, max(startBin + 1, nextEdgeBin + 1))
+            } else {
+                endBin = min(magnitudes.count - 1, max(startBin + 1, nextEdgeBin))
             }
-            let startBin = min(magnitudes.count - 1, max(1, Int(floor(edge(Double(index) / Double(count)) / binWidth))))
-            let endBin = min(magnitudes.count, max(startBin + 1, Int(floor(edge(Double(index + 1) / Double(count)) / binWidth)) + 1))
             var peak: Float = 0
             for bin in startBin..<endBin {
                 peak = max(peak, magnitudes[bin])
@@ -28,6 +34,9 @@ enum SpectrumBands {
             // Map roughly [-60 dB, 0 dB] to [0, 1].
             let decibels = 20 * log10(max(peak, 1e-6))
             bands.append(min(1, max(0, (decibels + 60) / 60)))
+            if index < count - 1 {
+                startBin = endBin
+            }
         }
         return bands
     }
@@ -261,7 +270,6 @@ enum WaveformBuckets {
               let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)),
               file.length > 0 else { return nil }
         let total = Int(file.length)
-        let framesPerBucket = max(1, Int(ceil(Double(total) / Double(count))))
         let bufferFrames = 8192
         guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(bufferFrames)) else { return nil }
         var peaks = Array(repeating: Float(0), count: count)
@@ -275,14 +283,17 @@ enum WaveformBuckets {
                 return nil
             }
             let frames = Int(buffer.frameLength)
-            guard frames > 0, let channelData = buffer.floatChannelData else { break }
+            guard frames > 0, let channelData = buffer.floatChannelData,
+                  buffer.format.channelCount > 0 else { return nil }
             let channels = Int(buffer.format.channelCount)
             for channel in 0..<channels {
                 let samples = channelData[channel]
                 var i = 0
                 while i < frames {
-                    let bucket = min(count - 1, (frameOffset + i) / framesPerBucket)
-                    let end = min(frames, (bucket + 1) * framesPerBucket - frameOffset)
+                    let absoluteFrame = frameOffset + i
+                    let bucket = min(count - 1, Int(Double(absoluteFrame) * Double(count) / Double(total)))
+                    let bucketEnd = Int(ceil(Double(bucket + 1) * Double(total) / Double(count)))
+                    let end = min(frames, max(i + 1, bucketEnd - frameOffset))
                     var peak = peaks[bucket]
                     while i < end {
                         let value = abs(samples[i])
@@ -530,8 +541,13 @@ final class SpectrumAnalyzer: ObservableObject {
     private var drainTimer: Timer?
     private var sampleRate: Double = 48000
     private static let fftSize = 2048
-    private static let hannWindow: [Float] = (0..<fftSize).map {
-        Float(0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(fftSize - 1)))
+    private static let hannWindow = makeHannWindow(count: fftSize)
+
+    private static func makeHannWindow(count: Int) -> [Float] {
+        guard count > 1 else { return count == 1 ? [1] : [] }
+        return (0..<count).map {
+            Float(0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(count - 1)))
+        }
     }
 
 
@@ -782,14 +798,15 @@ final class SpectrumAnalyzer: ObservableObject {
     /// full-scale sine maps to a full bar.
     static func analyze(samples: [Float], sampleRate: Double, bandCount: Int) -> [Float]? {
         guard samples.count >= 256 else { return nil }
-        var input = Array(samples.suffix(Self.fftSize))
-        if input.count < Self.fftSize {
-            input += Array(repeating: 0, count: Self.fftSize - input.count)
+        let validCount = min(samples.count, Self.fftSize)
+        let window = validCount == Self.fftSize ? Self.hannWindow : Self.makeHannWindow(count: validCount)
+        var input = [Float](repeating: 0, count: Self.fftSize)
+        let sampleStart = samples.count - validCount
+        let inputStart = Self.fftSize - validCount
+        for index in 0..<validCount {
+            input[inputStart + index] = samples[sampleStart + index] * window[index]
         }
-        for index in input.indices {
-            input[index] *= Self.hannWindow[index]
-        }
-        let gain = Self.hannWindow.reduce(0, +) / Float(Self.fftSize)
+        let gain = window.reduce(0, +) / Float(Self.fftSize)
         let magnitudes = Self.fftMagnitudes(input).map { gain > 0 ? $0 / gain : $0 }
         return SpectrumBands.map(magnitudes: magnitudes, sampleRate: sampleRate, count: bandCount)
     }
