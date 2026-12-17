@@ -337,6 +337,7 @@ final class MPVSource: PlaybackSource {
                 var state = MPVWire.state(properties: props)
                 if let localPath = state?.track?.localPath {
                     state?.track?.artworkURL = await self.embeddedArtworkURL(path: localPath)
+                    guard self.running, self.generation == gen else { return }
                 }
                 self.publish(state)
             }
@@ -382,6 +383,7 @@ final class MPVSource: PlaybackSource {
             connQueue.async { completion([:]) }
             return
         }
+        let expectedIDs = Set(objects.compactMap { MPVWire.intValue($0["request_id"]) })
         let path = socketPath
         connQueue.async { [weak self] in
             guard let self else {
@@ -407,10 +409,13 @@ final class MPVSource: PlaybackSource {
                     box.buffer.removeSubrange(box.buffer.startIndex...newline)
                     guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                           let requestID = MPVWire.intValue(object["request_id"]),
-                          object["error"] as? String == "success",
-                          let data = object["data"] else { continue }
-                    box.results[requestID] = data
+                          expectedIDs.contains(requestID) else { continue }
+                    box.replied.insert(requestID)
+                    if object["error"] as? String == "success", let data = object["data"] {
+                        box.results[requestID] = data
+                    }
                 }
+                if expectedIDs.isSubset(of: box.replied) { finish() }
             }
 
             func receiveNext() {
@@ -422,6 +427,9 @@ final class MPVSource: PlaybackSource {
                             return
                         }
                         drain()
+                    }
+                    if box.done {
+                        return
                     }
                     if error != nil || isComplete {
                         finish()
@@ -443,7 +451,7 @@ final class MPVSource: PlaybackSource {
                     }
                     connection.send(content: payload, completion: .contentProcessed { _ in })
                     receiveNext()
-                case .failed:
+                case .failed, .cancelled:
                     finish()
                 default:
                     break
@@ -463,6 +471,7 @@ final class MPVSource: PlaybackSource {
 private final class ReplyBox {
     var buffer = Data()
     var results: [Int: Any] = [:]
+    var replied: Set<Int> = []
     var done = false
     var timeout: DispatchWorkItem?
 }
