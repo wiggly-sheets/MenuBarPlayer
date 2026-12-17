@@ -209,6 +209,8 @@ final class VLCSource: PlaybackSource {
     private let isLocalHost: Bool
     private var timer: Timer?
     private var running = false
+    private var polling = false
+    private var pollRequestedWhileInFlight = false
     private var generation = 0
     private var lifecycle = 0
     private var lastState = PlaybackState.idle
@@ -235,6 +237,8 @@ final class VLCSource: PlaybackSource {
         guard timer == nil else { return }
         running = true
         lifecycle += 1
+        polling = false
+        pollRequestedWhileInFlight = false
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
@@ -246,6 +250,8 @@ final class VLCSource: PlaybackSource {
         timer?.invalidate()
         timer = nil
         running = false
+        polling = false
+        pollRequestedWhileInFlight = false
         generation += 1
         lifecycle += 1
         lastErrorText = nil
@@ -346,10 +352,25 @@ final class VLCSource: PlaybackSource {
 
     private func poll() {
         guard running else { return }
+        if polling {
+            pollRequestedWhileInFlight = true
+            return
+        }
+        polling = true
+        pollRequestedWhileInFlight = false
         generation += 1
         let gen = generation
         Task { @MainActor [weak self] in
             guard let self else { return }
+            defer {
+                if self.generation == gen {
+                    self.polling = false
+                    if self.pollRequestedWhileInFlight {
+                        self.pollRequestedWhileInFlight = false
+                        self.poll()
+                    }
+                }
+            }
             guard let statusXML = await self.fetch("status.xml") else {
                 guard self.running, self.generation == gen else { return }
                 self.reportError(self.unreachableMessage)

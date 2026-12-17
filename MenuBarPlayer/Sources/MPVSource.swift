@@ -177,6 +177,8 @@ final class MPVSource: PlaybackSource {
     private var running = false
     private var generation = 0
     private var lifecycle = 0
+    private var pollingInFlight = false
+    private var pollRequestedWhileInFlight = false
     private var lastState = PlaybackState.idle
     private var lastErrorText: String?
     /// Touched only on connQueue.
@@ -185,7 +187,7 @@ final class MPVSource: PlaybackSource {
     private static let pollProperties = [
         "pause", "time-pos", "duration", "media-title", "metadata", "path",
         "loop-playlist", "loop-file", "shuffle",
-        "playlist", "playlist-count", "playlist-playing-pos", "playlist-pos",
+        "playlist-count", "playlist-playing-pos", "playlist-pos",
     ]
 
     init(socketPath: String, id: SourceID = .mpv, displayName: String = "mpv") {
@@ -198,6 +200,8 @@ final class MPVSource: PlaybackSource {
         guard timer == nil else { return }
         running = true
         lifecycle += 1
+        pollingInFlight = false
+        pollRequestedWhileInFlight = false
         if socketPath.isEmpty {
             reportError("\(displayName) socket path is empty. Set it in Settings.")
             return
@@ -215,6 +219,8 @@ final class MPVSource: PlaybackSource {
         running = false
         generation += 1
         lifecycle += 1
+        pollingInFlight = false
+        pollRequestedWhileInFlight = false
         connQueue.async { [weak self] in
             guard let self else { return }
             for connection in inflight { connection.cancel() }
@@ -285,7 +291,7 @@ final class MPVSource: PlaybackSource {
             ["command": ["get_property", "playlist-playing-pos"], "request_id": 2],
             ["command": ["get_property", "playlist-pos"], "request_id": 3],
         ]
-        request(objects) { [weak self] results in
+        request(objects, maxResponseBytes: 64 << 20) { [weak self] results in
             Task { @MainActor in
                 guard let self, self.running, self.lifecycle == token else {
                     completion([])
@@ -314,14 +320,28 @@ final class MPVSource: PlaybackSource {
 
     private func poll() {
         guard running else { return }
-        generation += 1
-        let gen = generation
+        if pollingInFlight {
+            pollRequestedWhileInFlight = true
+            return
+        }
+        pollingInFlight = true
+        pollRequestedWhileInFlight = false
+        let token = lifecycle
         let objects: [[String: Any]] = Self.pollProperties.enumerated().map { index, name -> [String: Any] in
             ["command": ["get_property", name], "request_id": index + 1]
         }
         request(objects) { [weak self] results in
             Task { @MainActor in
-                guard let self, self.running, self.generation == gen else { return }
+                defer {
+                    if let self, self.lifecycle == token {
+                        self.pollingInFlight = false
+                        if self.pollRequestedWhileInFlight {
+                            self.pollRequestedWhileInFlight = false
+                            self.poll()
+                        }
+                    }
+                }
+                guard let self, self.running, self.lifecycle == token else { return }
                 if results.isEmpty {
                     self.reportUnreachable()
                     self.publish(nil)
@@ -337,7 +357,7 @@ final class MPVSource: PlaybackSource {
                 var state = MPVWire.state(properties: props)
                 if let localPath = state?.track?.localPath {
                     state?.track?.artworkURL = await self.embeddedArtworkURL(path: localPath)
-                    guard self.running, self.generation == gen else { return }
+                    guard self.running, self.lifecycle == token else { return }
                 }
                 self.publish(state)
             }
@@ -377,6 +397,7 @@ final class MPVSource: PlaybackSource {
     /// keyed by request_id; errors and timeouts leave keys absent.
     private func request(
         _ objects: [[String: Any]],
+        maxResponseBytes: Int = 1_048_576,
         completion: @escaping ([Int: Any]) -> Void
     ) {
         guard !objects.isEmpty else {
@@ -422,7 +443,7 @@ final class MPVSource: PlaybackSource {
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, isComplete, error in
                     if let data, !data.isEmpty {
                         box.buffer.append(data)
-                        if box.buffer.count > 1_048_576 {
+                        if box.buffer.count > maxResponseBytes {
                             finish()
                             return
                         }

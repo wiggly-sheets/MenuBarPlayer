@@ -188,6 +188,9 @@ final class FoobarSource: PlaybackSource {
     private var generation = 0
     private var lifecycle = 0
     private var running = false
+    private var polling = false
+    private var pollRequestedWhileInFlight = false
+    private var queuePlaylistID: String?
     private var lastState: PlaybackState?
     private var lastErrorText: String?
     private var lastPlaylistID: String?
@@ -210,6 +213,8 @@ final class FoobarSource: PlaybackSource {
     func start() {
         running = true
         lifecycle += 1
+        polling = false
+        pollRequestedWhileInFlight = false
         timer?.invalidate()
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -220,6 +225,8 @@ final class FoobarSource: PlaybackSource {
 
     func stop() {
         running = false
+        polling = false
+        pollRequestedWhileInFlight = false
         lifecycle += 1
         timer?.invalidate()
         timer = nil
@@ -265,7 +272,7 @@ final class FoobarSource: PlaybackSource {
                 }
             }
         case .playAtPosition(let position):
-            guard let playlistID = lastPlaylistID else { return }
+            guard let playlistID = queuePlaylistID ?? lastPlaylistID else { return }
             request = ("player/play/\(playlistID)/\(position)", Data("{}".utf8))
         }
         guard let request else { return }
@@ -332,6 +339,7 @@ final class FoobarSource: PlaybackSource {
                 completion([])
                 return
             }
+            self.queuePlaylistID = playlistID
             let current = playlistID == self.lastPlaylistID ? self.lastActiveIndex : -1
             completion(FoobarWire.queueItems(items: items, currentIndex: current))
         }
@@ -357,11 +365,27 @@ final class FoobarSource: PlaybackSource {
     }
 
     private func poll() {
+        guard running else { return }
+        if polling {
+            pollRequestedWhileInFlight = true
+            return
+        }
+        polling = true
+        pollRequestedWhileInFlight = false
         generation += 1
         let gen = generation
         let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { return }
+            defer {
+                if self.generation == gen {
+                    self.polling = false
+                    if self.pollRequestedWhileInFlight {
+                        self.pollRequestedWhileInFlight = false
+                        self.poll()
+                    }
+                }
+            }
             guard let data = await self.fetch("player?\(self.columnsQuery)", method: "GET", body: nil),
                   let root = FoobarWire.dict(data),
                   let player = FoobarWire.player(in: root) else {

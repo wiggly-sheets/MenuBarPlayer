@@ -7,11 +7,9 @@ import UniformTypeIdentifiers
 /// The app is located natively, in order: the path the user picked once in
 /// the Finder picker (Spotify only, and only when its bundle identifier is
 /// verified), LaunchServices by bundle identifier, then the known install
-/// paths. Only when every native route fails does a native NSOpenPanel ask
-/// the user to pick the .app bundle; cancelling it once dismisses the
-/// automatic prompt for good (the Settings button always works). The panel
-/// is shown with beginModal, never runModal, so polling never blocks the
-/// main actor. Looking the app up by name alone is avoided because macOS
+/// paths. Choosing the .app bundle happens only from the Settings button,
+/// never from the background poll. The picker uses beginModal, never
+/// runModal. Looking the app up by name alone is avoided because macOS
 /// answers a miss with its own "Where is Spotify?" dialog.
 ///
 /// The first poll asks macOS for permission to control the app, which the
@@ -29,7 +27,6 @@ final class AppleScriptSource: PlaybackSource {
     private var watchdog: Timer?
     private var polling = false
     private var running = false
-    private var panelShowing = false
     private var generation = 0
     private var lifecycle = 0
     private var lastState = PlaybackState.idle
@@ -59,11 +56,9 @@ final class AppleScriptSource: PlaybackSource {
         }
     }
 
-    /// Only Spotify gets the picker fallback: Music ships with macOS, so
-    /// the native routes cannot miss it.
-    private var allowsPanel: Bool { id == .spotify }
+    /// Only Spotify stores a user-picked app path; Music ships with macOS,
+    /// so the native routes cannot miss it.
     private var storedPathKey: String? { id == .spotify ? "spotifyAppPath" : nil }
-    private var pickerDismissedKey: String? { id == .spotify ? "spotifyPickerDismissed" : nil }
 
     init(id: SourceID) {
         self.id = id
@@ -101,7 +96,7 @@ final class AppleScriptSource: PlaybackSource {
     }
 
     func send(_ command: PlaybackCommand) {
-        guard running, isAppRunning, let target = resolveTarget(allowPrompt: false) else { return }
+        guard running, isAppRunning, let target = resolveTarget() else { return }
         var script: String
         switch command {
         case .playPause:
@@ -149,9 +144,8 @@ final class AppleScriptSource: PlaybackSource {
     // MARK: - Locating the app
 
     /// The AppleScript fragment that names the app bundle, or nil when no
-    /// native route found it. Never prompts by itself beyond the one-shot
-    /// automatic picker described above.
-    private func resolveTarget(allowPrompt: Bool) -> String? {
+    /// native route found it. Never prompts.
+    private func resolveTarget() -> String? {
         if let key = storedPathKey,
            let stored = UserDefaults.standard.string(forKey: key),
            Self.isVerifiedSpotifyPath(stored) {
@@ -164,15 +158,7 @@ final class AppleScriptSource: PlaybackSource {
         for path in knownPaths where files.fileExists(atPath: path) {
             return Self.applicationExpression(forBundleID: bundleID)
         }
-        if allowPrompt, allowsPanel, !panelShowing, !pickerDismissed {
-            showPicker(auto: true)
-        }
         return nil
-    }
-
-    private var pickerDismissed: Bool {
-        guard let key = pickerDismissedKey else { return true }
-        return UserDefaults.standard.bool(forKey: key)
     }
 
     /// A stored/picked path counts only when it really is Spotify: wrong
@@ -186,8 +172,7 @@ final class AppleScriptSource: PlaybackSource {
 
     /// Mirrors resolveTarget's spotify routes without prompting: stored
     /// verified path, LaunchServices lookup, then the known locations.
-    /// Reads UserDefaults directly because the auto picker writes there
-    /// behind Settings' back.
+    /// Reads UserDefaults directly so Settings edits are seen immediately.
     static var isSpotifyLocated: Bool {
         if let stored = UserDefaults.standard.string(forKey: "spotifyAppPath"),
            isVerifiedSpotifyPath(stored) {
@@ -284,34 +269,11 @@ final class AppleScriptSource: PlaybackSource {
         }
     }
 
-    private func showPicker(auto: Bool) {
-        panelShowing = true
-        let panelGeneration = generation
-        Self.presentSpotifyPanel { [weak self] path in
-            Task { @MainActor in
-                guard let self else { return }
-                self.panelShowing = false
-                guard self.generation == panelGeneration else { return }
-                if let path, let key = self.storedPathKey {
-                    UserDefaults.standard.set(path, forKey: key)
-                    if let dismissed = self.pickerDismissedKey {
-                        UserDefaults.standard.set(false, forKey: dismissed)
-                    }
-                    self.poll()
-                } else if auto, let dismissed = self.pickerDismissedKey {
-                    // Cancelled (or wrong app picked): never nag again;
-                    // the Settings button stays available.
-                    UserDefaults.standard.set(true, forKey: dismissed)
-                }
-            }
-        }
-    }
-
     // MARK: - Reading
 
     private func poll() {
         guard running, !polling else { return }
-        guard let target = resolveTarget(allowPrompt: true) else {
+        guard let target = resolveTarget() else {
             publish(nil)
             return
         }
@@ -333,6 +295,8 @@ final class AppleScriptSource: PlaybackSource {
                 self.report(errorCode: errorCode)
                 if errorCode == nil {
                     self.consume(output)
+                } else {
+                    self.publish(nil)
                 }
             }
         }
@@ -380,7 +344,7 @@ final class AppleScriptSource: PlaybackSource {
     /// but no clean jump command, so rows are display-only. Fetched on
     /// demand only; the queue can be huge and must not slow the poll.
     func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
-        guard id == .swinsian, running, isAppRunning, let target = resolveTarget(allowPrompt: false) else {
+        guard id == .swinsian, running, isAppRunning, let target = resolveTarget() else {
             completion([])
             return
         }
@@ -557,7 +521,7 @@ final class AppleScriptSource: PlaybackSource {
                 end try
                 set loc to ""
                 try
-                    set loc to (path of t as text)
+                    set loc to POSIX path of (location of t)
                 end try
                 return "state:" & s & linefeed & "title:" & my cleanText(name of t) & linefeed & "artist:" & my cleanText(artist of t) & linefeed & "album:" & my cleanText(album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeatqueue:" & rq & linefeed & "repeatsingle:" & rs & linefeed & "path:" & my cleanText(loc)
                 end timeout

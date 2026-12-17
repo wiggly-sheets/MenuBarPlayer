@@ -273,7 +273,13 @@ final class MediaRemoteSource: PlaybackSource {
         }
         started = true
         generation += 1
-        runTest(generation: generation)
+        // Start the stream immediately so an already-playing session is
+        // published on the first launch tick. The helper emits the current
+        // now-playing payload as soon as the stream connects; the test
+        // client stays as the recovery path when the stream fails.
+        onError?(nil)
+        startStream()
+        startTick()
     }
 
     func stop() {

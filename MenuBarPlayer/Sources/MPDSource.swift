@@ -27,6 +27,9 @@ final class MPDSource: PlaybackSource {
     private var pollTimer: Timer?
     private var reconnect: Timer?
     private var watchdog: Timer?
+    private var connectTimeout: Timer?
+    private var awaitingAuth = false
+    private var lastErrorText: String?
     private var lastState = PlaybackState.idle
     private var lastStatus: [String: String]?
     /// Consume suspension state while repeat-one is active (consume
@@ -69,7 +72,7 @@ final class MPDSource: PlaybackSource {
     func start() {
         guard pollTimer == nil else { return }
         guard !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            onError?("MPD host is empty. Set a host in Settings.")
+            reportError("MPD host is empty. Set a host in Settings.")
             return
         }
         connect()
@@ -86,13 +89,16 @@ final class MPDSource: PlaybackSource {
         reconnect = nil
         watchdog?.invalidate()
         watchdog = nil
+        connectTimeout?.invalidate()
+        connectTimeout = nil
         connected = false
+        awaitingAuth = false
         cancelPending()
         artFailed.removeAll()
         artFetchFile = nil
         connection?.cancel()
         connection = nil
-        onError?(nil)
+        reportError(nil)
     }
 
     func send(_ command: PlaybackCommand) {
@@ -201,9 +207,11 @@ final class MPDSource: PlaybackSource {
                 guard let self, self.connection === connection else { return }
                 switch newState {
                 case .ready:
+                    self.connectTimeout?.invalidate()
+                    self.connectTimeout = nil
                     self.connected = true
-                    self.onError?(nil)
                     if let password = MPDKeychain.password(), !password.isEmpty {
+                        self.awaitingAuth = true
                         let escaped = password
                             .replacingOccurrences(of: "\\", with: "\\\\")
                             .replacingOccurrences(of: "\"", with: "\\\"")
@@ -211,8 +219,11 @@ final class MPDSource: PlaybackSource {
                             self?.poll()
                         }
                     } else {
+                        self.awaitingAuth = false
                         self.poll()
                     }
+                case .waiting(let error):
+                    self.reportError("Waiting for MPD at \(self.host):\(self.port): \(error.localizedDescription)")
                 case .failed, .cancelled:
                     self.disconnected()
                 default:
@@ -221,11 +232,21 @@ final class MPDSource: PlaybackSource {
             }
         }
         connection.start(queue: queue)
+        connectTimeout?.invalidate()
+        connectTimeout = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.connection === connection, !self.connected else { return }
+                self.disconnected(message: "Timed out reaching MPD at \(self.host):\(self.port). Retrying every 15 seconds.")
+            }
+        }
         receive()
     }
 
-    private func disconnected() {
+    private func disconnected(message: String? = nil) {
         connected = false
+        awaitingAuth = false
+        connectTimeout?.invalidate()
+        connectTimeout = nil
         cancelPending()
         artFailed.removeAll()
         artFetchFile = nil
@@ -235,7 +256,7 @@ final class MPDSource: PlaybackSource {
         connection = nil
         lastState = .idle
         onUpdate?(nil)
-        onError?("Cannot reach MPD at \(host):\(port). Retrying every 15 seconds.")
+        reportError(message ?? "Cannot reach MPD at \(host):\(port). Retrying every 15 seconds.")
         guard reconnect == nil else { return }
         reconnect = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
             Task { @MainActor in
@@ -268,6 +289,12 @@ final class MPDSource: PlaybackSource {
     }
 
     private var ackError: String?
+
+    private static func isAuthFailure(_ ack: String) -> Bool {
+        ack.hasPrefix("ACK [3@") || ack.hasPrefix("ACK [4@")
+            || ack.localizedCaseInsensitiveContains("password")
+            || ack.localizedCaseInsensitiveContains("permission")
+    }
 
     private func decode() {
         while true {
@@ -337,10 +364,19 @@ final class MPDSource: PlaybackSource {
         binaryOverflow = false
         expectBinaryNewline = false
         if let ackError {
+            if awaitingAuth {
+                awaitingAuth = false
+                self.ackError = nil
+                entry.onAbort?()
+                disconnected(message: "MPD rejected the password. Check the password in Settings; retrying every 15 seconds.")
+                return
+            }
             if !entry.quietError {
-                onError?(ackError)
+                reportError(ackError)
             }
             self.ackError = nil
+        } else if awaitingAuth {
+            awaitingAuth = false
         }
         entry.handler(answer, binary)
         armWatchdog()
@@ -382,7 +418,7 @@ final class MPDSource: PlaybackSource {
     }
 
     private func poll() {
-        guard connected, pending.isEmpty else { return }
+        guard connected, !awaitingAuth, pending.isEmpty else { return }
         request("status") { [weak self] statusLines, _ in
             guard let self else { return }
             self.request("currentsong") { [weak self] songLines, _ in
@@ -446,6 +482,7 @@ final class MPDSource: PlaybackSource {
     }
 
     private func apply(status: [String: String], song: [String: String]) {
+        if !status.isEmpty { reportError(nil) }
         lastStatus = status
         reconcileConsume(status: status)
         lastSong = song
@@ -573,5 +610,11 @@ final class MPDSource: PlaybackSource {
             try? await Task.sleep(for: .milliseconds(300))
             self.poll()
         }
+    }
+
+    private func reportError(_ message: String?) {
+        guard message != lastErrorText else { return }
+        lastErrorText = message
+        onError?(message)
     }
 }

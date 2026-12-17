@@ -98,14 +98,12 @@ enum AudioOutputDevices {
         let systemObject = AudioObjectID(kAudioObjectSystemObject)
         var device = id
         let size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        for selector in [kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDefaultSystemOutputDevice] {
-            var address = AudioObjectPropertyAddress(
-                mSelector: selector,
-                mScope: kAudioObjectPropertyScopeGlobal,
-                mElement: kAudioObjectPropertyElementMain
-            )
-            _ = AudioObjectSetPropertyData(systemObject, &address, 0, nil, size, &device)
-        }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        _ = AudioObjectSetPropertyData(systemObject, &address, 0, nil, size, &device)
     }
 
     private static func isPrivate(_ device: AudioDeviceID) -> Bool {
