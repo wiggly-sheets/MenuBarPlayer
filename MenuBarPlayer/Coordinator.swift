@@ -18,28 +18,48 @@ final class Coordinator: ObservableObject {
     @Published private(set) var activeQueueAvailable = false
     private var npQueueCapable = false
     private var lastNPProbeIdentity: String?
+    private var npProbeGeneration = 0
 
     private var sources: [SourceID: any PlaybackSource] = [:]
+    private var sourceGenerations: [SourceID: Int] = [:]
     private var latest: [SourceID: PlaybackState] = [:]
 
     func attach(_ source: any PlaybackSource) {
-        sources[source.id]?.stop()
-        source.onUpdate = { [weak self, id = source.id] state in
-            self?.ingest(state, from: id)
+        let id = source.id
+        if let old = sources[id] {
+            old.stop()
+            old.onUpdate = nil
+            old.onError = nil
         }
-        source.onError = { [weak self, id = source.id] message in
-            guard let self, self.sources[id] != nil else { return }
+        let generation = (sourceGenerations[id] ?? 0) + 1
+        sourceGenerations[id] = generation
+        // Guard callbacks so a replaced or detached source cannot publish.
+        source.onUpdate = { [weak self, id, generation] state in
+            guard let self,
+                  self.sources[id] != nil,
+                  self.sourceGenerations[id] == generation else { return }
+            self.ingest(state, from: id)
+        }
+        source.onError = { [weak self, id, generation] message in
+            guard let self,
+                  self.sources[id] != nil,
+                  self.sourceGenerations[id] == generation else { return }
             if self.sourceErrors[id] != message {
                 self.sourceErrors[id] = message
             }
         }
-        sources[source.id] = source
+        sources[id] = source
         source.start()
     }
 
     func detach(_ id: SourceID) {
-        sources[id]?.stop()
+        if let source = sources[id] {
+            source.stop()
+            source.onUpdate = nil
+            source.onError = nil
+        }
         sources[id] = nil
+        sourceGenerations[id] = (sourceGenerations[id] ?? 0) + 1
         latest[id] = nil
         sourceErrors[id] = nil
         if preferredSource == id { preferredSource = nil }
@@ -85,10 +105,35 @@ final class Coordinator: ObservableObject {
         recompute()
     }
 
+    func canSend(_ command: PlaybackCommand) -> Bool {
+        switch command {
+        case .playPause:
+            let toggle = state.supportsPlayPause != false
+            let direct = state.isPlaying ? state.supportsPause != false : state.supportsPlay != false
+            return toggle || direct
+        case .play:
+            return state.supportsPlay != false
+        case .pause:
+            return state.supportsPause != false
+        case .stop:
+            return state.supportsStop != false
+        case .next:
+            return state.supportsNext != false
+        case .previous:
+            return state.supportsPrevious != false
+        default:
+            return true
+        }
+    }
+
     func send(_ command: PlaybackCommand) {
-        guard let activeSource, let source = sources[activeSource] else { return }
+        guard canSend(command), let activeSource, let source = sources[activeSource] else { return }
         if case .seekRelative(let delta) = command {
-            let target = state.position + delta
+            var position = state.position
+            if state.status == .playing {
+                position += Date().timeIntervalSince(state.updatedAt)
+            }
+            let target = position + delta
             let clamped = state.track?.duration.map { min(max(target, 0), $0) } ?? max(target, 0)
             source.send(.seek(clamped))
             return
@@ -138,13 +183,47 @@ final class Coordinator: ObservableObject {
     /// fixed; MPD has no app.
     var activeSourceBundleID: String? {
         guard let activeSource else { return nil }
-        if let bundleID = state.sourceBundleIdentifier { return bundleID }
-        switch activeSource {
+        return sourceBundleID(for: activeSource, state: state)
+    }
+
+    /// Bundle id reported by a state, falling back to the known app for
+    /// sources that do not include it. nil when the app is not identifiable.
+    private func sourceBundleID(for id: SourceID, state: PlaybackState) -> String? {
+        if let bundleID = state.sourceBundleIdentifier, !bundleID.isEmpty { return bundleID }
+        switch id {
         case .spotify: return "com.spotify.client"
         case .appleMusic: return "com.apple.Music"
         case .swinsian: return "com.swinsian.Swinsian"
-        case .mpd, .mediaRemote, .mpv, .vlc, .jellyfin, .plexamp, .iina, .kodi, .jriver, .foobar, .lyrion, .emby: return nil
+        case .iina: return "com.colliderli.iina"
+        case .vlc: return "org.videolan.vlc"
+        case .plexamp: return "tv.plex.plexamp"
+        case .mpd, .mediaRemote, .mpv, .jellyfin, .kodi, .jriver, .foobar, .lyrion, .emby: return nil
         }
+    }
+
+    private func isKnownAppSource(_ id: SourceID) -> Bool {
+        switch id {
+        case .spotify, .appleMusic, .swinsian, .iina, .vlc, .plexamp: return true
+        case .mpd, .mediaRemote, .mpv, .jellyfin, .kodi, .jriver, .foobar, .lyrion, .emby: return false
+        }
+    }
+
+    /// Cross-source borrowing only across the same app identity. An
+    /// unknown Now Playing bundle may still pair with a known app source.
+    private func canBorrow(from candidateID: SourceID, state candidateState: PlaybackState,
+                          to targetID: SourceID?, state targetState: PlaybackState) -> Bool {
+        let targetBundle = targetID.flatMap { sourceBundleID(for: $0, state: targetState) }
+        let candidateBundle = sourceBundleID(for: candidateID, state: candidateState)
+        if let targetBundle, let candidateBundle { return targetBundle == candidateBundle }
+        if targetID == .mediaRemote, targetBundle == nil, candidateBundle != nil,
+           isKnownAppSource(candidateID) {
+            return true
+        }
+        if candidateID == .mediaRemote, candidateBundle == nil, targetBundle != nil,
+           let targetID, isKnownAppSource(targetID) {
+            return true
+        }
+        return false
     }
 
     /// Opens the app the active audio comes from (cover-art click).
@@ -204,8 +283,8 @@ final class Coordinator: ObservableObject {
         if nextState.track?.artworkURL == nil, let track = nextState.track {
             for candidate in candidates where candidate.id != nextSource {
                 guard let other = candidate.state.track, other.artworkURL != nil,
-                      other.title == track.title, other.artist == track.artist,
-                      nextState.sourceBundleIdentifier == nil || candidate.state.sourceBundleIdentifier == nil || candidate.state.sourceBundleIdentifier == nextState.sourceBundleIdentifier
+                      matches(track, other),
+                      canBorrow(from: candidate.id, state: candidate.state, to: nextSource, state: nextState)
                 else { continue }
                 nextState.track?.artworkURL = other.artworkURL
                 break
@@ -218,8 +297,8 @@ final class Coordinator: ObservableObject {
         if nextState.track?.localPath == nil, let track = nextState.track {
             for candidate in candidates where candidate.id != nextSource {
                 guard let other = candidate.state.track, let otherPath = other.localPath, !otherPath.isEmpty,
-                      other.title == track.title, other.artist == track.artist,
-                      nextState.sourceBundleIdentifier == nil || candidate.state.sourceBundleIdentifier == nil || candidate.state.sourceBundleIdentifier == nextState.sourceBundleIdentifier
+                      matches(track, other),
+                      canBorrow(from: candidate.id, state: candidate.state, to: nextSource, state: nextState)
                 else { continue }
                 nextState.track?.localPath = otherPath
                 break
@@ -230,20 +309,38 @@ final class Coordinator: ObservableObject {
         updateQueueAvailability(nextSource: nextSource, state: nextState)
     }
 
+    /// Same track for cross-source borrowing: title and artist must match.
+    /// Album and duration must also match when both sources report them.
+    private func matches(_ a: Track, _ b: Track) -> Bool {
+        guard a.title == b.title, a.artist == b.artist else { return false }
+        let albumA = a.album.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let albumB = b.album.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !albumA.isEmpty, !albumB.isEmpty, albumA != albumB { return false }
+        if let da = a.duration, let db = b.duration, da > 0, db > 0, abs(da - db) > 1.0 { return false }
+        return true
+    }
+
     private func updateQueueAvailability(nextSource: SourceID?, state: PlaybackState) {
         if nextSource != .mediaRemote {
             npQueueCapable = false
+            lastNPProbeIdentity = nil
+            npProbeGeneration += 1
         }
         if nextSource == .mediaRemote, let track = state.track {
             let identity = track.title + "|" + track.artist + "|" + track.album
             if identity != lastNPProbeIdentity {
                 lastNPProbeIdentity = identity
                 npQueueCapable = false
-                if let mr = sources[.mediaRemote] as? MediaRemoteSource {
+                npProbeGeneration += 1
+                let generation = npProbeGeneration
+                if let mr = sources[.mediaRemote] {
                     mr.fetchQueue { [weak self] items in
-                        guard let self else { return }
-                        npQueueCapable = items.count > 1
-                        refreshQueueAvailability()
+                        guard let self,
+                              self.lastNPProbeIdentity == identity,
+                              self.npProbeGeneration == generation
+                        else { return }
+                        self.npQueueCapable = items.count > 1
+                        self.refreshQueueAvailability()
                     }
                 }
             }

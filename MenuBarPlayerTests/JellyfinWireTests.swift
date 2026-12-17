@@ -17,6 +17,7 @@ struct JellyfinWireTests {
 
     private let sessionJSON = """
     {"Id":"s1","UserId":"u1","SupportsRemoteControl":true,
+     "SupportedCommands":["SetPlaybackOrder","SetRepeatMode"],
      "PlayState":{"IsPaused":false,"PositionTicks":70000000,"PlaybackOrder":"Shuffle","RepeatMode":"RepeatOne"},
      "NowPlayingItem":{"Id":"i1","Name":"Song One","Album":"Album A","Artists":["Artist A","Guest"],"MediaType":"Audio","RunTimeTicks":1800000000},
      "NowPlayingQueue":[{"Id":"i1","PlaylistItemId":"p1"},{"Id":"i2","PlaylistItemId":"p2"},{"Id":"i1","PlaylistItemId":"p3"}]}
@@ -47,6 +48,34 @@ struct JellyfinWireTests {
         #expect(state?.track?.duration == nil)
     }
 
+    @Test func stateHidesModesNotInSupportedCommands() {
+        let session = dict("""
+        {"PlayState":{"PlaybackOrder":"Shuffle","RepeatMode":"RepeatAll"},
+         "NowPlayingItem":{"Name":"Song","MediaType":"Audio"}}
+        """)
+        let state = JellyfinWire.state(session: session)
+        #expect(state?.shuffle == nil)
+        #expect(state?.repeatMode == nil)
+
+        let shuffleOnly = dict("""
+        {"SupportedCommands":["SetShuffleQueue"],
+         "PlayState":{"PlaybackOrder":"Shuffle","RepeatMode":"RepeatAll"},
+         "NowPlayingItem":{"Name":"Song","MediaType":"Audio"}}
+        """)
+        let partial = JellyfinWire.state(session: shuffleOnly)
+        #expect(partial?.shuffle == true)
+        #expect(partial?.repeatMode == nil)
+
+        let repeatOnly = dict("""
+        {"SupportedCommands":["SetRepeatMode"],
+         "PlayState":{"PlaybackOrder":"Shuffle","RepeatMode":"RepeatOne"},
+         "NowPlayingItem":{"Name":"Song","MediaType":"Audio"}}
+        """)
+        let other = JellyfinWire.state(session: repeatOnly)
+        #expect(other?.shuffle == nil)
+        #expect(other?.repeatMode == .one)
+    }
+
     @Test func stateNilWithoutNowPlayingItem() {
         #expect(JellyfinWire.state(session: dict("{\"PlayState\":{}}")) == nil)
     }
@@ -62,6 +91,22 @@ struct JellyfinWireTests {
         let fallback = JellyfinWire.pickSession(sessions: [other, mine], userId: "nobody")
         #expect(fallback?["Id"] as? String == "other")
         #expect(JellyfinWire.pickSession(sessions: [video, idle], userId: nil) == nil)
+    }
+
+    @Test func commandsFollowSupportedCapabilities() {
+        let session = dict("{\"SupportedCommands\":[\"SetShuffleQueue\",\"SetRepeatMode\"]}")
+        let supported = JellyfinWire.supportedCommands(session)
+        #expect(supported == ["SetShuffleQueue", "SetRepeatMode"])
+        #expect(JellyfinWire.supportedCommands(dict("{}")).isEmpty)
+        let queue = JellyfinWire.shuffleCommand(on: true, supported: supported)
+        #expect(queue?.name == "SetShuffleQueue")
+        #expect(queue?.arguments == ["ShuffleMode": "Shuffle"])
+        let order = JellyfinWire.shuffleCommand(on: false, supported: ["SetPlaybackOrder"])
+        #expect(order?.name == "SetPlaybackOrder")
+        #expect(order?.arguments == ["PlaybackOrder": "Default"])
+        #expect(JellyfinWire.shuffleCommand(on: true, supported: []) == nil)
+        #expect(JellyfinWire.repeatCommand(mode: .all, supported: supported)?.arguments == ["RepeatMode": "RepeatAll"])
+        #expect(JellyfinWire.repeatCommand(mode: .off, supported: ["SetShuffleQueue"]) == nil)
     }
 
     @Test func queueItemsJoinByIdAndMarkCurrent() {

@@ -54,20 +54,22 @@ enum MediaRemoteWire {
         } else {
             position = max(position, 0)
         }
-        let shuffle: Bool?
+        var shuffle: Bool?
         switch double(info["shuffleMode"]) {
         case 1: shuffle = false
         case 2, 3: shuffle = true
         default: shuffle = nil
         }
-        let repeatMode: RepeatMode?
+        if shuffle == nil, shuffleSupported(info) { shuffle = false }
+        var repeatMode: RepeatMode?
         switch double(info["repeatMode"]) {
         case 1: repeatMode = .off
         case 2: repeatMode = .one
         case 3: repeatMode = .all
         default: repeatMode = nil
         }
-        return PlaybackState(
+        if repeatMode == nil, repeatSupported(info) { repeatMode = .off }
+        var state = PlaybackState(
             track: track,
             status: playing ? .playing : .paused,
             position: position,
@@ -77,13 +79,64 @@ enum MediaRemoteWire {
             shuffle: shuffle,
             repeatMode: repeatMode
         )
+        if let ids = enabledCommandIDs(info) {
+            state.supportsPlayPause = ids.contains(2)
+            state.supportsPlay = ids.contains(0)
+            state.supportsPause = ids.contains(1)
+            state.supportsStop = ids.contains(3) || ids.contains(1)
+            state.supportsNext = ids.contains(4)
+            state.supportsPrevious = ids.contains(5)
+        }
+        return state
+    }
+
+    static func commandEnabled(_ command: [String: Any]) -> Bool {
+        if let enabled = command["enabled"] as? NSNumber, !enabled.boolValue { return false }
+        if let enabled = command["enabled"] as? Bool, !enabled { return false }
+        return true
+    }
+
+    /// Enabled command ids advertised by the player, or nil when the
+    /// payload did not include a supportedCommands list.
+    static func enabledCommandIDs(_ info: [String: Any]) -> Set<Int>? {
+        guard let commands = info["supportedCommands"] as? [[String: Any]] else { return nil }
+        var ids = Set<Int>()
+        for command in commands {
+            let cid = (command["id"] as? NSNumber)?.intValue ?? -1
+            guard cid >= 0, commandEnabled(command) else { continue }
+            ids.insert(cid)
+        }
+        return ids
+    }
+
+    /// First identifier wins when the vendor reports duplicate positions,
+    /// instead of trapping in Dictionary(uniqueKeysWithValues:).
+    static func queueIdentifiers(from items: [QueueItem]) -> [Int: String] {
+        var result: [Int: String] = [:]
+        for item in items {
+            guard let identifier = item.identifier, result[item.position] == nil else { continue }
+            result[item.position] = identifier
+        }
+        return result
+    }
+
+    static func commandSupported(_ info: [String: Any], id: Int) -> Bool {
+        enabledCommandIDs(info)?.contains(id) ?? false
+    }
+
+    static func shuffleSupported(_ info: [String: Any]) -> Bool {
+        double(info["shuffleMode"]) != nil || commandSupported(info, id: 6)
+    }
+
+    static func repeatSupported(_ info: [String: Any]) -> Bool {
+        double(info["repeatMode"]) != nil || commandSupported(info, id: 7)
     }
 
     /// Synthetic cache key for inline artwork. The whole joined key is
     /// percent-encoded as one path component: raw "|" separators make
     /// URL(string:) return nil, which silently dropped every cover.
-    static func artworkURL(bundleIdentifier: String, contentItemIdentifier: String, title: String, artist: String) -> URL? {
-        let key = [bundleIdentifier, contentItemIdentifier, title, artist].joined(separator: "|")
+    static func artworkURL(bundleIdentifier: String, contentItemIdentifier: String, title: String, artist: String, album: String = "", duration: Double? = nil) -> URL? {
+        let key = [bundleIdentifier, contentItemIdentifier, title, artist, album, duration.map { String($0) } ?? ""].joined(separator: "|")
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove("|")
         allowed.remove("/")
@@ -168,13 +221,16 @@ final class MediaRemoteSource: PlaybackSource {
     private var clearGraceTimer: Timer?
     private var lastState = PlaybackState.idle
     private var lastArtworkKey: String?
+    private var lastArtworkData: Data?
     private var continuityKey: String?
     private var continuityPos: Double = 0
     private var continuityDate: Date = .distantPast
     private var expectedSeekDate: Date?
     private var seekSupported = false
     private var stopSupported = false
-    private var shuffleRepeatSupported = false
+    private var shuffleSupported = false
+    private var repeatSupported = false
+    private var enabledCommands: Set<Int>?
     /// True only while the elected player advertises command 131
     /// (PlayItemInPlaybackQueue); only Apple Music does today.
     private var queueJumpSupported = false
@@ -225,9 +281,15 @@ final class MediaRemoteSource: PlaybackSource {
         clearGraceTimer = nil
         terminateStream()
         lastRaw = nil
+        seekSupported = false
+        stopSupported = false
+        shuffleSupported = false
+        repeatSupported = false
         queueJumpSupported = false
+        enabledCommands = nil
         queueIdentifiers = [:]
         lastArtworkKey = nil
+        lastArtworkData = nil
         clearContinuity()
         buffer = Data()
         discardingOversizedLine = false
@@ -240,12 +302,34 @@ final class MediaRemoteSource: PlaybackSource {
         guard started else { return }
         let arguments: [String]
         switch command {
-        case .playPause: arguments = ["send", "2"]
-        case .play: arguments = ["send", "0"]
-        case .pause: arguments = ["send", "1"]
-        case .stop: arguments = ["send", stopSupported ? "3" : "1"]
-        case .next: arguments = ["send", "4"]
-        case .previous: arguments = ["send", "5"]
+        case .playPause:
+            if canSend(2) {
+                arguments = ["send", "2"]
+            } else if lastState.isPlaying, canSend(1) {
+                arguments = ["send", "1"]
+            } else if !lastState.isPlaying, canSend(0) {
+                arguments = ["send", "0"]
+            } else {
+                return
+            }
+        case .play:
+            guard canSend(0) else { return }
+            arguments = ["send", "0"]
+        case .pause:
+            guard canSend(1) else { return }
+            arguments = ["send", "1"]
+        case .stop:
+            guard let id = Self.stopCommandID(
+                stopSupported: stopSupported,
+                advertisedCommands: enabledCommands
+            ) else { return }
+            arguments = ["send", String(id)]
+        case .next:
+            guard canSend(4) else { return }
+            arguments = ["send", "4"]
+        case .previous:
+            guard canSend(5) else { return }
+            arguments = ["send", "5"]
         case .seek(let seconds):
             guard seekSupported else { return }
             let clamped = min(max(0, seconds), 86_400_000)
@@ -262,10 +346,10 @@ final class MediaRemoteSource: PlaybackSource {
             guard queueJumpSupported, let identifier = queueIdentifiers[position] else { return }
             arguments = ["send", "131", "--offset=\(position)", "--content-id=\(identifier)"]
         case .setShuffle(let on):
-            guard shuffleRepeatSupported else { return }
+            guard shuffleSupported else { return }
             arguments = ["shuffle", on ? String(lastShuffleMode) : "1"]
         case .setRepeat(let mode):
-            guard shuffleRepeatSupported else { return }
+            guard repeatSupported else { return }
             arguments = ["repeat", mode == .one ? "2" : mode == .all ? "3" : "1"]
         }
         let args = baseArguments(testClient: false) + arguments
@@ -393,7 +477,7 @@ final class MediaRemoteSource: PlaybackSource {
             scheduleGracefulClear(generation: generation)
             return
         }
-        publish(stabilize(state))
+        publish(stabilize(state, reportedPosition: MediaRemoteWire.double(lastRaw["elapsedTime"]) != nil))
     }
 
     /// A null payload or dead stream is usually a momentary gap while the
@@ -408,6 +492,8 @@ final class MediaRemoteSource: PlaybackSource {
                 self.lastRaw = nil
                 self.queueJumpSupported = false
                 self.queueIdentifiers = [:]
+                self.lastArtworkKey = nil
+                self.lastArtworkData = nil
                 self.clearContinuity()
                 self.publish(nil)
             }
@@ -460,10 +546,12 @@ final class MediaRemoteSource: PlaybackSource {
         info.removeValue(forKey: "artworkData")
         lastRaw = info
         restartAttempts = 0
+        enabledCommands = MediaRemoteWire.enabledCommandIDs(info)
         seekSupported = Self.scrubbingSupported(info)
-        stopSupported = Self.commandSupported(info, id: 3)
-        shuffleRepeatSupported = Self.shuffleRepeatSupported(info)
-        queueJumpSupported = Self.queueJumpSupported(info)
+        stopSupported = MediaRemoteWire.commandSupported(info, id: 3)
+        shuffleSupported = MediaRemoteWire.shuffleSupported(info)
+        repeatSupported = MediaRemoteWire.repeatSupported(info)
+        queueJumpSupported = MediaRemoteWire.commandSupported(info, id: 131)
         if let mode = (info["shuffleMode"] as? NSNumber)?.intValue, mode == 2 || mode == 3 {
             lastShuffleMode = mode
         }
@@ -472,52 +560,38 @@ final class MediaRemoteSource: PlaybackSource {
             return
         }
         cancelGracefulClear()
-        publish(stabilize(state))
+        publish(stabilize(state, reportedPosition: MediaRemoteWire.double(info["elapsedTime"]) != nil))
     }
 
 
-    /// Shuffle/repeat exists only when the player publishes mode keys or
-    /// advertises the toggle commands (ids 6/7). Sends are gated on this:
-    /// MRMediaRemoteSetShuffleMode silently no-ops on players without it.
-    private static func shuffleRepeatSupported(_ info: [String: Any]) -> Bool {
-        if info["shuffleMode"] != nil || info["repeatMode"] != nil { return true }
-        guard let commands = info["supportedCommands"] as? [[String: Any]] else { return false }
-        return commands.contains { command in
-            let cid = (command["id"] as? NSNumber)?.intValue ?? -1
-            return cid == 6 || cid == 7
-        }
+    /// Transport sends are gated when the player advertised a command
+    /// list; an absent list keeps the old pass-through to the helper.
+    private func canSend(_ id: Int) -> Bool {
+        Self.transportAllowed(id, advertisedCommands: enabledCommands)
     }
 
-    /// True only when the session advertises command 131
-    /// (PlayItemInPlaybackQueue) and it is enabled.
-    private static func commandSupported(_ info: [String: Any], id: Int) -> Bool {
-        guard let commands = info["supportedCommands"] as? [[String: Any]] else { return false }
-        return commands.contains { command in
-            let cid = (command["id"] as? NSNumber)?.intValue ?? -1
-            guard cid == id else { return false }
-            if let enabled = command["enabled"] as? NSNumber { return enabled.boolValue }
-            return true
-        }
+    nonisolated static func transportAllowed(_ id: Int, advertisedCommands: Set<Int>?) -> Bool {
+        guard let advertisedCommands else { return true }
+        return advertisedCommands.contains(id)
     }
 
-    private static func queueJumpSupported(_ info: [String: Any]) -> Bool {
-        guard let commands = info["supportedCommands"] as? [[String: Any]] else { return false }
-        return commands.contains { command in
-            let cid = (command["id"] as? NSNumber)?.intValue ?? -1
-            guard cid == 131 else { return false }
-            if let enabled = command["enabled"] as? NSNumber { return enabled.boolValue }
-            return true
-        }
+    /// Stop uses command 3 when advertised; otherwise it falls back to
+    /// pause (command 1), which still must be advertised when a command
+    /// list is present.
+    nonisolated static func stopCommandID(stopSupported: Bool, advertisedCommands: Set<Int>?) -> Int? {
+        if stopSupported { return 3 }
+        return transportAllowed(1, advertisedCommands: advertisedCommands) ? 1 : nil
     }
 
     /// True only when the session advertises scrubbing (SeekToPlaybackPosition
     /// with CanBeControlledByScrubbing). Plexamp advertises false: sending seek
     /// anyway moves our display but not its audio.
-    private static func scrubbingSupported(_ info: [String: Any]) -> Bool {
+    nonisolated static func scrubbingSupported(_ info: [String: Any]) -> Bool {
         guard let commands = info["supportedCommands"] as? [[String: Any]] else { return false }
         for command in commands {
             let cid = (command["id"] as? NSNumber)?.intValue ?? -1
-            guard cid == 24, let options = command["options"] as? [String: Any] else { continue }
+            guard cid == 24, MediaRemoteWire.commandEnabled(command),
+                  let options = command["options"] as? [String: Any] else { continue }
             let key = "kMRMediaRemoteCommandInfoCanBeControlledByScrubbingKey"
             if let flag = options[key] as? NSNumber { return flag.boolValue }
             if let flag = options[key] as? Bool { return flag }
@@ -530,29 +604,46 @@ final class MediaRemoteSource: PlaybackSource {
     /// the views can use the synthetic URL like any other source. Each key
     /// component is percent-encoded separately (with "|" itself encoded),
     /// so crafted fields cannot collide with the separator.
-    private func artworkURL(from info: [String: Any], decode: Bool) -> URL? {
+    func artworkURL(from info: [String: Any], decode: Bool) -> URL? {
+        let album = MediaRemoteWire.string(info["album"]) ?? ""
+        let duration = MediaRemoteWire.double(info["duration"])
         let key = [
             MediaRemoteWire.string(info["bundleIdentifier"]) ?? "",
             MediaRemoteWire.string(info["contentItemIdentifier"]) ?? "",
             MediaRemoteWire.string(info["title"]) ?? "",
             MediaRemoteWire.string(info["artist"]) ?? "",
+            album,
+            duration.map { String($0) } ?? "",
         ].joined(separator: "|")
         guard let url = MediaRemoteWire.artworkURL(
             bundleIdentifier: MediaRemoteWire.string(info["bundleIdentifier"]) ?? "",
             contentItemIdentifier: MediaRemoteWire.string(info["contentItemIdentifier"]) ?? "",
             title: MediaRemoteWire.string(info["title"]) ?? "",
-            artist: MediaRemoteWire.string(info["artist"]) ?? ""
+            artist: MediaRemoteWire.string(info["artist"]) ?? "",
+            album: album,
+            duration: duration
         ) else { return nil }
-        guard decode else {
-            return lastArtworkKey == key ? url : nil
+        if key == lastArtworkKey {
+            if decode,
+               let base64 = MediaRemoteWire.string(info["artworkData"]),
+               let data = Data(base64Encoded: base64),
+               data != lastArtworkData,
+               NSImage(data: data) != nil {
+                lastArtworkData = data
+                ArtworkStore.shared.seed(data: data, for: url)
+            } else if let data = lastArtworkData {
+                ArtworkStore.shared.seedIfMissing(data: data, for: url)
+            }
+            return url
         }
-        guard key != lastArtworkKey,
+        guard decode,
               let base64 = MediaRemoteWire.string(info["artworkData"]),
               let data = Data(base64Encoded: base64),
               NSImage(data: data) != nil else {
-            return lastArtworkKey == key ? url : nil
+            return nil
         }
         lastArtworkKey = key
+        lastArtworkData = data
         ArtworkStore.shared.seed(data: data, for: url)
         return url
     }
@@ -561,32 +652,60 @@ final class MediaRemoteSource: PlaybackSource {
     /// sends no elapsedTime, so each fresh payload computes position ~0).
     /// While the same track keeps playing, never publish a position that
     /// runs backward more than 2s behind the prediction. An explicit seek
-    /// suspends the clamp for a few seconds.
-    private func stabilize(_ state: PlaybackState) -> PlaybackState {
+    /// suspends the clamp for a few seconds. Payloads that report
+    /// elapsedTime are authoritative and accept external restarts/seeks.
+    private func stabilize(_ state: PlaybackState, reportedPosition: Bool) -> PlaybackState {
         guard let track = state.track else {
             continuityKey = nil
             return state
         }
-        let key = [track.title, track.artist, track.album, state.sourceBundleIdentifier ?? ""].joined(separator: "|")
+        let key = Self.stabilizeKey(track: track, bundleID: state.sourceBundleIdentifier)
+        let next = Self.stabilize(
+            state,
+            previousKey: continuityKey,
+            previousPos: continuityPos,
+            previousDate: continuityDate,
+            expectedSeekDate: expectedSeekDate,
+            reportedPosition: reportedPosition
+        )
+        continuityKey = key
+        continuityPos = next.position
+        continuityDate = state.updatedAt
+        return next
+    }
+
+    nonisolated static func stabilizeKey(track: Track, bundleID: String?) -> String {
+        [track.title, track.artist, track.album, bundleID ?? ""].joined(separator: "|")
+    }
+
+    nonisolated static func stabilize(
+        _ state: PlaybackState,
+        previousKey: String?,
+        previousPos: Double,
+        previousDate: Date,
+        expectedSeekDate: Date?,
+        reportedPosition: Bool
+    ) -> PlaybackState {
+        guard let track = state.track else { return state }
+        let key = stabilizeKey(track: track, bundleID: state.sourceBundleIdentifier)
         var next = state
         let now = state.updatedAt
-        if continuityKey == key {
+        if previousKey == key {
             let seekWindow = expectedSeekDate.map { now.timeIntervalSince($0) < 4 } ?? false
-            if next.isPlaying {
-                let predicted = continuityPos + now.timeIntervalSince(continuityDate)
-                if next.position < predicted - 2, !seekWindow {
-                    next.position = predicted
+            if !reportedPosition {
+                if next.isPlaying {
+                    let predicted = previousPos + now.timeIntervalSince(previousDate)
+                    if next.position < predicted - 2, !seekWindow {
+                        next.position = predicted
+                    }
+                } else if next.position < previousPos - 2, !seekWindow {
+                    next.position = previousPos
                 }
-            } else if next.position < continuityPos - 2, !seekWindow {
-                next.position = continuityPos
             }
             if let duration = track.duration {
                 next.position = min(max(0, next.position), duration)
             }
         }
-        continuityKey = key
-        continuityPos = next.position
-        continuityDate = now
         return next
     }
 
@@ -650,11 +769,12 @@ final class MediaRemoteSource: PlaybackSource {
         queue.async { [weak self] in
             let data = Self.runCapture(args, timeout: 5)
             Task { @MainActor in
-                guard let self, self.started, self.generation == gen else { return }
+                guard let self, self.started, self.generation == gen else {
+                    completion([])
+                    return
+                }
                 let items = data.flatMap { MediaRemoteWire.queueItems(from: $0, currentContentItemIdentifier: currentID) } ?? []
-                self.queueIdentifiers = Dictionary(uniqueKeysWithValues: items.compactMap { item in
-                    item.identifier.map { (item.position, $0) }
-                })
+                self.queueIdentifiers = MediaRemoteWire.queueIdentifiers(from: items)
                 completion(items)
             }
         }

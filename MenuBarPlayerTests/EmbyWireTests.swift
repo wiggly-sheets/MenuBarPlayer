@@ -17,7 +17,8 @@ struct EmbyWireTests {
     @Test
     func stateMapsTicksShuffleAndRepeat() {
         let session = dict("""
-        {"NowPlayingItem": {"Id": "i1", "Name": "Song", "Type": "Audio", "MediaType": "Audio",
+        {"SupportedCommands": ["SetPlaybackOrder", "SetRepeatMode"],
+         "NowPlayingItem": {"Id": "i1", "Name": "Song", "Type": "Audio", "MediaType": "Audio",
           "RunTimeTicks": 1800000000, "Artists": ["A", "B"], "Album": "Alb"},
          "PlayState": {"IsPaused": false, "PositionTicks": 300000000,
           "RepeatMode": "RepeatOne", "PlaybackOrder": "Shuffle", "Shuffle": false}}
@@ -36,7 +37,8 @@ struct EmbyWireTests {
     @Test
     func stateShuffleFlagWhenNoPlaybackOrderAndPaused() {
         let session = dict("""
-        {"NowPlayingItem": {"Id": "i1", "Name": "Song", "Type": "Audio"},
+        {"SupportedCommands": ["SetShuffleQueue", "SetRepeatMode"],
+         "NowPlayingItem": {"Id": "i1", "Name": "Song", "Type": "Audio"},
          "PlayState": {"IsPaused": true, "Shuffle": true, "RepeatMode": "RepeatAll"}}
         """)
         let state = EmbyWire.state(session: session)
@@ -50,10 +52,40 @@ struct EmbyWireTests {
     func stateNilWithoutItemAndUnknownRepeat() {
         #expect(EmbyWire.state(session: dict("{}")) == nil)
         let session = dict("""
-        {"NowPlayingItem": {"Id": "i1", "Name": "Song", "Type": "Audio"},
+        {"SupportedCommands": ["SetRepeatMode"],
+         "NowPlayingItem": {"Id": "i1", "Name": "Song", "Type": "Audio"},
          "PlayState": {"RepeatMode": "Bogus"}}
         """)
         #expect(EmbyWire.state(session: session)?.repeatMode == nil)
+    }
+
+    @Test
+    func stateHidesModesNotInSupportedCommands() {
+        let session = dict("""
+        {"NowPlayingItem": {"Id": "i1", "Name": "Song", "Type": "Audio"},
+         "PlayState": {"Shuffle": true, "RepeatMode": "RepeatAll"}}
+        """)
+        let state = EmbyWire.state(session: session)
+        #expect(state?.shuffle == nil)
+        #expect(state?.repeatMode == nil)
+
+        let shuffleOnly = dict("""
+        {"SupportedCommands": ["SetShuffleQueue"],
+         "NowPlayingItem": {"Id": "i1", "Name": "Song", "Type": "Audio"},
+         "PlayState": {"Shuffle": false, "RepeatMode": "RepeatAll"}}
+        """)
+        let partial = EmbyWire.state(session: shuffleOnly)
+        #expect(partial?.shuffle == false)
+        #expect(partial?.repeatMode == nil)
+
+        let repeatOnly = dict("""
+        {"SupportedCommands": ["SetRepeatMode"],
+         "NowPlayingItem": {"Id": "i1", "Name": "Song", "Type": "Audio"},
+         "PlayState": {"Shuffle": true, "RepeatMode": "RepeatAll"}}
+        """)
+        let other = EmbyWire.state(session: repeatOnly)
+        #expect(other?.shuffle == nil)
+        #expect(other?.repeatMode == .all)
     }
 
     @Test
@@ -69,6 +101,25 @@ struct EmbyWireTests {
         let picked = EmbyWire.pickSession(sessions: sessions)
         #expect(picked?["Id"] as? String == "ok")
         #expect(picked.map(EmbyWire.supportedCommands) == ["SetRepeatMode"])
+    }
+
+    @Test
+    func commandsFollowSupportedCapabilities() {
+        let queue = EmbyWire.shuffleCommand(on: true, supported: ["SetShuffleQueue", "SetPlaybackOrder"])
+        #expect(queue?.name == "SetShuffleQueue")
+        #expect(queue?.arguments == ["ShuffleMode": "Shuffle"])
+        let order = EmbyWire.shuffleCommand(on: false, supported: ["SetPlaybackOrder"])
+        #expect(order?.name == "SetPlaybackOrder")
+        #expect(order?.arguments == ["PlaybackOrder": "Default"])
+        #expect(EmbyWire.shuffleCommand(on: true, supported: ["SetRepeatMode"]) == nil)
+        #expect(EmbyWire.repeatCommand(mode: .one, supported: ["SetRepeatMode"])?.arguments == ["RepeatMode": "RepeatOne"])
+        #expect(EmbyWire.repeatCommand(mode: .off, supported: []) == nil)
+    }
+
+    @Test
+    func supportedCommandsParseMissingOrInvalidAsEmpty() {
+        #expect(EmbyWire.supportedCommands(dict("{}")).isEmpty)
+        #expect(EmbyWire.supportedCommands(dict(#"{"SupportedCommands": "Pause"}"#)).isEmpty)
     }
 
     @Test

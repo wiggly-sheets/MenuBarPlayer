@@ -1,8 +1,12 @@
 import AppKit
 
+private enum ArtworkLoadError: Error {
+    case tooLarge
+}
+
 /// Downloads cover art once per URL and keeps it in memory.
 ///
-/// Bounded: at most 64 images cached (oldest evicted), and failed lookups
+/// Bounded: at most 12 images cached (oldest evicted), and failed lookups
 /// are remembered for a minute so a bad URL is not retried on every poll.
 @MainActor
 final class ArtworkStore {
@@ -10,12 +14,19 @@ final class ArtworkStore {
 
     private static let maxEntries = 12
     private static let failureCooldown: TimeInterval = 60
+    nonisolated private static let maxImageBytes = 25 * 1024 * 1024
 
     private var cache: [URL: NSImage] = [:]
     private var order: [URL] = []
     private var pending: [URL: (token: UUID, task: Task<NSImage?, Never>)] = [:]
     private var failures: [URL: Date] = [:]
     private var thumbnails: [URL: NSImage] = [:]
+    private var generation = 0
+    private let loader: @Sendable (URL) async throws -> Data
+
+    init(loader: @escaping @Sendable (URL) async throws -> Data = { try await ArtworkStore.loadData(url: $0) }) {
+        self.loader = loader
+    }
 
     func seed(_ image: NSImage, for url: URL) {
         failures[url] = nil
@@ -34,7 +45,18 @@ final class ArtworkStore {
         }
     }
 
+    /// Restores an inline image after clear or eviction without re-parsing
+    /// when the entry is still present.
+    func seedIfMissing(data: Data, for url: URL) {
+        guard cache[url] == nil else {
+            touch(url)
+            return
+        }
+        seed(data: data, for: url)
+    }
+
     func clear() {
+        generation += 1
         pending.values.forEach { $0.task.cancel() }
         pending = [:]
         cache = [:]
@@ -56,7 +78,10 @@ final class ArtworkStore {
     }
 
     func image(for url: URL?) async -> NSImage? {
-        guard let url else { return nil }
+        guard let rawURL = url else { return nil }
+        let url = rawURL.scheme == "waveform-stream"
+            ? (WaveformStreamRegistry.shared.resolve(rawURL.absoluteString) ?? rawURL)
+            : rawURL
         if let cached = cache[url] {
             touch(url)
             return cached
@@ -64,21 +89,34 @@ final class ArtworkStore {
         if let failedAt = failures[url], Date().timeIntervalSince(failedAt) < Self.failureCooldown {
             return nil
         }
-        if let pending = pending[url] { return await pending.task.value }
+        if let inFlight = pending[url] {
+            let token = inFlight.token
+            let image = await inFlight.task.value
+            if Task.isCancelled { return nil }
+            if let cached = cache[url] {
+                touch(url)
+                return cached
+            }
+            guard self.pending[url]?.token == token else { return nil }
+            return image
+        }
 
+        let token = UUID()
+        let expectedGeneration = generation
+        let loader = self.loader
         let task = Task<NSImage?, Never> { () -> NSImage? in
-            guard let (data, response) = try? await URLSession.shared.data(from: url) else { return nil }
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
+            guard !Task.isCancelled else { return nil }
+            guard let data = try? await loader(url), !Task.isCancelled else { return nil }
             return Self.image(from: data, maxPixel: 600)
         }
-        let token = UUID()
         pending[url] = (token, task)
         let image = await task.value
-        // Only clear the slot this call owns; a newer fetch for the same
-        // URL must not be clobbered by a late-finishing older one.
-        if pending[url]?.token == token {
-            pending[url] = nil
+        // Only the live fetch may store: clear() bumps generation and
+        // removes the slot, and a newer fetch owns its own token.
+        guard !Task.isCancelled, generation == expectedGeneration, pending[url]?.token == token else {
+            return nil
         }
+        pending[url] = nil
         if let image {
             failures[url] = nil
             store(image, for: url)
@@ -89,6 +127,32 @@ final class ArtworkStore {
             }
         }
         return image
+    }
+
+    nonisolated private static func loadData(url: URL) async throws -> Data {
+        if url.isFileURL {
+            return try await Task.detached(priority: .utility) {
+                try Task.checkCancellation()
+                let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+                guard values.isRegularFile != false else { throw URLError(.fileDoesNotExist) }
+                if let size = values.fileSize, size > maxImageBytes { throw ArtworkLoadError.tooLarge }
+                let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                guard data.count <= maxImageBytes else { throw ArtworkLoadError.tooLarge }
+                return data
+            }.value
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 30
+        config.urlCache = nil
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(from: url)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw URLError(.badServerResponse)
+        }
+        guard data.count <= maxImageBytes else { throw ArtworkLoadError.tooLarge }
+        return data
     }
 
     private func store(_ image: NSImage, for url: URL) {

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import MenuBarPlayer
@@ -84,6 +85,45 @@ struct MediaRemoteWireTests {
         #expect(url?.absoluteString.contains("%7C") == true)
     }
 
+    @Test func artworkURLIncludesAlbumDurationAndContentID() {
+        let base = MediaRemoteWire.artworkURL(
+            bundleIdentifier: "com.apple.Music",
+            contentItemIdentifier: "item-a",
+            title: "Song",
+            artist: "Band",
+            album: "Album A",
+            duration: 200
+        )
+        let otherAlbum = MediaRemoteWire.artworkURL(
+            bundleIdentifier: "com.apple.Music",
+            contentItemIdentifier: "item-a",
+            title: "Song",
+            artist: "Band",
+            album: "Album B",
+            duration: 200
+        )
+        let otherDuration = MediaRemoteWire.artworkURL(
+            bundleIdentifier: "com.apple.Music",
+            contentItemIdentifier: "item-a",
+            title: "Song",
+            artist: "Band",
+            album: "Album A",
+            duration: 201
+        )
+        let otherItem = MediaRemoteWire.artworkURL(
+            bundleIdentifier: "com.apple.Music",
+            contentItemIdentifier: "item-b",
+            title: "Song",
+            artist: "Band",
+            album: "Album A",
+            duration: 200
+        )
+        #expect(base != nil)
+        #expect(base != otherAlbum)
+        #expect(base != otherDuration)
+        #expect(base != otherItem)
+    }
+
     @Test("position clamps to duration")
     func clampsToDuration() {
         let info: [String: Any] = [
@@ -139,5 +179,241 @@ struct MediaRemoteWireTests {
         let empty = MediaRemoteWire.queueItems(from: Data(#"{"queueItems":[]}"#.utf8), currentContentItemIdentifier: "id-x")
         #expect(empty != nil)
         #expect(empty?.isEmpty == true)
+    }
+
+    @Test func shuffleAndRepeatDefaultOffWhenAdvertisedByCommands() {
+        let info: [String: Any] = [
+            "title": "Song",
+            "playing": true,
+            "supportedCommands": [
+                ["id": 6, "enabled": true],
+                ["id": 7, "enabled": true],
+            ],
+        ]
+        let state = MediaRemoteWire.state(from: info)
+        #expect(state?.shuffle == false)
+        #expect(state?.repeatMode == .off)
+    }
+
+    @Test func onlyAdvertisedShuffleOrRepeatBecomesAvailable() {
+        let shuffleOnly: [String: Any] = [
+            "title": "Song",
+            "supportedCommands": [["id": 6, "enabled": true]],
+        ]
+        let shuffleState = MediaRemoteWire.state(from: shuffleOnly)
+        #expect(shuffleState?.shuffle == false)
+        #expect(shuffleState?.repeatMode == nil)
+
+        let repeatOnly: [String: Any] = [
+            "title": "Song",
+            "supportedCommands": [["id": 7, "enabled": true]],
+        ]
+        let repeatState = MediaRemoteWire.state(from: repeatOnly)
+        #expect(repeatState?.shuffle == nil)
+        #expect(repeatState?.repeatMode == .off)
+    }
+
+    @Test func disabledOrMissingCommandsDoNotEnableShuffleOrRepeat() {
+        let disabled: [String: Any] = [
+            "title": "Song",
+            "supportedCommands": [
+                ["id": 6, "enabled": false],
+                ["id": 7, "enabled": false],
+            ],
+        ]
+        let disabledState = MediaRemoteWire.state(from: disabled)
+        #expect(disabledState?.shuffle == nil)
+        #expect(disabledState?.repeatMode == nil)
+
+        let missing: [String: Any] = [
+            "title": "Song",
+            "supportedCommands": [["id": 4, "enabled": true]],
+        ]
+        let missingState = MediaRemoteWire.state(from: missing)
+        #expect(missingState?.shuffle == nil)
+        #expect(missingState?.repeatMode == nil)
+    }
+
+    @Test func reportedModesWinOverCommandAvailability() {
+        let info: [String: Any] = [
+            "title": "Song",
+            "shuffleMode": 3,
+            "repeatMode": 2,
+            "supportedCommands": [
+                ["id": 6, "enabled": true],
+                ["id": 7, "enabled": true],
+            ],
+        ]
+        let state = MediaRemoteWire.state(from: info)
+        #expect(state?.shuffle == true)
+        #expect(state?.repeatMode == .one)
+    }
+
+    @Test func unknownModeValuesStillExposeAdvertisedModes() {
+        let info: [String: Any] = [
+            "title": "Song",
+            "shuffleMode": 0,
+            "repeatMode": 0,
+            "supportedCommands": [],
+        ]
+        let state = MediaRemoteWire.state(from: info)
+        #expect(state?.shuffle == false)
+        #expect(state?.repeatMode == .off)
+    }
+
+    @Test func transportCapabilitiesFollowEnabledCommands() {
+        let info: [String: Any] = [
+            "title": "Song",
+            "playing": true,
+            "supportedCommands": [
+                ["id": 0, "enabled": true],
+                ["id": 1, "enabled": true],
+                ["id": 2, "enabled": false],
+                ["id": 3, "enabled": false],
+                ["id": 4, "enabled": true],
+                ["id": 5, "enabled": false],
+            ],
+        ]
+        let state = MediaRemoteWire.state(from: info)
+        #expect(state?.supportsPlayPause == false)
+        #expect(state?.supportsPlay == true)
+        #expect(state?.supportsPause == true)
+        #expect(state?.supportsStop == true)
+        #expect(state?.supportsNext == true)
+        #expect(state?.supportsPrevious == false)
+
+        let unknown = MediaRemoteWire.state(from: ["title": "Song", "playing": true])
+        #expect(unknown?.supportsPlayPause == nil)
+        #expect(unknown?.supportsPlay == nil)
+        #expect(unknown?.supportsPause == nil)
+        #expect(unknown?.supportsStop == nil)
+        #expect(unknown?.supportsNext == nil)
+        #expect(unknown?.supportsPrevious == nil)
+    }
+
+    @Test func scrubbingRequiresEnabledCommandWithOption() {
+        let key = "kMRMediaRemoteCommandInfoCanBeControlledByScrubbingKey"
+        let enabled: [String: Any] = [
+            "supportedCommands": [["id": 24, "enabled": true, "options": [key: true]]],
+        ]
+        let disabled: [String: Any] = [
+            "supportedCommands": [["id": 24, "enabled": false, "options": [key: true]]],
+        ]
+        let optionOff: [String: Any] = [
+            "supportedCommands": [["id": 24, "enabled": true, "options": [key: false]]],
+        ]
+        #expect(MediaRemoteSource.scrubbingSupported(enabled) == true)
+        #expect(MediaRemoteSource.scrubbingSupported(disabled) == false)
+        #expect(MediaRemoteSource.scrubbingSupported(optionOff) == false)
+    }
+
+    @Test func duplicateQueuePositionsUseFirstIdentifier() {
+        let items = [
+            QueueItem(position: 0, title: "One", artist: "", isCurrent: true, identifier: "first"),
+            QueueItem(position: 0, title: "Duplicate", artist: "", isCurrent: true, identifier: "second"),
+            QueueItem(position: 1, title: "Two", artist: "", isCurrent: false, identifier: "next"),
+        ]
+        let identifiers = MediaRemoteWire.queueIdentifiers(from: items)
+        #expect(identifiers[0] == "first")
+        #expect(identifiers[1] == "next")
+    }
+
+    @Test func commandSupportRequiresEnabledFlag() {
+        let info: [String: Any] = [
+            "supportedCommands": [
+                ["id": 3, "enabled": true],
+                ["id": 4, "enabled": false],
+                ["id": 7],
+            ],
+        ]
+        #expect(MediaRemoteWire.commandSupported(info, id: 3) == true)
+        #expect(MediaRemoteWire.commandSupported(info, id: 4) == false)
+        #expect(MediaRemoteWire.commandSupported(info, id: 7) == true)
+        #expect(MediaRemoteWire.commandSupported(info, id: 5) == false)
+    }
+
+    @Test func transportConsultsAdvertisedCommandsWhenPresent() {
+        let commands: Set<Int> = [0, 2, 4]
+        #expect(MediaRemoteSource.transportAllowed(2, advertisedCommands: commands) == true)
+        #expect(MediaRemoteSource.transportAllowed(4, advertisedCommands: commands) == true)
+        #expect(MediaRemoteSource.transportAllowed(5, advertisedCommands: commands) == false)
+        #expect(MediaRemoteSource.transportAllowed(5, advertisedCommands: []) == false)
+        #expect(MediaRemoteSource.transportAllowed(5, advertisedCommands: nil) == true)
+    }
+
+    @Test func stopFallbackRequiresPauseAdvertised() {
+        #expect(MediaRemoteSource.stopCommandID(stopSupported: true, advertisedCommands: []) == 3)
+        #expect(MediaRemoteSource.stopCommandID(stopSupported: false, advertisedCommands: [1, 2]) == 1)
+        #expect(MediaRemoteSource.stopCommandID(stopSupported: false, advertisedCommands: [2]) == nil)
+        #expect(MediaRemoteSource.stopCommandID(stopSupported: false, advertisedCommands: nil) == 1)
+    }
+
+    @Test func reportedElapsedPositionAcceptsSameTrackRestart() {
+        let track = Track(title: "Song", artist: "Band", duration: 200)
+        let origin = Date(timeIntervalSince1970: 1_000)
+        let state = PlaybackState(track: track, status: .playing, position: 0, updatedAt: origin.addingTimeInterval(1))
+        let result = MediaRemoteSource.stabilize(
+            state,
+            previousKey: MediaRemoteSource.stabilizeKey(track: track, bundleID: nil),
+            previousPos: 100,
+            previousDate: origin,
+            expectedSeekDate: nil,
+            reportedPosition: true
+        )
+        #expect(result.position == 0)
+    }
+
+    private func pngData(pixels: Int) -> Data {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixels,
+            pixelsHigh: pixels,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        return rep.representation(using: .png, properties: [:])!
+    }
+
+    @Test @MainActor func artworkUpdatesWhenDataChangesForSameKey() async {
+        ArtworkStore.shared.clear()
+        let source = MediaRemoteSource()
+        var info: [String: Any] = [
+            "bundleIdentifier": "com.apple.Music",
+            "contentItemIdentifier": "item-a",
+            "title": "Song",
+            "artist": "Band",
+            "album": "Album",
+            "duration": 200,
+        ]
+        info["artworkData"] = pngData(pixels: 4).base64EncodedString()
+        let url = source.artworkURL(from: info, decode: true)
+        #expect(url != nil)
+        #expect(await ArtworkStore.shared.image(for: url)?.size.width == 4)
+
+        info["artworkData"] = pngData(pixels: 8).base64EncodedString()
+        let sameURL = source.artworkURL(from: info, decode: true)
+        #expect(sameURL == url)
+        #expect(await ArtworkStore.shared.image(for: url)?.size.width == 8)
+        ArtworkStore.shared.clear()
+    }
+
+    @Test func timestampOnlyPayloadStillClampsBackwardJump() {
+        let track = Track(title: "Song", artist: "Band", duration: 200)
+        let origin = Date(timeIntervalSince1970: 1_000)
+        let state = PlaybackState(track: track, status: .playing, position: 0, updatedAt: origin.addingTimeInterval(1))
+        let result = MediaRemoteSource.stabilize(
+            state,
+            previousKey: MediaRemoteSource.stabilizeKey(track: track, bundleID: nil),
+            previousPos: 100,
+            previousDate: origin,
+            expectedSeekDate: nil,
+            reportedPosition: false
+        )
+        #expect(result.position == 101)
     }
 }

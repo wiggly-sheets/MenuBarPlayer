@@ -20,6 +20,41 @@ enum JellyfinWire {
         return value
     }
 
+    static func supportedCommands(_ session: JSONDict) -> Set<String> {
+        guard let names = session["SupportedCommands"] as? [String] else { return [] }
+        return Set(names)
+    }
+
+    struct RemoteCommand: Equatable {
+        let name: String
+        let arguments: [String: String]
+    }
+
+    static func shuffleCommand(on: Bool, supported: Set<String>) -> RemoteCommand? {
+        if supported.contains("SetShuffleQueue") {
+            return RemoteCommand(
+                name: "SetShuffleQueue",
+                arguments: ["ShuffleMode": on ? "Shuffle" : "Sorted"])
+        }
+        if supported.contains("SetPlaybackOrder") {
+            return RemoteCommand(
+                name: "SetPlaybackOrder",
+                arguments: ["PlaybackOrder": on ? "Shuffle" : "Default"])
+        }
+        return nil
+    }
+
+    static func repeatCommand(mode: RepeatMode, supported: Set<String>) -> RemoteCommand? {
+        guard supported.contains("SetRepeatMode") else { return nil }
+        let name: String
+        switch mode {
+        case .off: name = "RepeatNone"
+        case .all: name = "RepeatAll"
+        case .one: name = "RepeatOne"
+        }
+        return RemoteCommand(name: "SetRepeatMode", arguments: ["RepeatMode": name])
+    }
+
     /// First audio session with a now-playing item that accepts remote
     /// commands, preferring the token owner's own session.
     static func pickSession(sessions: [JSONDict], userId: String?) -> JSONDict? {
@@ -56,18 +91,28 @@ enum JellyfinWire {
               let title = string(item, "Name") else { return nil }
         let playState = session["PlayState"] as? JSONDict ?? [:]
         let paused = (playState["IsPaused"] as? NSNumber)?.boolValue ?? false
+        let supported = supportedCommands(session)
+        let canShuffle = supported.contains("SetShuffleQueue") || supported.contains("SetPlaybackOrder")
         let shuffle: Bool?
-        switch playState["PlaybackOrder"] as? String {
-        case "Shuffle": shuffle = true
-        case "Default": shuffle = false
-        default: shuffle = nil
+        if canShuffle {
+            switch playState["PlaybackOrder"] as? String {
+            case "Shuffle": shuffle = true
+            case "Default": shuffle = false
+            default: shuffle = nil
+            }
+        } else {
+            shuffle = nil
         }
         let repeatMode: RepeatMode?
-        switch playState["RepeatMode"] as? String {
-        case "RepeatOne": repeatMode = .one
-        case "RepeatAll": repeatMode = .all
-        case "RepeatNone": repeatMode = .off
-        default: repeatMode = nil
+        if supported.contains("SetRepeatMode") {
+            switch playState["RepeatMode"] as? String {
+            case "RepeatOne": repeatMode = .one
+            case "RepeatAll": repeatMode = .all
+            case "RepeatNone": repeatMode = .off
+            default: repeatMode = nil
+            }
+        } else {
+            repeatMode = nil
         }
         let duration = ticksToSeconds(item["RunTimeTicks"])
         return PlaybackState(
@@ -162,11 +207,12 @@ final class JellyfinSource: PlaybackSource {
     private var timer: Timer?
     private var running = false
     private var generation = 0
+    private var lifecycle = 0
     private var lastState = PlaybackState.idle
     private var lastErrorText: String?
     private var sessionId: String?
-    private var lastIsPaused: Bool?
     private var userId: String?
+    private var supported: Set<String> = []
 
     private var unreachableMessage: String {
         "Jellyfin unreachable at \(baseURL). Check the server address in Settings."
@@ -197,6 +243,7 @@ final class JellyfinSource: PlaybackSource {
 
     func start() {
         guard timer == nil else { return }
+        lifecycle += 1
         running = true
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
@@ -210,7 +257,9 @@ final class JellyfinSource: PlaybackSource {
         timer = nil
         running = false
         generation += 1
+        lifecycle += 1
         sessionId = nil
+        supported = []
         lastErrorText = nil
         onError?(nil)
         publish(nil)
@@ -233,15 +282,11 @@ final class JellyfinSource: PlaybackSource {
         case .playPause:
             playing("PlayPause")
         case .play:
-            if lastIsPaused == true {
-                playing("Unpause")
-            }
+            playing("Unpause")
         case .stop:
             playing("Stop")
         case .pause:
-            if lastIsPaused == false {
-                playing("Pause")
-            }
+            playing("Pause")
         case .next:
             playing("NextTrack")
         case .previous:
@@ -252,15 +297,11 @@ final class JellyfinSource: PlaybackSource {
         case .seekRelative:
             return
         case .setShuffle(let on):
-            remoteCommand("SetShuffleQueue", ["ShuffleMode": on ? "Shuffle" : "Sorted"])
+            guard let command = JellyfinWire.shuffleCommand(on: on, supported: supported) else { return }
+            remoteCommand(command.name, command.arguments)
         case .setRepeat(let mode):
-            let name: String
-            switch mode {
-            case .off: name = "RepeatNone"
-            case .all: name = "RepeatAll"
-            case .one: name = "RepeatOne"
-            }
-            remoteCommand("SetRepeatMode", ["RepeatMode": name])
+            guard let command = JellyfinWire.repeatCommand(mode: mode, supported: supported) else { return }
+            remoteCommand(command.name, command.arguments)
         case .playAtPosition:
             return
         }
@@ -283,7 +324,7 @@ final class JellyfinSource: PlaybackSource {
             completion([])
             return
         }
-        let gen = generation
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else {
                 completion([])
@@ -317,7 +358,7 @@ final class JellyfinSource: PlaybackSource {
             if byId.isEmpty, let full = session["NowPlayingQueueFullItems"] as? [JellyfinWire.JSONDict] {
                 byId = JellyfinWire.itemsById(full)
             }
-            guard self.running, self.generation == gen else {
+            guard self.running, self.lifecycle == token else {
                 completion([])
                 return
             }
@@ -350,14 +391,13 @@ final class JellyfinSource: PlaybackSource {
             }
             guard let session = JellyfinWire.pickSession(sessions: sessions, userId: self.userId) else {
                 self.sessionId = nil
-                self.lastIsPaused = nil
+                self.supported = []
                 self.reportError(nil)
                 self.publish(nil)
                 return
             }
             self.sessionId = session["Id"] as? String
-            let playState = session["PlayState"] as? JellyfinWire.JSONDict
-            self.lastIsPaused = (playState?["IsPaused"] as? NSNumber)?.boolValue
+            self.supported = JellyfinWire.supportedCommands(session)
             self.reportError(nil)
             self.publish(JellyfinWire.state(session: session, artworkURL: JellyfinWire.artworkURL(session: session, baseURL: baseURL, token: JellyfinKeychain.token())))
         }

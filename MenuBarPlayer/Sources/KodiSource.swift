@@ -47,13 +47,19 @@ enum KodiWire {
             ?? timeToSeconds(properties["totaltime"])
         let canShuffle = (properties["canshuffle"] as? NSNumber)?.boolValue ?? true
         let shuffle: Bool? = canShuffle ? (properties["shuffled"] as? NSNumber)?.boolValue : nil
+        let canRepeat = (properties["canrepeat"] as? NSNumber)?.boolValue ?? true
         let repeatMode: RepeatMode?
-        switch properties["repeat"] as? String {
-        case "one": repeatMode = .one
-        case "all": repeatMode = .all
-        case "off": repeatMode = .off
-        default: repeatMode = nil
+        if canRepeat {
+            switch properties["repeat"] as? String {
+            case "one": repeatMode = .one
+            case "all": repeatMode = .all
+            case "off": repeatMode = .off
+            default: repeatMode = nil
+            }
+        } else {
+            repeatMode = nil
         }
+        let canSeek = (properties["canseek"] as? NSNumber)?.boolValue
         return PlaybackState(
             track: Track(
                 title: title,
@@ -67,7 +73,8 @@ enum KodiWire {
             updatedAt: now,
             sourceBundleIdentifier: nil,
             shuffle: shuffle,
-            repeatMode: repeatMode)
+            repeatMode: repeatMode,
+            supportsSeek: canSeek)
     }
 
     static func queueItems(items: [JSONDict], currentPosition: Int) -> [QueueItem] {
@@ -99,6 +106,7 @@ final class KodiSource: PlaybackSource {
     private var timer: Timer?
     private var running = false
     private var generation = 0
+    private var lifecycle = 0
     private var requestID = 1
     private var lastState = PlaybackState.idle
     private var lastErrorText: String?
@@ -127,6 +135,7 @@ final class KodiSource: PlaybackSource {
     func start() {
         guard !running else { return }
         running = true
+        lifecycle += 1
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.poll() }
@@ -137,6 +146,7 @@ final class KodiSource: PlaybackSource {
     func stop() {
         running = false
         generation += 1
+        lifecycle += 1
         timer?.invalidate()
         timer = nil
         reportError(nil)
@@ -165,7 +175,7 @@ final class KodiSource: PlaybackSource {
             case .pause:
                 call = ("Player.PlayPause", ["playerid": playerID, "play": false])
             case .stop:
-                call = ("Player.PlayPause", ["playerid": playerID, "play": false])
+                call = ("Player.Stop", ["playerid": playerID])
             case .next:
                 call = ("Player.GoTo", ["playerid": playerID, "to": "next"])
             case .previous:
@@ -180,8 +190,18 @@ final class KodiSource: PlaybackSource {
                     "milliseconds": Int((total - Double(whole)) * 1000),
                 ]
                 call = ("Player.Seek", ["playerid": playerID, "value": ["time": time]])
-            case .seekRelative:
-                return
+            case .seekRelative(let delta):
+                let current = self.lastState.position + delta
+                let duration = self.lastState.track?.duration ?? 0
+                let target = max(0, duration > 0 ? min(current, duration) : current)
+                let whole = Int(target)
+                let time: KodiWire.JSONDict = [
+                    "hours": whole / 3600,
+                    "minutes": (whole % 3600) / 60,
+                    "seconds": whole % 60,
+                    "milliseconds": Int((target - Double(whole)) * 1000),
+                ]
+                call = ("Player.Seek", ["playerid": playerID, "value": ["time": time]])
             case .setShuffle(let on):
                 call = ("Player.SetShuffle", ["playerid": playerID, "shuffle": on])
             case .setRepeat(let mode):
@@ -206,7 +226,7 @@ final class KodiSource: PlaybackSource {
     }
 
     func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
-        let gen = generation
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { completion([]); return }
             guard let playerID = await self.resolvePlayerID(),
@@ -215,7 +235,7 @@ final class KodiSource: PlaybackSource {
                       "playlistid": playlistID,
                       "properties": ["title", "artist", "album", "duration", "file"],
                   ]) as? KodiWire.JSONDict,
-                  self.running, self.generation == gen else {
+                  self.running, self.lifecycle == token else {
                 completion([])
                 return
             }
@@ -294,7 +314,7 @@ final class KodiSource: PlaybackSource {
             self.playerID = playerID
             guard let properties = await self.rpc("Player.GetProperties", params: [
                 "playerid": playerID,
-                "properties": ["speed", "time", "totaltime", "playlistid", "position", "repeat", "shuffled", "canshuffle"],
+                "properties": ["speed", "time", "totaltime", "playlistid", "position", "repeat", "shuffled", "canshuffle", "canrepeat", "canseek"],
             ]) as? KodiWire.JSONDict,
                   let item = await self.rpc("Player.GetItem", params: [
                       "playerid": playerID,

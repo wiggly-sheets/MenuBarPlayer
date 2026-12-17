@@ -112,6 +112,8 @@ final class LyrionSource: PlaybackSource {
     private let port: Int
     private var timer: Timer?
     private var generation = 0
+    private var lifecycle = 0
+    private var running = false
     private var requestID = 0
     private var playerID: String?
     private var polling = false
@@ -129,6 +131,8 @@ final class LyrionSource: PlaybackSource {
     }
 
     func start() {
+        running = true
+        lifecycle += 1
         timer?.invalidate()
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -138,6 +142,8 @@ final class LyrionSource: PlaybackSource {
     }
 
     func stop() {
+        running = false
+        lifecycle += 1
         timer?.invalidate()
         timer = nil
         generation += 1
@@ -180,14 +186,19 @@ final class LyrionSource: PlaybackSource {
     }
 
     func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
+        guard running else { completion([]); return }
+        let token = lifecycle
         Task { @MainActor in
             var resolved = playerID
             if resolved == nil { resolved = await resolvePlayerID() }
+            guard self.running, self.lifecycle == token else { completion([]); return }
             guard let resolved,
                   let result = await request(params: [resolved, ["status", "0", "500", "tags:adtl"]]) else {
+                guard self.running, self.lifecycle == token else { completion([]); return }
                 completion([])
                 return
             }
+            guard self.running, self.lifecycle == token else { completion([]); return }
             completion(LyrionWire.queueItems(result: result))
         }
     }

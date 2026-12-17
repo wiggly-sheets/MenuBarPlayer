@@ -49,6 +49,13 @@ struct VLCWireTests {
         #expect(leaves.map(\.name) == ["first.wav", "Song B"])
     }
 
+    @Test func localFilePathParsesFileURLs() {
+        #expect(VLCWire.localFilePath("file:///Users/me/my%20song.flac") == "/Users/me/my song.flac")
+        #expect(VLCWire.localFilePath("file://localhost/Users/me/my%20song.flac") == "/Users/me/my song.flac")
+        #expect(VLCWire.localFilePath("https://example.com/song.flac") == nil)
+        #expect(VLCWire.localFilePath("not a url") == nil)
+    }
+
     @Test func queueItemsMarkCurrentByLeafID() {
         let leaves = [
             VLCWire.Leaf(id: 2, name: "first.wav", duration: 100),
@@ -70,7 +77,9 @@ struct VLCArtworkTests {
         let scalars = ["state": "playing", "time": "3", "length": "200"]
         let meta = ["title": "Song", "arturl": "https://img.example/cover.jpg"]
         #expect(VLCWire.state(scalars: scalars, meta: meta, currentName: nil, now: Date())?.track?.artworkURL?.absoluteString == "https://img.example/cover.jpg")
-        let badMeta = ["title": "Song", "arturl": "file:///etc/passwd"]
+        let fileMeta = ["title": "Song", "arturl": "file:///tmp/cover.jpg"]
+        #expect(VLCWire.state(scalars: scalars, meta: fileMeta, currentName: nil, now: Date())?.track?.artworkURL?.isFileURL == true)
+        let badMeta = ["title": "Song", "arturl": "ftp://example.com/cover.jpg"]
         #expect(VLCWire.state(scalars: scalars, meta: badMeta, currentName: nil, now: Date())?.track?.artworkURL == nil)
     }
 }

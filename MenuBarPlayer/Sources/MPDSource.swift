@@ -22,7 +22,7 @@ final class MPDSource: PlaybackSource {
     private var connection: NWConnection?
     private var buffer = Data()
     private var lines: [String] = []
-    private var pending: [(handler: ([String], Data?) -> Void, deadline: Date)] = []
+    private var pending: [(handler: ([String], Data?) -> Void, deadline: Date, quietError: Bool, onAbort: (() -> Void)?)] = []
     private var connected = false
     private var pollTimer: Timer?
     private var reconnect: Timer?
@@ -37,6 +37,7 @@ final class MPDSource: PlaybackSource {
     private static let suspendedConsumeKey = "mpdSuspendedConsume"
     private var lastSong: [String: String]?
     private var artCache: [String: URL] = [:]
+    private var artFailed: Set<String> = []
     private var artFetchFile: String?
     private var binaryRemaining = 0
     private var binaryData = Data()
@@ -86,7 +87,8 @@ final class MPDSource: PlaybackSource {
         watchdog?.invalidate()
         watchdog = nil
         connected = false
-        pending.removeAll()
+        cancelPending()
+        artFailed.removeAll()
         artFetchFile = nil
         connection?.cancel()
         connection = nil
@@ -192,7 +194,7 @@ final class MPDSource: PlaybackSource {
         self.connection = connection
         buffer.removeAll()
         lines.removeAll()
-        pending.removeAll()
+        cancelPending()
 
         connection.stateUpdateHandler = { [weak self] newState in
             Task { @MainActor in
@@ -224,7 +226,8 @@ final class MPDSource: PlaybackSource {
 
     private func disconnected() {
         connected = false
-        pending.removeAll()
+        cancelPending()
+        artFailed.removeAll()
         artFetchFile = nil
         watchdog?.invalidate()
         watchdog = nil
@@ -334,7 +337,9 @@ final class MPDSource: PlaybackSource {
         binaryOverflow = false
         expectBinaryNewline = false
         if let ackError {
-            onError?(ackError)
+            if !entry.quietError {
+                onError?(ackError)
+            }
             self.ackError = nil
         }
         entry.handler(answer, binary)
@@ -360,11 +365,20 @@ final class MPDSource: PlaybackSource {
 
     // MARK: - Commands
 
-    private func request(_ command: String, then handler: (([String], Data?) -> Void)? = nil) {
+    private func request(_ command: String, quietError: Bool = false, then handler: (([String], Data?) -> Void)? = nil, onAbort: (() -> Void)? = nil) {
         guard connected, let connection, pending.count < Self.maxPending else { return }
-        pending.append((handler ?? { _, _ in }, Date().addingTimeInterval(Self.responseTimeout)))
+        pending.append((handler ?? { _, _ in }, Date().addingTimeInterval(Self.responseTimeout), quietError, onAbort))
         armWatchdog()
         connection.send(content: Data((command + "\n").utf8), completion: .contentProcessed { _ in })
+    }
+
+    /// Drops every in-flight request and lets abort-aware callers finish.
+    private func cancelPending() {
+        let entries = pending
+        pending.removeAll()
+        for entry in entries {
+            entry.onAbort?()
+        }
     }
 
     private func poll() {
@@ -436,7 +450,7 @@ final class MPDSource: PlaybackSource {
         reconcileConsume(status: status)
         lastSong = song
         let file = song["file"]
-        if let file, artCache[file] == nil {
+        if let file {
             fetchArtworkIfNeeded(file: file)
         }
         var state = MPDWire.state(status: status, song: song, artworkURL: file.flatMap { artCache[$0] })
@@ -451,67 +465,63 @@ final class MPDSource: PlaybackSource {
         }
         // Compare ignoring updatedAt: a fresh timestamp alone is not a
         // change, and must not steal arbitration from other sources.
-        var comparable = state
-        comparable.updatedAt = lastState.updatedAt
-        if comparable == lastState {
-            return
-        }
-        if state.track == lastState.track, state.status == lastState.status {
-            // Position only: publish so the seek bar moves, keeping the
-            // old timestamp so arbitration does not churn.
-            state.updatedAt = lastState.updatedAt
-        } else {
-            state.updatedAt = Date()
-        }
+        guard let published = MPDWire.publishedState(previous: lastState, candidate: state) else { return }
+        state = published
         lastState = state
         onUpdate?(state.track == nil && state.status == .stopped ? nil : state)
     }
 
-    // MARK: - Album art (readpicture)
+    // MARK: - Album art (readpicture, then albumart)
 
     private func fetchArtworkIfNeeded(file: String) {
-        guard connected, pending.isEmpty, artFetchFile == nil, artCache[file] == nil else { return }
+        guard connected, pending.isEmpty, artFetchFile == nil,
+              MPDWire.shouldFetchArtwork(file: file, cached: artCache[file] != nil, failedFiles: artFailed) else { return }
         artFetchFile = file
-        fetchChunk(file: file, offset: 0, collected: Data())
+        fetchChunk(file: file, command: .readPicture, offset: 0, collected: Data())
     }
 
-    private func fetchChunk(file: String, offset: Int, collected: Data) {
-        let escaped = file
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        request("readpicture \"\(escaped)\" \(offset)") { [weak self] lines, binary in
+    private func fetchChunk(
+        file: String,
+        command: MPDWire.ArtworkCommand,
+        offset: Int,
+        collected: Data
+    ) {
+        // Missing embedded art and missing cover files both answer ACK;
+        // neither is a playback error.
+        request(MPDWire.artworkCommand(command, file: file, offset: offset), quietError: true) { [weak self] lines, binary in
             guard let self else { return }
-            let values = MPDWire.parse(lines)
-            guard let total = values["size"].flatMap(Int.init), let chunk = binary, !chunk.isEmpty else {
+            switch MPDWire.artworkAction(
+                command: command,
+                responseLines: lines,
+                binary: binary,
+                collected: collected,
+                maxBytes: Self.maxArtBytes
+            ) {
+            case .request(let next, let nextOffset, let data):
+                self.fetchChunk(file: file, command: next, offset: nextOffset, collected: data)
+            case .failed:
                 self.artFetchFile = nil
-                return
-            }
-            var data = collected
-            data.append(chunk)
-            if data.count < total, data.count <= Self.maxArtBytes {
-                self.fetchChunk(file: file, offset: data.count, collected: data)
-                return
-            }
-            self.artFetchFile = nil
-            guard data.count == total, let url = Self.writeArtwork(data, forFile: file) else { return }
-            if self.artCache.count >= 32, let evict = self.artCache.keys.first {
-                self.artCache.removeValue(forKey: evict)
-            }
-            self.artCache[file] = url
-            if let status = self.lastStatus, let song = self.lastSong, song["file"] == file {
-                self.apply(status: status, song: song)
+                self.artFailed.insert(file)
+            case .complete(let data):
+                self.artFetchFile = nil
+                guard let url = Self.writeArtwork(data, forFile: file) else {
+                    self.artFailed.insert(file)
+                    return
+                }
+                if self.artCache.count >= 32, let evict = self.artCache.keys.first {
+                    self.artCache.removeValue(forKey: evict)
+                }
+                self.artCache[file] = url
+                self.artFailed.remove(file)
+                if let status = self.lastStatus, let song = self.lastSong, song["file"] == file {
+                    self.apply(status: status, song: song)
+                }
             }
         }
     }
 
     private static func writeArtwork(_ data: Data, forFile file: String) -> URL? {
-        let ext: String
-        switch data.first {
-        case 0xFF: ext = "jpg"
-        case 0x89: ext = "png"
-        case 0x47: ext = "gif"
-        default: return nil
-        }
+        guard let ext = MPDWire.artworkExtension(for: data) else { return nil }
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         for byte in file.utf8 {
             hash ^= UInt64(byte)
@@ -551,9 +561,11 @@ final class MPDSource: PlaybackSource {
             return
         }
         let current = lastStatus?["song"].flatMap { Int($0) } ?? lastStatus?["songpos"].flatMap { Int($0) }
-        request("playlistinfo") { lines, _ in
+        request("playlistinfo", then: { lines, _ in
             completion(MPDWire.queueItems(from: lines, currentPosition: current))
-        }
+        }, onAbort: {
+            completion([])
+        })
     }
 
     private func scheduleQuickPoll() {

@@ -71,11 +71,49 @@ struct SpectrumTests {
         let missing = "menubarplayer-missing-" + UUID().uuidString + "/gone.flac"
         #expect(WaveformBuckets.resolveFile(missing, durationSeconds: nil) == nil)
     }
+
+    @Test func metadataQueryEscapesTitleAndFiltersAudio() {
+        let query = WaveformBuckets.metadataQuery(title: #"Say "Hi" \ There"#)
+        #expect(query.contains(#"kMDItemContentTypeTree == "public.audio""#))
+        #expect(query.contains(#"Say \"Hi\" \\ There"#))
+        #expect(query.contains("kMDItemTitle"))
+        #expect(query.contains("kMDItemFSName"))
+    }
+
+    @Test func durationMatchesWithinTolerance() {
+        #expect(WaveformBuckets.durationMatches(actual: 182, expected: 180))
+        #expect(!WaveformBuckets.durationMatches(actual: 190, expected: 180))
+        #expect(!WaveformBuckets.durationMatches(actual: 0, expected: 180))
+    }
+
+    @Test @MainActor func waveformStreamRegistryHidesAuthenticatedURL() {
+        let remote = URL(string: "https://example.plex.direct:32400/library/parts/7/8/song.flac?X-Plex-Token=secret")!
+        let handle = WaveformStreamRegistry.shared.register(remote)
+        #expect(handle.hasPrefix("waveform-stream://"))
+        #expect(!handle.contains("X-Plex-Token"))
+        #expect(!handle.contains("secret"))
+        #expect(WaveformStreamRegistry.shared.resolve(handle) == remote)
+        #expect(WaveformStreamRegistry.shared.register(remote) == handle)
+    }
+
+    @Test @MainActor func waveformStreamRegistryRefreshesExistingOnRegister() {
+        let registry = WaveformStreamRegistry()
+        let first = URL(string: "https://example.com/0.flac")!
+        let handle0 = registry.register(first)
+        let handle1 = registry.register(URL(string: "https://example.com/1.flac")!)
+        for index in 2..<16 {
+            _ = registry.register(URL(string: "https://example.com/\(index).flac")!)
+        }
+        #expect(registry.register(first) == handle0)
+        _ = registry.register(URL(string: "https://example.com/16.flac")!)
+        #expect(registry.resolve(handle0) == first)
+        #expect(registry.resolve(handle1) == nil)
+    }
 }
 
 @Suite("waveform remote decode")
 struct WaveformRemoteDecodeTests {
-    @Test func unreachableURLYieldsNil() {
-        #expect(WaveformBuckets.decodePeaks(url: URL(string: "http://127.0.0.1:9/nope.mp3")!) == nil)
+    @Test func unreachableURLYieldsNil() async {
+        #expect(await WaveformBuckets.decodePeaks(url: URL(string: "http://127.0.0.1:9/nope.mp3")!) == nil)
     }
 }

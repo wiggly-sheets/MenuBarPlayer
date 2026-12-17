@@ -57,7 +57,24 @@ enum FoobarWire {
         return (nil, nil)
     }
 
-    static func state(player: [String: Any], now: Date) -> PlaybackState? {
+    /// Beefweb serves current cover art at /api/artwork/current. The
+    /// cache-busting query changes per track so ArtworkStore refetches;
+    /// Beefweb ignores unknown query parameters.
+    static func artworkURL(host: String, port: Int, player: [String: Any]) -> URL? {
+        guard let item = activeItem(in: player) else { return nil }
+        let cols = columns(in: item)
+        let identity = cols.count > 3 && !cols[3].isEmpty ? cols[3] : cols.joined(separator: "|")
+        guard !identity.isEmpty else { return nil }
+        var components = URLComponents()
+        components.scheme = "http"
+        components.host = host
+        components.port = port
+        components.path = "/api/artwork/current"
+        components.queryItems = [URLQueryItem(name: "f", value: identity)]
+        return components.url
+    }
+
+    static func state(player: [String: Any], now: Date, artworkURL: URL? = nil) -> PlaybackState? {
         guard let item = activeItem(in: player),
               let playbackState = player["playbackState"] as? String,
               playbackState == "playing" || playbackState == "paused" else { return nil }
@@ -71,6 +88,7 @@ enum FoobarWire {
                 artist: cols.count > 1 ? cols[1] : "",
                 album: cols.count > 2 ? cols[2] : "",
                 duration: duration > 0 ? duration : nil,
+                artworkURL: artworkURL,
                 localPath: cols.count > 3 && cols[3].hasPrefix("/") ? cols[3] : nil
             ),
             status: playbackState == "playing" ? .playing : .paused,
@@ -168,6 +186,8 @@ final class FoobarSource: PlaybackSource {
     private let port: Int
     private var timer: Timer?
     private var generation = 0
+    private var lifecycle = 0
+    private var running = false
     private var lastState: PlaybackState?
     private var lastErrorText: String?
     private var lastPlaylistID: String?
@@ -188,6 +208,9 @@ final class FoobarSource: PlaybackSource {
     }
 
     func start() {
+        running = true
+        lifecycle += 1
+        timer?.invalidate()
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
@@ -196,6 +219,8 @@ final class FoobarSource: PlaybackSource {
     }
 
     func stop() {
+        running = false
+        lifecycle += 1
         timer?.invalidate()
         timer = nil
         generation += 1
@@ -315,16 +340,18 @@ final class FoobarSource: PlaybackSource {
     private func poll() {
         generation += 1
         let gen = generation
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard let data = await self.fetch("player?\(self.columnsQuery)", method: "GET", body: nil),
                   let root = FoobarWire.dict(data),
                   let player = FoobarWire.player(in: root) else {
+                guard self.running, self.lifecycle == token, gen == self.generation else { return }
                 self.reportError(self.unreachableMessage)
                 self.publish(nil)
                 return
             }
-            guard gen == self.generation else { return }
+            guard self.running, self.lifecycle == token, gen == self.generation else { return }
             self.lastPlaylistID = FoobarWire.playlistID(in: player)
             self.lastPlaylistIndex = FoobarWire.playlistIndex(in: player)
             self.lastActiveIndex = FoobarWire.activeIndex(in: player)
@@ -333,7 +360,8 @@ final class FoobarSource: PlaybackSource {
                 self.lastModeIndex = mode.index
             }
             self.reportError(nil)
-            self.publish(FoobarWire.state(player: player, now: Date()))
+            let artworkURL = FoobarWire.artworkURL(host: self.host, port: self.port, player: player)
+            self.publish(FoobarWire.state(player: player, now: Date(), artworkURL: artworkURL))
         }
     }
 

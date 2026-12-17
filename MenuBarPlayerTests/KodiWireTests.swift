@@ -73,6 +73,32 @@ struct KodiWireTests {
         let remoteItem = json("{\"title\":\"Song\",\"file\":\"smb://nas/music/song.mp3\"}")
         #expect(KodiWire.state(properties: properties, item: remoteItem)?.track?.localPath == nil)
     }
+
+    @Test func canRepeatFalseHidesRepeatMode() {
+        let properties = json("""
+        {"speed": 1, "repeat": "all", "canrepeat": false}
+        """)
+        let item = json("""
+        {"title": "Song", "artist": ["Artist"], "duration": 200}
+        """)
+        let state = KodiWire.state(properties: properties, item: item)
+        #expect(state?.repeatMode == nil)
+    }
+
+    @Test func canSeekMapsSupportsSeek() {
+        let item = json("""
+        {"title": "Song", "artist": ["Artist"], "duration": 200}
+        """)
+        let yes = json("""
+        {"speed": 1, "canseek": true}
+        """)
+        let no = json("""
+        {"speed": 1, "canseek": false}
+        """)
+        #expect(KodiWire.state(properties: yes, item: item)?.supportsSeek == true)
+        #expect(KodiWire.state(properties: no, item: item)?.supportsSeek == false)
+    }
+
 }
 
 @Suite("Kodi artwork")

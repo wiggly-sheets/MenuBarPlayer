@@ -118,22 +118,71 @@ enum WaveformBuckets {
         return nil
     }
 
-    private static func spotlightMatch(base: String, durationSeconds: Double?) -> String? {
+    /// Spotlights audio files whose title or filename matches the track.
+    static func metadataQuery(title: String) -> String {
+        let escaped = title
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return [
+            "kMDItemContentTypeTree == \"public.audio\"",
+            "(kMDItemTitle == \"*\(escaped)*\"cd || kMDItemFSName == \"*\(escaped)*\"cd || kMDItemDisplayName == \"*\(escaped)*\"cd)"
+        ].joined(separator: " && ")
+    }
+
+    static func durationMatches(actual: Double, expected: Double) -> Bool {
+        guard expected > 0, actual.isFinite, actual > 0 else { return false }
+        let tolerance = max(2.0, expected * 0.05)
+        return abs(actual - expected) <= tolerance
+    }
+
+    /// Finds a local audio file for metadata-only sources such as Now
+    /// Playing. Title comes from Spotlight, then duration disambiguates.
+    static func findLocalFile(title: String, artist: String, album: String, durationSeconds: Double?) -> String? {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        let fm = FileManager.default
+        let found = runMDFind(arguments: [metadataQuery(title: title)], timeout: 1.5)
+            .filter { fm.fileExists(atPath: $0) }
+        guard !found.isEmpty else { return nil }
+        if let durationSeconds, durationSeconds > 0 {
+            let matches = found.filter { candidate in
+                guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: candidate)) else { return false }
+                let seconds = Double(file.length) / file.processingFormat.sampleRate
+                return durationMatches(actual: seconds, expected: durationSeconds)
+            }
+            guard !matches.isEmpty else { return nil }
+            if matches.count == 1 { return matches.first }
+            return matches.sorted {
+                candidateRank($0, artist: artist, album: album) > candidateRank($1, artist: artist, album: album)
+            }.first
+        }
+        return found.count == 1 ? found.first : nil
+    }
+
+    private static func candidateRank(_ path: String, artist: String, album: String) -> Int {
+        let lower = path.lowercased()
+        var score = 0
+        if !artist.isEmpty, lower.contains(artist.lowercased()) { score += 2 }
+        if !album.isEmpty, lower.contains(album.lowercased()) { score += 1 }
+        return score
+    }
+
+    private static func runMDFind(arguments: [String], timeout: TimeInterval) -> [String] {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
-        process.arguments = ["-name", base]
+        process.arguments = arguments
         let outputURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("menubarplayer-mdfind-\(UUID().uuidString)")
         FileManager.default.createFile(atPath: outputURL.path, contents: nil)
-        guard let outputHandle = try? FileHandle(forWritingTo: outputURL) else { return nil }
+        guard let outputHandle = try? FileHandle(forWritingTo: outputURL) else { return [] }
         defer {
             try? outputHandle.close()
             try? FileManager.default.removeItem(at: outputURL)
         }
         process.standardOutput = outputHandle
         process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        let deadline = Date().addingTimeInterval(1)
+        do { try process.run() } catch { return [] }
+        let deadline = Date().addingTimeInterval(timeout)
         while process.isRunning && Date() < deadline {
             Thread.sleep(forTimeInterval: 0.02)
         }
@@ -144,34 +193,58 @@ enum WaveformBuckets {
                 Thread.sleep(forTimeInterval: 0.02)
             }
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-            return nil
+            return []
         }
         try? outputHandle.synchronize()
         let data = (try? Data(contentsOf: outputURL)) ?? Data()
-        let found = (String(data: data, encoding: .utf8) ?? "")
+        return (String(data: data, encoding: .utf8) ?? "")
             .split(separator: "\n", omittingEmptySubsequences: true)
             .map(String.init)
+    }
+
+    private static func spotlightMatch(base: String, durationSeconds: Double?) -> String? {
+        let found = runMDFind(arguments: ["-name", base], timeout: 1)
             .filter { FileManager.default.fileExists(atPath: $0) }
         if found.count == 1 { return found.first }
         guard found.count > 1, let durationSeconds, durationSeconds > 0 else { return nil }
-        let tolerance = max(2.0, durationSeconds * 0.05)
         for candidate in found {
             guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: candidate)) else { continue }
             let seconds = Double(file.length) / file.processingFormat.sampleRate
-            if abs(seconds - durationSeconds) <= tolerance { return candidate }
+            if durationMatches(actual: seconds, expected: durationSeconds) { return candidate }
         }
         return nil
     }
 
     /// Downloads a remote media URL to a temp file and decodes its peaks.
     /// Used for streamed sources (Plexamp) with no local file. Returns nil
-    /// on any download or decode failure.
-    static func decodePeaks(url: URL) -> [Float]? {
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
-        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("waveform-download-\(abs(url.absoluteString.hashValue))")
-        guard (try? data.write(to: temp)) != nil else { return nil }
-        defer { try? FileManager.default.removeItem(at: temp) }
-        return decodePeaks(path: temp.path)
+    /// on any download or decode failure. Bounded by timeouts, a size cap
+    /// and task cancellation.
+    static func decodePeaks(url: URL) async -> [Float]? {
+        guard !Task.isCancelled else { return nil }
+        let maxBytes: Int64 = 128 * 1024 * 1024
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 120
+        config.urlCache = nil
+        let delegate = BoundedDownloadDelegate(maxBytes: maxBytes)
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let fileURL = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                delegate.start(session, url: url, continuation: continuation)
+            }
+        } onCancel: {
+            delegate.cancel()
+            session.invalidateAndCancel()
+        }
+        guard let fileURL, !Task.isCancelled else {
+            if let fileURL { try? FileManager.default.removeItem(at: fileURL) }
+            return nil
+        }
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        return await Task.detached(priority: .utility) {
+            WaveformBuckets.decodePeaks(path: fileURL.path)
+        }.value
     }
 
     static func decodePeaks(path: String) -> [Float]? {
@@ -203,6 +276,128 @@ enum WaveformBuckets {
             peaks.append(min(peak, 1))
         }
         return peaks.contains { $0 > 0 } ? peaks : nil
+    }
+}
+
+private final class BoundedDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let maxBytes: Int64
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<URL?, Never>?
+    private var pendingResult: URL?
+    private var cancelled = false
+
+    init(maxBytes: Int64) {
+        self.maxBytes = maxBytes
+    }
+
+    func start(_ session: URLSession, url: URL, continuation: CheckedContinuation<URL?, Never>) {
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            continuation.resume(returning: nil)
+            return
+        }
+        self.continuation = continuation
+        lock.unlock()
+        session.downloadTask(with: url).resume()
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let orphan = pendingResult
+        pendingResult = nil
+        lock.unlock()
+        if let orphan { try? FileManager.default.removeItem(at: orphan) }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        if totalBytesWritten > maxBytes || totalBytesExpectedToWrite > maxBytes {
+            downloadTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let http = downloadTask.response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else { return }
+        let size = ((try? FileManager.default.attributesOfItem(atPath: location.path)[.size]) as? NSNumber)?.int64Value ?? Int64.max
+        guard size <= maxBytes else { return }
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("waveform-download-\(UUID().uuidString)")
+        guard (try? FileManager.default.moveItem(at: location, to: destination)) != nil else { return }
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            try? FileManager.default.removeItem(at: destination)
+            return
+        }
+        pendingResult = destination
+        lock.unlock()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        let continuation = self.continuation
+        self.continuation = nil
+        let result = pendingResult
+        pendingResult = nil
+        let wasCancelled = cancelled
+        lock.unlock()
+        continuation?.resume(returning: wasCancelled || error != nil ? nil : result)
+        if wasCancelled, let result { try? FileManager.default.removeItem(at: result) }
+    }
+}
+
+@MainActor
+final class WaveformStreamRegistry {
+    static let shared = WaveformStreamRegistry()
+    private var urls: [String: URL] = [:]
+    private var handles: [URL: String] = [:]
+    private var order: [String] = []
+    private let limit = 16
+
+    func register(_ url: URL) -> String {
+        if let existing = handles[url] {
+            if let index = order.firstIndex(of: existing) { order.remove(at: index) }
+            order.append(existing)
+            return existing
+        }
+        let handle = "waveform-stream://" + UUID().uuidString
+        urls[handle] = url
+        handles[url] = handle
+        order.append(handle)
+        while urls.count > limit, let oldest = order.first {
+            order.removeFirst()
+            if let oldURL = urls[oldest] { handles[oldURL] = nil }
+            urls[oldest] = nil
+        }
+        return handle
+    }
+
+    func resolve(_ handle: String) -> URL? { urls[handle] }
+}
+
+struct WaveformLookup: Equatable, Sendable {
+    let title: String
+    let artist: String
+    let album: String
+    let duration: Double?
+
+    init(track: Track) {
+        title = track.title
+        artist = track.artist
+        album = track.album
+        duration = track.duration
+    }
+
+    var requestKey: String {
+        [title, artist, album, duration.map { String($0) } ?? ""].joined(separator: "|")
     }
 }
 
@@ -325,10 +520,15 @@ final class SpectrumAnalyzer: ObservableObject {
     }
 
     /// Starts a one-off background decode of bucket peaks for a local
-    /// file. Called from the popover loop; repeats for the same
-    /// track/path are ignored, and a stale decode never publishes.
-    func preparePrecompute(trackKey: String, path: String?) {
-        guard let path, !path.isEmpty else {
+    /// file or a metadata lookup from a source without a path. Called from
+    /// the popover loop; repeats for the same request are ignored, and a
+    /// stale decode never publishes.
+    func preparePrecompute(trackKey: String, path: String?, lookup: WaveformLookup? = nil) {
+        let hasPath = !(path ?? "").isEmpty
+        let hasLookup = lookup.map {
+            !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } ?? false
+        guard hasPath || hasLookup else {
             if !trackKey.isEmpty, trackKey != precomputedTrackKey {
                 precomputedWaveform = []
                 precomputedTrackKey = trackKey
@@ -337,20 +537,40 @@ final class SpectrumAnalyzer: ObservableObject {
             }
             return
         }
-        if precomputedTrackKey == trackKey, precomputeRequestedPath == path { return }
+        let requestKey = hasPath ? path! : "lookup:" + lookup!.requestKey
+        if precomputedTrackKey == trackKey, precomputeRequestedPath == requestKey { return }
         precomputedTrackKey = trackKey
-        precomputeRequestedPath = path
+        precomputeRequestedPath = requestKey
         precomputedWaveform = []
         precomputeGeneration += 1
         let generation = precomputeGeneration
+        let requestedPath = hasPath ? path : nil
+        let requestedLookup = hasPath ? nil : lookup
+        let resolvedRemoteURL = requestedPath?.hasPrefix("waveform-stream://") == true
+            ? WaveformStreamRegistry.shared.resolve(requestedPath!)
+            : nil
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let duration = self.waveformDuration
+            let duration = requestedLookup?.duration ?? self.waveformDuration
             let peaks = await Task.detached(priority: .utility) { () -> [Float]? in
-                if path.hasPrefix("http://") || path.hasPrefix("https://") {
-                    return URL(string: path).flatMap(WaveformBuckets.decodePeaks(url:))
+                if let requestedPath {
+                    if let resolvedRemoteURL {
+                        return await WaveformBuckets.decodePeaks(url: resolvedRemoteURL)
+                    }
+                    if requestedPath.hasPrefix("http://") || requestedPath.hasPrefix("https://") {
+                        guard let remote = URL(string: requestedPath) else { return nil }
+                        return await WaveformBuckets.decodePeaks(url: remote)
+                    }
+                    guard let resolved = WaveformBuckets.resolveFile(requestedPath, durationSeconds: duration) else { return nil }
+                    return WaveformBuckets.decodePeaks(path: resolved)
                 }
-                guard let resolved = WaveformBuckets.resolveFile(path, durationSeconds: duration) else { return nil }
+                guard let requestedLookup,
+                      let resolved = WaveformBuckets.findLocalFile(
+                        title: requestedLookup.title,
+                        artist: requestedLookup.artist,
+                        album: requestedLookup.album,
+                        durationSeconds: requestedLookup.duration
+                      ) else { return nil }
                 return WaveformBuckets.decodePeaks(path: resolved)
             }.value
             guard self.precomputeGeneration == generation, self.precomputedTrackKey == trackKey else { return }

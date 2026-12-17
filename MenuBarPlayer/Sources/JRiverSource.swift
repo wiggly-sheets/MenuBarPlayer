@@ -110,6 +110,8 @@ final class JRiverSource: PlaybackSource {
     private let username: String
     private var timer: Timer?
     private var generation = 0
+    private var lifecycle = 0
+    private var running = false
     private var lastState: PlaybackState?
     private var lastErrorText: String?
     private var lastPlayingNowPosition = -1
@@ -127,6 +129,9 @@ final class JRiverSource: PlaybackSource {
     }
 
     func start() {
+        running = true
+        lifecycle += 1
+        timer?.invalidate()
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
@@ -135,6 +140,8 @@ final class JRiverSource: PlaybackSource {
     }
 
     func stop() {
+        running = false
+        lifecycle += 1
         timer?.invalidate()
         timer = nil
         generation += 1
@@ -174,9 +181,12 @@ final class JRiverSource: PlaybackSource {
     }
 
     func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
+        guard running else { completion([]); return }
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { completion([]); return }
             let data = await self.fetch("Playback/Playlist?Action=JSON&Fields=Key,Name,Artist,Album,Duration&\(self.zoneQuery)")
+            guard self.running, self.lifecycle == token else { completion([]); return }
             completion(data.map { JRiverWire.queueItems(json: $0, currentPosition: self.lastPlayingNowPosition) } ?? [])
         }
     }
@@ -219,6 +229,7 @@ final class JRiverSource: PlaybackSource {
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard let data = await self.fetch("Playback/Info?\(self.zoneQuery)") else {
+                guard gen == self.generation else { return }
                 self.reportError(self.unreachableMessage)
                 self.publish(nil)
                 return

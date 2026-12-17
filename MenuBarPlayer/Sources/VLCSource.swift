@@ -48,13 +48,23 @@ enum VLCWire {
                 artist: meta["artist"] ?? "",
                 album: meta["album"] ?? "",
                 duration: (length ?? 0) > 0 ? length : nil,
-                artworkURL: meta["arturl"].flatMap { ($0.hasPrefix("http://") || $0.hasPrefix("https://")) ? URL(string: $0) : nil }),
+                artworkURL: meta["arturl"].flatMap { raw -> URL? in
+                if raw.hasPrefix("/") { return URL(fileURLWithPath: raw) }
+                guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(),
+                      scheme == "http" || scheme == "https" || scheme == "file" else { return nil }
+                return url
+            }),
             status: state == "playing" ? .playing : .paused,
             position: Double(scalars["time"] ?? "") ?? 0,
             updatedAt: now,
             sourceBundleIdentifier: nil,
             shuffle: scalars["random"].map { $0 == "true" },
             repeatMode: repeatMode)
+    }
+
+    static func localFilePath(_ raw: String) -> String? {
+        guard let url = URL(string: raw), url.isFileURL else { return nil }
+        return url.path
     }
 
     static func queueItems(leaves: [Leaf], currentLeafID: Int?) -> [QueueItem] {
@@ -190,6 +200,7 @@ final class VLCSource: PlaybackSource {
     private var timer: Timer?
     private var running = false
     private var generation = 0
+    private var lifecycle = 0
     private var lastState = PlaybackState.idle
     private var lastErrorText: String?
     private var lastStatusString: String?
@@ -212,6 +223,7 @@ final class VLCSource: PlaybackSource {
     func start() {
         guard timer == nil else { return }
         running = true
+        lifecycle += 1
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
@@ -224,6 +236,7 @@ final class VLCSource: PlaybackSource {
         timer = nil
         running = false
         generation += 1
+        lifecycle += 1
         lastErrorText = nil
         onError?(nil)
         publish(nil)
@@ -275,15 +288,15 @@ final class VLCSource: PlaybackSource {
             }
         }
         guard !paths.isEmpty else { return }
-        let gen = generation
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { return }
             for path in paths {
                 _ = await self.fetch(path)
-                guard self.running, self.generation == gen else { return }
+                guard self.running, self.lifecycle == token else { return }
             }
             try? await Task.sleep(for: .milliseconds(300))
-            guard self.running, self.generation == gen else { return }
+            guard self.running, self.lifecycle == token else { return }
             self.poll()
         }
     }
@@ -293,7 +306,7 @@ final class VLCSource: PlaybackSource {
             completion([])
             return
         }
-        let gen = generation
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else {
                 completion([])
@@ -310,7 +323,7 @@ final class VLCSource: PlaybackSource {
             if let statusXML = await self.fetch("status.xml") {
                 currentLeafID = VLCWire.parseStatus(statusXML).scalars["currentplid"].flatMap { Int($0) }
             }
-            guard self.running, self.generation == gen else {
+            guard self.running, self.lifecycle == token else {
                 completion([])
                 return
             }
@@ -350,9 +363,8 @@ final class VLCSource: PlaybackSource {
             guard self.running, self.generation == gen else { return }
             self.reportError(nil)
             var nextState = VLCWire.state(scalars: scalars, meta: meta, currentName: currentName)
-            if let uri = currentURI, uri.hasPrefix("file://") {
-                let stripped = String(uri.dropFirst(7))
-                nextState?.track?.localPath = stripped.removingPercentEncoding ?? stripped
+            if let uri = currentURI, let path = VLCWire.localFilePath(uri) {
+                nextState?.track?.localPath = path
             }
             self.publish(nextState)
         }

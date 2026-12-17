@@ -81,6 +81,37 @@ struct PlexampWireTests {
         let byTimeline = PlexampWire.queueItems(entries: file.entries, currentPlayQueueItemID: "19801", currentRatingKey: "48558", selectedItemID: nil)
         #expect(byTimeline.map(\.isCurrent) == [true, false, false])
     }
+
+    @Test func controllableListGatesShuffleAndRepeat() {
+        let xml = """
+        <Response><Timeline type="music" state="playing" time="7000" duration="200000" playQueueItemID="19802" ratingKey="48558" shuffle="1" repeat="2" controllable="volume,skipNext"/></Response>
+        """
+        let timeline = PlexampWire.pickTimeline(PlexampWire.parseTimelines(Data(xml.utf8)))!
+        let state = PlexampWire.state(timeline: timeline, entries: entries)
+        #expect(state?.track?.title == "Song Two")
+        #expect(state?.shuffle == nil)
+        #expect(state?.repeatMode == nil)
+    }
+
+    @Test func controllableListAllowsShuffleAndRepeat() {
+        let xml = """
+        <Response><Timeline type="music" state="playing" time="7000" duration="200000" playQueueItemID="19802" ratingKey="48558" shuffle="1" repeat="2" controllable="shuffle,repeat"/></Response>
+        """
+        let timeline = PlexampWire.pickTimeline(PlexampWire.parseTimelines(Data(xml.utf8)))!
+        let state = PlexampWire.state(timeline: timeline, entries: entries)
+        #expect(state?.shuffle == true)
+        #expect(state?.repeatMode == .all)
+    }
+
+    @Test func controllableShuffleWithoutRepeatLeavesRepeatUnavailable() {
+        let xml = """
+        <Response><Timeline type="music" state="playing" time="7000" duration="200000" playQueueItemID="19802" ratingKey="48558" shuffle="0" repeat="1" controllable="shuffle"/></Response>
+        """
+        let timeline = PlexampWire.pickTimeline(PlexampWire.parseTimelines(Data(xml.utf8)))!
+        let state = PlexampWire.state(timeline: timeline, entries: entries)
+        #expect(state?.shuffle == false)
+        #expect(state?.repeatMode == nil)
+    }
 }
 
 @Suite("Plexamp album cover")
@@ -106,5 +137,187 @@ struct PlexampStreamTests {
         let timeline: [String: String] = ["protocol": "https", "address": "example.plex.direct", "port": "32400"]
         let url = PlexampWire.streamURL(timeline: timeline, token: "TEST", partKey: "/library/parts/7/8/song.flac")
         #expect(url?.absoluteString == "https://example.plex.direct:32400/library/parts/7/8/song.flac?X-Plex-Token=TEST")
+    }
+}
+
+final class PlexampStubURLProtocol: URLProtocol {
+    struct Reply {
+        var status: Int = 200
+        var data: Data
+        var delay: TimeInterval = 0
+    }
+
+    private static let lock = NSLock()
+    private static var handler: ((URLRequest) -> Reply)?
+    private static var recorded: [URLRequest] = []
+
+    static func reset(_ handler: @escaping (URLRequest) -> Reply) {
+        lock.lock()
+        self.handler = handler
+        recorded = []
+        lock.unlock()
+    }
+
+    static func requests() -> [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recorded
+    }
+
+    private static func reply(for request: URLRequest) -> Reply? {
+        lock.lock()
+        defer { lock.unlock() }
+        recorded.append(request)
+        return handler?(request)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let request = self.request
+        guard let reply = Self.reply(for: request), let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let deliver = { [weak self] in
+            guard let self else { return }
+            let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: nil)!
+            self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            self.client?.urlProtocol(self, didLoad: reply.data)
+            self.client?.urlProtocolDidFinishLoading(self)
+        }
+        if reply.delay > 0 {
+            DispatchQueue.global().asyncAfter(deadline: .now() + reply.delay, execute: deliver)
+        } else {
+            deliver()
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+@Suite("Plexamp source", .serialized)
+struct PlexampSourceTests {
+    private let queueJSON = """
+    {"version":1,"data":{"MediaContainer":{"playQueueSelectedItemID":19802,"playQueueSelectedMetadataItemID":"48558","Metadata":[
+      {"playQueueItemID":19801,"ratingKey":"48570","key":"/library/metadata/48570","title":"Song One","grandparentTitle":"Artist One","parentTitle":"Album One"},
+      {"playQueueItemID":19802,"ratingKey":"48558","key":"/library/metadata/48558","title":"Song Two","grandparentTitle":"Artist Two","parentTitle":"Album Two"}
+    ]}}}
+    """
+    private let timeline: PlexampWire.Attrs = [
+        "ratingKey": "48558", "protocol": "https", "address": "plex.example", "port": "32400",
+    ]
+    private let metadataXML = Data("<MediaContainer><Video><Media><Part key=\"/library/parts/1/song.flac\"/></Media></Video></MediaContainer>".utf8)
+
+    @MainActor
+    private func makeSource() -> PlexampSource {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PlexampStubURLProtocol.self]
+        let source = PlexampSource()
+        source.session = URLSession(configuration: config)
+        source.tokenProvider = { "TOKEN" }
+        return source
+    }
+
+    @Test func streamCacheKeyTracksTokenAndServer() {
+        let key = PlexampWire.streamCacheKey(timeline: timeline, token: "TOKEN_A")
+        #expect(key != nil)
+        #expect(key != PlexampWire.streamCacheKey(timeline: timeline, token: "TOKEN_B"))
+        var moved = timeline
+        moved["address"] = "other.plex.direct"
+        #expect(key != PlexampWire.streamCacheKey(timeline: moved, token: "TOKEN_A"))
+        #expect(PlexampWire.streamCacheKey(timeline: timeline, token: nil) == nil)
+        #expect(PlexampWire.streamCacheKey(timeline: timeline, token: "") == nil)
+    }
+
+    @Test func storedTokenReflectsAsyncStorageRewrite() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("AsyncStorage.json")
+        try Data(#"{"@Plexamp:user:token":"TOKEN_A"}"#.utf8).write(to: file)
+        #expect(PlexampSource.storedToken(asyncStoragePath: file.path) == "TOKEN_A")
+        try Data(#"{"@Plexamp:user:token":"TOKEN_B"}"#.utf8).write(to: file)
+        #expect(PlexampSource.storedToken(asyncStoragePath: file.path) == "TOKEN_B")
+    }
+
+    @Test @MainActor func streamURLDedupesConcurrentResolutionAndUsesTimeout() async {
+        PlexampStubURLProtocol.reset { _ in
+            PlexampStubURLProtocol.Reply(data: metadataXML, delay: 0.2)
+        }
+        let source = makeSource()
+        source.requestTimeout = 3
+        async let first = source.streamURL(timeline: timeline, token: "TOKEN")
+        async let second = source.streamURL(timeline: timeline, token: "TOKEN")
+        let results = await [first, second]
+        #expect(results[0] != nil)
+        #expect(results[0] == results[1])
+        let requests = PlexampStubURLProtocol.requests()
+        #expect(requests.count == 1)
+        #expect(requests.first?.timeoutInterval == 3)
+    }
+
+    @Test @MainActor func streamURLRevalidatesWhenTokenOrServerChanges() async {
+        PlexampStubURLProtocol.reset { _ in
+            PlexampStubURLProtocol.Reply(data: metadataXML)
+        }
+        let source = makeSource()
+        let noToken = await source.streamURL(timeline: timeline, token: nil)
+        #expect(noToken == nil)
+        #expect(PlexampStubURLProtocol.requests().isEmpty)
+
+        let first = await source.streamURL(timeline: timeline, token: "TOKEN_A")
+        let cached = await source.streamURL(timeline: timeline, token: "TOKEN_A")
+        #expect(first != nil)
+        #expect(first == cached)
+        #expect(PlexampStubURLProtocol.requests().count == 1)
+
+        let newToken = await source.streamURL(timeline: timeline, token: "TOKEN_B")
+        #expect(newToken != nil)
+        #expect(newToken != first)
+        #expect(PlexampStubURLProtocol.requests().count == 2)
+        #expect(WaveformStreamRegistry.shared.resolve(newToken!)?.absoluteString.contains("X-Plex-Token=TOKEN_B") == true)
+        let cachedNew = await source.streamURL(timeline: timeline, token: "TOKEN_B")
+        #expect(cachedNew == newToken)
+        #expect(PlexampStubURLProtocol.requests().count == 2)
+
+        var moved = timeline
+        moved["address"] = "other.plex.direct"
+        let newServer = await source.streamURL(timeline: moved, token: "TOKEN_B")
+        #expect(newServer != nil)
+        #expect(newServer != newToken)
+        #expect(PlexampStubURLProtocol.requests().count == 3)
+        #expect(WaveformStreamRegistry.shared.resolve(newServer!)?.host == "other.plex.direct")
+    }
+
+    @Test @MainActor func fetchQueueMarksRowsFromFetchedTimeline() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let queueFile = dir.appendingPathComponent("PlayQueue.json")
+        try Data(queueJSON.utf8).write(to: queueFile)
+        let xml = """
+        <Response><Timeline type="music" state="playing" time="1" duration="200000" playQueueItemID="19801" ratingKey="48570"/></Response>
+        """
+        PlexampStubURLProtocol.reset { _ in
+            PlexampStubURLProtocol.Reply(data: Data(xml.utf8))
+        }
+        let source = makeSource()
+        source.queueFilePath = queueFile.path
+        source.running = true
+
+        let items: [QueueItem] = await withCheckedContinuation { (continuation: CheckedContinuation<[QueueItem], Never>) in
+            source.fetchQueue { continuation.resume(returning: $0) }
+        }
+        #expect(items.map(\.title) == ["Song One", "Song Two"])
+        #expect(items.map(\.isCurrent) == [true, false])
+        #expect(PlexampStubURLProtocol.requests().count == 1)
+
+        let again: [QueueItem] = await withCheckedContinuation { (continuation: CheckedContinuation<[QueueItem], Never>) in
+            source.fetchQueue { continuation.resume(returning: $0) }
+        }
+        #expect(again.map(\.isCurrent) == [true, false])
+        #expect(PlexampStubURLProtocol.requests().count == 1)
     }
 }

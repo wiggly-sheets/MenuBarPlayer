@@ -132,6 +132,17 @@ enum PlexampWire {
         return URL(string: "\(proto)://\(address):\(port)\(partKey)?X-Plex-Token=\(encoded)")
     }
 
+    /// Fingerprint for a resolved stream URL: the item, server endpoint and
+    /// token must all match or the cached URL is stale.
+    static func streamCacheKey(timeline: Attrs, token: String?) -> String? {
+        guard let token, !token.isEmpty,
+              let ratingKey = timeline["ratingKey"], !ratingKey.isEmpty,
+              let proto = timeline["protocol"], !proto.isEmpty,
+              let address = timeline["address"], !address.isEmpty,
+              let port = timeline["port"], !port.isEmpty else { return nil }
+        return [ratingKey, proto, address, port, token].joined(separator: "\u{1F}")
+    }
+
     static func artworkURL(entry: Entry?, timeline: Attrs, token: String?) -> URL? {
         guard let token, !token.isEmpty,
               let proto = timeline["protocol"], !proto.isEmpty,
@@ -151,13 +162,24 @@ enum PlexampWire {
         let entry = joinedEntry(timeline: timeline, entries: entries)
         let title = timeline["title"] ?? entry?.title ?? ""
         guard !title.isEmpty else { return nil }
+        let controllable = Set((timeline["controllable"] ?? "")
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty })
         let repeatMode: RepeatMode?
-        switch timeline["repeat"] {
-        case "0": repeatMode = .off
-        case "1": repeatMode = .one
-        case "2": repeatMode = .all
-        default: repeatMode = nil
+        if controllable.isEmpty || controllable.contains("repeat") {
+            switch timeline["repeat"] {
+            case "0": repeatMode = .off
+            case "1": repeatMode = .one
+            case "2": repeatMode = .all
+            default: repeatMode = nil
+            }
+        } else {
+            repeatMode = nil
         }
+        let shuffle: Bool? = controllable.isEmpty
+            ? boolAttr(timeline, "shuffle")
+            : (controllable.contains("shuffle") ? (boolAttr(timeline, "shuffle") ?? false) : nil)
         let positionMs = timeline["time"].flatMap { Double($0) } ?? 0
         return PlaybackState(
             track: Track(
@@ -170,7 +192,7 @@ enum PlexampWire {
             position: max(0, positionMs / 1000),
             updatedAt: now,
             sourceBundleIdentifier: nil,
-            shuffle: boolAttr(timeline, "shuffle"),
+            shuffle: shuffle,
             repeatMode: repeatMode)
     }
 
@@ -254,9 +276,29 @@ final class PlexampSource: PlaybackSource {
     }
     static let unreachableMessage = "Plexamp unreachable at 127.0.0.1:32500. Open Plexamp and keep Companion enabled."
 
+    var session: URLSession = .shared
+    var requestTimeout: TimeInterval = 5
+    var queueFilePath: String = PlexampSource.playQueuePath
+    var tokenProvider: () -> String? = {
+        if let manual = PlexampKeychain.token(), !manual.isEmpty { return manual }
+        return PlexampSource.storedToken(asyncStoragePath: PlexampSource.asyncStoragePath)
+    }
+
+    nonisolated static var asyncStoragePath: String {
+        NSHomeDirectory() + "/Library/Application Support/tv.plex.plexamp/AsyncStorage.json"
+    }
+
+    nonisolated static func storedToken(asyncStoragePath: String) -> String? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: asyncStoragePath)),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let token = dict["@Plexamp:user:token"] as? String, !token.isEmpty else { return nil }
+        return token
+    }
+
     private var timer: Timer?
-    private var running = false
+    var running = false
     private var generation = 0
+    private var lifecycle = 0
     private var commandID = 1
     private var lastState = PlaybackState.idle
     private var lastErrorText: String?
@@ -273,6 +315,7 @@ final class PlexampSource: PlaybackSource {
 
     func start() {
         guard !running else { return }
+        lifecycle += 1
         running = true
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
@@ -284,6 +327,7 @@ final class PlexampSource: PlaybackSource {
     func stop() {
         running = false
         generation += 1
+        lifecycle += 1
         timer?.invalidate()
         timer = nil
         reportError(nil)
@@ -329,9 +373,10 @@ final class PlexampSource: PlaybackSource {
         case .seekRelative:
             return nil
         case .setShuffle(let on):
-            // Desktop Plexamp ignores shuffle writes; send anyway, harmless.
+            guard lastState.shuffle != nil else { return nil }
             return "/player/playback/setParameters?commandID=\(nextCommandID())&shuffle=\(on ? 1 : 0)&type=music"
         case .setRepeat(let mode):
+            guard lastState.repeatMode != nil else { return nil }
             let value: Int
             switch mode {
             case .off: value = 0
@@ -353,20 +398,23 @@ final class PlexampSource: PlaybackSource {
     }
 
     func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
-        let gen = generation
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { completion([]); return }
-            if self.lastTimeline == nil {
-                _ = await self.fetchTimeline()
+            var timeline = self.lastTimeline
+            if timeline == nil {
+                timeline = await self.fetchTimeline()
+                guard self.running, self.lifecycle == token else { completion([]); return }
+                if let timeline { self.lastTimeline = timeline }
             }
-            guard self.running, self.generation == gen else { completion([]); return }
+            guard self.running, self.lifecycle == token else { completion([]); return }
             if let queueFile = self.readQueueFile() {
                 self.refresh(from: queueFile)
             }
             completion(PlexampWire.queueItems(
                 entries: self.lastEntries,
-                currentPlayQueueItemID: self.lastTimeline?["playQueueItemID"],
-                currentRatingKey: self.lastTimeline?["ratingKey"],
+                currentPlayQueueItemID: timeline?["playQueueItemID"],
+                currentRatingKey: timeline?["ratingKey"],
                 selectedItemID: self.lastSelectedItemID))
         }
     }
@@ -374,7 +422,7 @@ final class PlexampSource: PlaybackSource {
     // MARK: - Polling / HTTP
 
     private func readQueueFile() -> PlexampWire.QueueFile? {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: Self.playQueuePath)) else { return nil }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: queueFilePath)) else { return nil }
         return PlexampWire.parseQueueFile(data)
     }
 
@@ -386,8 +434,8 @@ final class PlexampSource: PlaybackSource {
     private func get(_ path: String) async -> Data? {
         guard let url = URL(string: Self.baseURL + path) else { return nil }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 5
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        request.timeoutInterval = requestTimeout
+        guard let (data, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
         return data
     }
@@ -397,40 +445,51 @@ final class PlexampSource: PlaybackSource {
         return PlexampWire.pickTimeline(PlexampWire.parseTimelines(data))
     }
 
-    private var plexToken: String?
+    private var streamCache: (key: String, handle: String)?
+    private var streamResolution: (id: Int, key: String, task: Task<String?, Never>)?
+    private var streamResolutionID = 0
 
-    private func plexTokenValue() -> String? {
-        if let manual = PlexampKeychain.token(), !manual.isEmpty { return manual }
-        if let plexToken { return plexToken }
-        let path = NSHomeDirectory() + "/Library/Application Support/tv.plex.plexamp/AsyncStorage.json"
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let token = dict["@Plexamp:user:token"] as? String, !token.isEmpty else { return nil }
-        plexToken = token
-        return token
+    /// Direct PMS stream URL for the timeline item, cached per
+    /// ratingKey/server/token and shared while a resolution is in flight.
+    func streamURL(timeline: PlexampWire.Attrs, token: String?) async -> String? {
+        guard let token, !token.isEmpty,
+              let key = PlexampWire.streamCacheKey(timeline: timeline, token: token) else { return nil }
+        if let cached = streamCache, cached.key == key { return cached.handle }
+        if let pending = streamResolution, pending.key == key {
+            return await pending.task.value
+        }
+        streamResolution?.task.cancel()
+        streamCache = nil
+        streamResolutionID += 1
+        let id = streamResolutionID
+        let task: Task<String?, Never> = Task { @MainActor [weak self] in
+            guard let self else { return nil }
+            return await self.resolveStreamURL(key: key, timeline: timeline, token: token)
+        }
+        streamResolution = (id: id, key: key, task: task)
+        let handle = await task.value
+        if streamResolution?.id == id { streamResolution = nil }
+        return handle
     }
 
-    private var streamRatingKey: String?
-    private var streamURLCache: String?
-
-    /// Direct PMS stream URL for the timeline item, resolved once per
-    /// ratingKey so waveform precompute can decode the streamed file.
-    private func streamURL(timeline: PlexampWire.Attrs, token: String?) async -> String? {
-        guard let ratingKey = timeline["ratingKey"], !ratingKey.isEmpty,
-              let token, !token.isEmpty,
+    private func resolveStreamURL(key: String, timeline: PlexampWire.Attrs, token: String) async -> String? {
+        guard !Task.isCancelled,
+              let ratingKey = timeline["ratingKey"], !ratingKey.isEmpty,
               let proto = timeline["protocol"], !proto.isEmpty,
               let address = timeline["address"], !address.isEmpty,
               let port = timeline["port"], !port.isEmpty else { return nil }
-        if streamRatingKey == ratingKey, let streamURLCache { return streamURLCache }
         let encoded = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token
-        guard let url = URL(string: "\(proto)://\(address):\(port)/library/metadata/\(ratingKey)?checkFiles=1&X-Plex-Token=\(encoded)"),
-              let (data, response) = try? await URLSession.shared.data(from: url),
+        guard let url = URL(string: "\(proto)://\(address):\(port)/library/metadata/\(ratingKey)?checkFiles=1&X-Plex-Token=\(encoded)") else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = requestTimeout
+        guard let (data, response) = try? await session.data(for: request),
+              !Task.isCancelled,
               (response as? HTTPURLResponse)?.statusCode == 200,
               let partKey = PlexampWire.partKey(fromXML: data),
               let stream = PlexampWire.streamURL(timeline: timeline, token: token, partKey: partKey) else { return nil }
-        streamRatingKey = ratingKey
-        streamURLCache = stream.absoluteString
-        return streamURLCache
+        let handle = WaveformStreamRegistry.shared.register(stream)
+        streamCache = (key: key, handle: handle)
+        return handle
     }
 
     private func poll() {
@@ -459,9 +518,14 @@ final class PlexampSource: PlaybackSource {
             }
             self.lastTimeline = timeline
             self.reportError(nil)
-            var state = PlexampWire.state(timeline: timeline, entries: self.lastEntries, artworkToken: self.plexTokenValue())
+            let token = self.tokenProvider()
+            var state = PlexampWire.state(timeline: timeline, entries: self.lastEntries, artworkToken: token)
             if var current = state {
-                current.track?.localPath = await self.streamURL(timeline: timeline, token: self.plexTokenValue())
+                current.track?.localPath = await self.streamURL(timeline: timeline, token: token)
+                if let artwork = current.track?.artworkURL,
+                   let handle = URL(string: WaveformStreamRegistry.shared.register(artwork)) {
+                    current.track?.artworkURL = handle
+                }
                 state = current
             }
             guard self.running, self.generation == gen else { return }

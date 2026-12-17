@@ -3,6 +3,73 @@ import Foundation
 /// Parses the line protocol MPD speaks: one `key: value` pair per line until
 /// the server answers `OK`.
 enum MPDWire {
+    /// Commands that return song artwork; readpicture reads embedded
+    /// pictures, albumart searches the song directory for cover files.
+    enum ArtworkCommand: String {
+        case readPicture = "readpicture"
+        case albumArt = "albumart"
+
+        var fallback: ArtworkCommand? {
+            self == .readPicture ? .albumArt : nil
+        }
+    }
+
+    enum ArtworkAction: Equatable {
+        case request(ArtworkCommand, offset: Int, collected: Data)
+        case complete(Data)
+        case failed
+    }
+
+    static func artworkCommand(_ command: ArtworkCommand, file: String, offset: Int) -> String {
+        let escaped = file
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "\(command.rawValue) \"\(escaped)\" \(offset)"
+    }
+
+    static func artworkAction(
+        command: ArtworkCommand,
+        responseLines: [String],
+        binary: Data?,
+        collected: Data,
+        maxBytes: Int
+    ) -> ArtworkAction {
+        let values = parse(responseLines)
+        guard let total = values["size"].flatMap(Int.init), let chunk = binary, !chunk.isEmpty else {
+            if let fallback = command.fallback {
+                return .request(fallback, offset: 0, collected: Data())
+            }
+            return .failed
+        }
+        var data = collected
+        data.append(chunk)
+        if data.count < total, data.count <= maxBytes {
+            return .request(command, offset: data.count, collected: data)
+        }
+        return data.count == total ? .complete(data) : .failed
+    }
+
+    /// Whether a poll should start an artwork lookup: skip files already
+    /// cached or whose lookup failed earlier this session.
+    static func shouldFetchArtwork(file: String, cached: Bool, failedFiles: Set<String>) -> Bool {
+        !cached && !failedFiles.contains(file)
+    }
+
+    static func artworkExtension(for data: Data) -> String? {
+        guard let first = data.first else { return nil }
+        switch first {
+        case 0xFF: return "jpg"
+        case 0x89: return "png"
+        case 0x47: return "gif"
+        case 0x52:
+            guard data.count >= 12,
+                  data.prefix(4).elementsEqual("RIFF".utf8),
+                  data.dropFirst(8).prefix(4).elementsEqual("WEBP".utf8) else { return nil }
+            return "webp"
+        default: return nil
+        }
+    }
+
     static func parse(_ lines: [String]) -> [String: String] {
         var values: [String: String] = [:]
         for line in lines {
@@ -122,6 +189,18 @@ enum MPDWire {
             shuffle: shuffle,
             repeatMode: repeatMode
         )
+    }
+
+    /// Returns the state to publish for a fresh poll, or nil when
+    /// nothing changed. A changed position gets a fresh timestamp so
+    /// consumers do not add elapsed time twice.
+    static func publishedState(previous: PlaybackState, candidate: PlaybackState, now: Date = Date()) -> PlaybackState? {
+        var comparable = candidate
+        comparable.updatedAt = previous.updatedAt
+        guard comparable != previous else { return nil }
+        var published = candidate
+        published.updatedAt = now
+        return published
     }
 
     /// Parses a `playlistinfo` reply into ordered queue items.

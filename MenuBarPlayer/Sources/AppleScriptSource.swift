@@ -31,6 +31,7 @@ final class AppleScriptSource: PlaybackSource {
     private var running = false
     private var panelShowing = false
     private var generation = 0
+    private var lifecycle = 0
     private var lastState = PlaybackState.idle
     private var pollInterval: TimeInterval = 2
 
@@ -71,6 +72,7 @@ final class AppleScriptSource: PlaybackSource {
     func start() {
         guard !running else { return }
         running = true
+        lifecycle += 1
         schedulePoll(after: 0)
     }
 
@@ -89,6 +91,7 @@ final class AppleScriptSource: PlaybackSource {
 
     func stop() {
         running = false
+        lifecycle += 1
         generation += 1
         timer?.invalidate()
         timer = nil
@@ -127,17 +130,7 @@ final class AppleScriptSource: PlaybackSource {
                 script = "tell application \(target) to set shuffle enabled to \(on)"
             }
         case .setRepeat(let mode):
-            if id == .swinsian {
-                let single = mode == .one
-                let queue = mode == .all
-                script = "tell application \(target)\nset repeat single to \(single)\nset repeat queue to \(queue)\nend tell"
-            } else if id == .spotify {
-                let word = mode == .one ? "track" : mode == .all ? "context" : "off"
-                script = "tell application \(target) to set repeating to \(word)"
-            } else {
-                let word = mode == .one ? "one" : mode == .all ? "all" : "off"
-                script = "tell application \(target) to set song repeat to \(word)"
-            }
+            script = Self.repeatScript(mode: mode, id: id, target: target)
         }
         script = "with timeout of 5 seconds\n" + script + "\nend timeout"
         let gen = generation
@@ -214,6 +207,52 @@ final class AppleScriptSource: PlaybackSource {
     /// verified live against Music on macOS 27.2.
     nonisolated static func applicationExpression(forBundleID bundleID: String) -> String {
         "application id \"\(bundleID)\""
+    }
+
+    nonisolated static func repeatScript(mode: RepeatMode, id: SourceID, target: String) -> String {
+        switch id {
+        case .swinsian:
+            let single = mode == .one
+            let queue = mode == .all
+            return "tell application \(target)\nset repeat single to \(single)\nset repeat queue to \(queue)\nend tell"
+        case .spotify:
+            // Spotify's repeating property is boolean: it cannot distinguish
+            // repeat-one from repeat-all, so .all and .one both set true.
+            // nextRepeatMode treats either on state as toggling off, and
+            // repeatMode reads true back as .all.
+            let on = mode != .off
+            return "tell application \(target) to set repeating to \(on)"
+        default:
+            let word = mode == .one ? "one" : mode == .all ? "all" : "off"
+            return "tell application \(target) to set song repeat to \(word)"
+        }
+    }
+
+    /// Spotify only reports and sets boolean repeat, so its cycle is
+    /// off <-> all instead of off -> all -> one -> off.
+    nonisolated static func nextRepeatMode(_ current: RepeatMode, id: SourceID?) -> RepeatMode {
+        if id == .spotify {
+            return current == .off ? .all : .off
+        }
+        return current == .off ? .all : current == .all ? .one : .off
+    }
+
+    nonisolated static func repeatMode(id: SourceID, fields: [String: String]) -> RepeatMode? {
+        if id == .swinsian {
+            let single = fields["repeatsingle"]
+            let queue = fields["repeatqueue"]
+            if single == "true" { return .one }
+            if queue == "true" { return .all }
+            if single != nil || queue != nil { return .off }
+            return nil
+        }
+        guard let rep = fields["repeat"] else { return nil }
+        switch rep {
+        case "track", "one": return .one
+        case "context", "all", "true": return .all
+        case "off", "false": return .off
+        default: return nil
+        }
     }
 
     /// The native Finder picker via beginModal: the run loop keeps running,
@@ -347,24 +386,49 @@ final class AppleScriptSource: PlaybackSource {
         }
         var script = "tell application \(target)\nwith timeout of 10 seconds\n"
         script += "set qs to tracks of playback queue\nset n to count of qs\nif n > 200 then set n to 200\nset out to \"\"\n"
-        script += "repeat with i from 1 to n\nset t to item i of qs\nset out to out & \"q:\" & (name of t) & tab & (artist of t) & linefeed\nend repeat\nreturn out\nend timeout\nend tell"
-        let gen = generation
+        script += "repeat with i from 1 to n\nset t to item i of qs\nset out to out & \"q:\" & my cleanText(name of t) & tab & my cleanText(artist of t) & linefeed\nend repeat\nreturn out\nend timeout\nend tell\n" + Self.cleanTextHandler
+        let token = lifecycle
         run(script) { [weak self] output, _ in
-            guard let self, self.running, self.generation == gen, let output else {
+            guard let self, self.running, self.lifecycle == token, let output else {
                 completion([])
                 return
             }
-            var items: [QueueItem] = []
-            for line in output.split(separator: "\n", omittingEmptySubsequences: true) {
-                guard line.hasPrefix("q:") else { continue }
-                let rest = line.dropFirst(2)
-                let parts = rest.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
-                let title = parts.first.map(String.init) ?? ""
-                let artist = parts.count > 1 ? String(parts[1]) : ""
-                items.append(QueueItem(position: items.count, title: title, artist: artist, isCurrent: items.isEmpty))
-            }
-            completion(items)
+            completion(Self.parseSwinsianQueue(
+                output,
+                currentTitle: lastState.track?.title,
+                currentArtist: lastState.track?.artist
+            ))
         }
+    }
+
+    nonisolated static func parseSwinsianQueue(
+        _ output: String,
+        currentTitle: String?,
+        currentArtist: String?
+    ) -> [QueueItem] {
+        var currentMarked = false
+        var items: [QueueItem] = []
+        for line in output.split(separator: "\n", omittingEmptySubsequences: true) {
+            guard line.hasPrefix("q:") else { continue }
+            let rest = line.dropFirst(2)
+            let parts = rest.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+            let title = parts.first.map(String.init) ?? ""
+            let artist = parts.count > 1 ? String(parts[1]) : ""
+            let isCurrent = !currentMarked && title == currentTitle && artist == currentArtist
+            if isCurrent { currentMarked = true }
+            items.append(QueueItem(position: items.count, title: title, artist: artist, isCurrent: isCurrent))
+        }
+        return items
+    }
+
+    nonisolated private static let musicArtworkDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("MenuBarPlayerMusicArtwork", isDirectory: true)
+
+    nonisolated static func appleScriptLiteral(_ value: String) -> String {
+        "\"" + value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            + "\""
     }
 
     private nonisolated static func executeDetailed(_ source: String) -> (String?, Int?) {
@@ -378,6 +442,26 @@ final class AppleScriptSource: PlaybackSource {
     }
 
     private func readScript(for target: String) -> String {
+        if id == .appleMusic {
+            try? FileManager.default.createDirectory(at: Self.musicArtworkDirectory, withIntermediateDirectories: true)
+        }
+        return Self.readScript(id: id, target: target)
+    }
+
+    nonisolated static let cleanTextHandler = """
+    on cleanText(txt)
+        set txt to txt as text
+        set savedDelims to AppleScript's text item delimiters
+        set AppleScript's text item delimiters to {return, linefeed}
+        set pieces to text items of txt
+        set AppleScript's text item delimiters to " "
+        set txt to pieces as text
+        set AppleScript's text item delimiters to savedDelims
+        return txt
+    end cleanText
+    """
+
+    nonisolated static func readScript(id: SourceID, target: String) -> String {
         switch id {
         case .spotify:
             return """
@@ -398,11 +482,12 @@ final class AppleScriptSource: PlaybackSource {
                 try
                     set rep to (repeating as text)
                 end try
-                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) / 1000 as text) & linefeed & "position:" & (player position as text) & linefeed & "artwork:" & (artwork url of t) & linefeed & "shuffle:" & shuf & linefeed & "repeat:" & rep
+                return "state:" & s & linefeed & "title:" & my cleanText(name of t) & linefeed & "artist:" & my cleanText(artist of t) & linefeed & "album:" & my cleanText(album of t) & linefeed & "duration:" & ((duration of t) / 1000 as text) & linefeed & "position:" & (player position as text) & linefeed & "artwork:" & my cleanText(artwork url of t) & linefeed & "shuffle:" & shuf & linefeed & "repeat:" & rep
                 end timeout
             end tell
-            """
+            """ + "\n" + cleanTextHandler
         case .appleMusic:
+            let artworkPrefix = Self.appleScriptLiteral(Self.musicArtworkDirectory.path + "/")
             return """
             tell application \(target)
                 with timeout of 5 seconds
@@ -425,10 +510,28 @@ final class AppleScriptSource: PlaybackSource {
                 try
                     set loc to POSIX path of (location of t)
                 end try
-                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeat:" & rep & linefeed & "path:" & loc
+                set artfile to ""
+                try
+                    if (count of artworks of t) > 0 then
+                        set artExt to ".png"
+                        if (format of artwork 1 of t) is JPEG picture then set artExt to ".jpg"
+                        set artPath to \(artworkPrefix) & (persistent ID of t) & artExt
+                        set f to open for access POSIX file artPath with write permission
+                        if (get eof f) is 0 then
+                            write (get raw data of artwork 1 of t) to f
+                        end if
+                        close access f
+                        set artfile to artPath
+                    end if
+                on error
+                    try
+                        close access f
+                    end try
+                end try
+                return "state:" & s & linefeed & "title:" & my cleanText(name of t) & linefeed & "artist:" & my cleanText(artist of t) & linefeed & "album:" & my cleanText(album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeat:" & rep & linefeed & "path:" & my cleanText(loc) & linefeed & "artworkfile:" & my cleanText(artfile)
                 end timeout
             end tell
-            """
+            """ + "\n" + cleanTextHandler
         case .swinsian:
             return """
             tell application \(target)
@@ -456,23 +559,42 @@ final class AppleScriptSource: PlaybackSource {
                 try
                     set loc to (path of t as text)
                 end try
-                return "state:" & s & linefeed & "title:" & (name of t) & linefeed & "artist:" & (artist of t) & linefeed & "album:" & (album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeatqueue:" & rq & linefeed & "repeatsingle:" & rs & linefeed & "path:" & loc
+                return "state:" & s & linefeed & "title:" & my cleanText(name of t) & linefeed & "artist:" & my cleanText(artist of t) & linefeed & "album:" & my cleanText(album of t) & linefeed & "duration:" & ((duration of t) as text) & linefeed & "position:" & (player position as text) & linefeed & "shuffle:" & shuf & linefeed & "repeatqueue:" & rq & linefeed & "repeatsingle:" & rs & linefeed & "path:" & my cleanText(loc)
                 end timeout
             end tell
-            """
+            """ + "\n" + cleanTextHandler
         case .mpd, .mediaRemote, .mpv, .vlc, .jellyfin, .plexamp, .iina, .kodi, .jriver, .foobar, .lyrion, .emby:
             return ""
         }
     }
 
     private func consume(_ output: String?) {
-        guard let output, !output.isEmpty else {
+        guard let output,
+              let state = Self.parseState(
+                  output,
+                  id: id,
+                  bundleID: bundleID,
+                  now: Date(),
+                  previous: lastState
+              ) else {
             publish(nil)
             return
         }
+        publish(state)
+    }
+
+    nonisolated static func parseState(
+        _ output: String,
+        id: SourceID,
+        bundleID: String,
+        now: Date,
+        previous: PlaybackState
+    ) -> PlaybackState? {
+        guard !output.isEmpty else { return nil }
 
         // First occurrence wins: a newline inside track metadata cannot
-        // forge later fields such as a fake "state:playing" line.
+        // forge later fields such as a fake "state:playing" line. readScript
+        // also replaces newlines in every emitted metadata field.
         var fields: [String: String] = [:]
         for line in output.split(separator: "\n", omittingEmptySubsequences: true) {
             guard let colon = line.firstIndex(of: ":") else { continue }
@@ -491,11 +613,11 @@ final class AppleScriptSource: PlaybackSource {
         }
 
         guard status != .stopped, let title = fields["title"], !title.isEmpty else {
-            publish(nil)
-            return
+            return nil
         }
 
         let artwork = fields["artwork"].flatMap { $0.isEmpty ? nil : URL(string: $0) }
+            ?? fields["artworkfile"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
         let track = Track(
             title: title,
             artist: fields["artist"] ?? "",
@@ -508,32 +630,23 @@ final class AppleScriptSource: PlaybackSource {
             track: track,
             status: status,
             position: fields["position"].flatMap(Double.init) ?? 0,
-            updatedAt: Date(),
+            updatedAt: now,
             sourceBundleIdentifier: bundleID
         )
         if let shuf = fields["shuffle"] {
             if shuf == "true" || shuf == "track shuffle" || shuf == "album shuffle" { state.shuffle = true }
             else if shuf == "false" || shuf == "none" { state.shuffle = false }
         }
-        if id == .swinsian {
-            let single = fields["repeatsingle"]
-            let queue = fields["repeatqueue"]
-            if single == "true" { state.repeatMode = .one }
-            else if queue == "true" { state.repeatMode = .all }
-            else if single != nil || queue != nil { state.repeatMode = .off }
+        if let mode = repeatMode(id: id, fields: fields) {
+            state.repeatMode = mode
         }
-        if let rep = fields["repeat"] {
-            switch rep {
-            case "track", "one": state.repeatMode = .one
-            case "context", "all": state.repeatMode = .all
-            case "off": state.repeatMode = .off
-            default: break
-            }
+        // A playing position is fresh at poll time and must carry a fresh
+        // timestamp so relative seeks extrapolate from now. A paused
+        // position does not advance, so keep its original timestamp.
+        if state.track == previous.track, state.status == previous.status, state.status != .playing {
+            state.updatedAt = previous.updatedAt
         }
-        if state.track == lastState.track, state.status == lastState.status {
-            state.updatedAt = lastState.updatedAt
-        }
-        publish(state)
+        return state
     }
 
     private func publish(_ state: PlaybackState?) {

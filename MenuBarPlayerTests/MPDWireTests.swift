@@ -54,6 +54,26 @@ struct MPDWireTests {
         #expect(!state.hasSession)
     }
 
+    @Test func freshPositionGetsFreshTimestamp() {
+        let old = Date(timeIntervalSince1970: 100)
+        let now = Date(timeIntervalSince1970: 120)
+        let previous = PlaybackState(
+            track: Track(title: "Song", artist: "Band"),
+            status: .playing,
+            position: 10,
+            updatedAt: old
+        )
+        var moved = previous
+        moved.position = 12
+        let published = MPDWire.publishedState(previous: previous, candidate: moved, now: now)
+        #expect(published?.position == 12)
+        #expect(published?.updatedAt == now)
+
+        var unchanged = previous
+        unchanged.updatedAt = now
+        #expect(MPDWire.publishedState(previous: previous, candidate: unchanged, now: now) == nil)
+    }
+
     @Test func queueItemsParsesPlaylistinfo() {
         let lines = [
             "file: music/a.flac",
@@ -155,6 +175,73 @@ struct MPDWireTests {
         #expect(result.state.saved == "1")
         #expect(result.state.suspendedConfirmed == false)
         #expect(result.state.adopted == false)
+    }
+
+    @Test func artworkCommandQuotesFile() {
+        #expect(MPDWire.artworkCommand(.readPicture, file: "a \"b\" \\c.flac", offset: 4096)
+            == "readpicture \"a \\\"b\\\" \\\\c.flac\" 4096")
+        #expect(MPDWire.artworkCommand(.albumArt, file: "album/track.flac", offset: 0)
+            == "albumart \"album/track.flac\" 0")
+    }
+
+    @Test func artworkFallsBackToAlbumArtWhenNoEmbeddedPicture() {
+        let action = MPDWire.artworkAction(
+            command: .readPicture,
+            responseLines: [],
+            binary: nil,
+            collected: Data(),
+            maxBytes: 1024
+        )
+        #expect(action == .request(.albumArt, offset: 0, collected: Data()))
+        let exhausted = MPDWire.artworkAction(
+            command: .albumArt,
+            responseLines: [],
+            binary: nil,
+            collected: Data(),
+            maxBytes: 1024
+        )
+        #expect(exhausted == .failed)
+    }
+
+    @Test func artworkChunksContinueThenComplete() {
+        let first = MPDWire.artworkAction(
+            command: .readPicture,
+            responseLines: ["size: 4", "type: image/png"],
+            binary: Data([1, 2]),
+            collected: Data(),
+            maxBytes: 1024
+        )
+        #expect(first == .request(.readPicture, offset: 2, collected: Data([1, 2])))
+        let done = MPDWire.artworkAction(
+            command: .readPicture,
+            responseLines: ["size: 4"],
+            binary: Data([3, 4]),
+            collected: Data([1, 2]),
+            maxBytes: 1024
+        )
+        #expect(done == .complete(Data([1, 2, 3, 4])))
+        let oversized = MPDWire.artworkAction(
+            command: .readPicture,
+            responseLines: ["size: 5"],
+            binary: Data([3, 4]),
+            collected: Data([1, 2]),
+            maxBytes: 3
+        )
+        #expect(oversized == .failed)
+    }
+
+    @Test func artworkSkipsFailedAndCachedFiles() {
+        #expect(MPDWire.shouldFetchArtwork(file: "a.flac", cached: false, failedFiles: []))
+        #expect(!MPDWire.shouldFetchArtwork(file: "a.flac", cached: false, failedFiles: ["a.flac"]))
+        #expect(MPDWire.shouldFetchArtwork(file: "b.flac", cached: false, failedFiles: ["a.flac"]))
+        #expect(!MPDWire.shouldFetchArtwork(file: "a.flac", cached: true, failedFiles: []))
+    }
+
+    @Test func artworkExtensionDetectsWebP() {
+        let riff = Data([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])
+        #expect(MPDWire.artworkExtension(for: riff) == "webp")
+        #expect(MPDWire.artworkExtension(for: Data([0x52, 0x49, 0x46])) == nil)
+        #expect(MPDWire.artworkExtension(for: Data([0xFF, 0xD8])) == "jpg")
     }
 
     @Test func queueItemsFallsBackToFileName() {

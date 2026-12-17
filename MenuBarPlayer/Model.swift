@@ -54,6 +54,14 @@ struct PlaybackState: Equatable, Sendable {
     var repeatMode: RepeatMode?
     /// False when the player cannot scrub (e.g. Now Playing without command 24); nil = unknown.
     var supportsSeek: Bool? = nil
+    /// Transport capabilities when the source can report them (Now Playing);
+    /// nil = unknown or not reported by this source.
+    var supportsPlayPause: Bool? = nil
+    var supportsPlay: Bool? = nil
+    var supportsPause: Bool? = nil
+    var supportsStop: Bool? = nil
+    var supportsNext: Bool? = nil
+    var supportsPrevious: Bool? = nil
 
     var isPlaying: Bool { status == .playing }
     var hasSession: Bool { track != nil }

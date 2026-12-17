@@ -70,4 +70,30 @@ struct FoobarWireTests {
         #expect(state?.track?.localPath == "/music/song.flac")
         #expect(FoobarWire.state(player: player(), now: Date())?.track?.localPath == nil)
     }
+
+    @Test func artworkURLUsesHostPortAndTrackIdentity() {
+        let json = playerJSON.replacingOccurrences(of: "\"Record\"]}", with: "\"Record\",\"/music/song.flac\"]}")
+        let url = FoobarWire.artworkURL(host: "192.168.1.5", port: 8880, player: player(json))
+        #expect(url?.scheme == "http")
+        #expect(url?.host == "192.168.1.5")
+        #expect(url?.port == 8880)
+        #expect(url?.path == "/api/artwork/current")
+        let query = url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems }
+        #expect(query?.first(where: { $0.name == "f" })?.value == "/music/song.flac")
+        let other = playerJSON.replacingOccurrences(of: "\"Song\"", with: "\"Other\"")
+        #expect(FoobarWire.artworkURL(host: "192.168.1.5", port: 8880, player: player(other)) != url)
+        #expect(FoobarWire.artworkURL(host: "localhost", port: 8880, player: [:]) == nil)
+    }
+
+    @Test func stateAttachesArtworkAndKeepsColumns() {
+        let json = playerJSON.replacingOccurrences(of: "\"Record\"]}", with: "\"Record\",\"/music/song.flac\"]}")
+        let player = player(json)
+        let url = FoobarWire.artworkURL(host: "localhost", port: 8880, player: player)
+        let state = FoobarWire.state(player: player, now: Date(), artworkURL: url)
+        #expect(state?.track?.artworkURL == url)
+        #expect(state?.track?.title == "Song")
+        #expect(state?.track?.artist == "Band")
+        #expect(state?.track?.album == "Record")
+        #expect(state?.track?.localPath == "/music/song.flac")
+    }
 }

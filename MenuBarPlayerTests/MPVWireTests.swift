@@ -96,6 +96,11 @@ struct MPVWireTests {
         #expect(remote?.track?.localPath == nil)
         let fileURL = MPVWire.state(properties: ["media-title": "Song", "pause": false, "path": "file:///music/my%20song.flac"])
         #expect(fileURL?.track?.localPath == "/music/my song.flac")
+        let localhostURL = MPVWire.state(properties: ["media-title": "Song", "pause": false, "path": "file://localhost/music/my%20song.flac"])
+        #expect(localhostURL?.track?.localPath == "/music/my song.flac")
+        let unencodedSpace = MPVWire.state(properties: ["media-title": "Song", "pause": false, "path": "file:///music/my song.flac"])
+        #expect(unencodedSpace?.track?.localPath == "/music/my song.flac")
+        #expect(MPVWire.fileBasename("file://localhost/music/my%20song.flac") == "my song.flac")
     }
 }
 

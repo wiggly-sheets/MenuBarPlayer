@@ -52,9 +52,25 @@ enum MPVWire {
         value as? String
     }
 
+    private static func fileURLPath(_ raw: String) -> String? {
+        if let url = URL(string: raw), url.isFileURL { return url.path }
+        guard let encoded = raw.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: encoded), url.isFileURL else { return nil }
+        return url.path
+    }
+
     static func fileBasename(_ path: String) -> String {
-        let stripped = path.hasPrefix("file://") ? String(path.dropFirst(7)) : path
-        let decoded = stripped.removingPercentEncoding ?? stripped
+        let decoded: String
+        if path.hasPrefix("file://") {
+            if let parsed = fileURLPath(path) {
+                decoded = parsed
+            } else {
+                let stripped = String(path.dropFirst(7))
+                decoded = stripped.removingPercentEncoding ?? stripped
+            }
+        } else {
+            decoded = path.removingPercentEncoding ?? path
+        }
         let last = decoded.split(separator: "/").last.map(String.init) ?? decoded
         return last.isEmpty ? decoded : last
     }
@@ -86,10 +102,7 @@ enum MPVWire {
     static func localFilePath(_ raw: String?) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
         if raw.hasPrefix("/") { return raw }
-        if raw.hasPrefix("file://") {
-            let stripped = String(raw.dropFirst(7))
-            return stripped.removingPercentEncoding ?? stripped
-        }
+        if raw.hasPrefix("file://") { return fileURLPath(raw) }
         return nil
     }
 
@@ -163,6 +176,7 @@ final class MPVSource: PlaybackSource {
     private var timer: Timer?
     private var running = false
     private var generation = 0
+    private var lifecycle = 0
     private var lastState = PlaybackState.idle
     private var lastErrorText: String?
     /// Touched only on connQueue.
@@ -183,6 +197,7 @@ final class MPVSource: PlaybackSource {
     func start() {
         guard timer == nil else { return }
         running = true
+        lifecycle += 1
         if socketPath.isEmpty {
             reportError("\(displayName) socket path is empty. Set it in Settings.")
             return
@@ -199,6 +214,7 @@ final class MPVSource: PlaybackSource {
         timer = nil
         running = false
         generation += 1
+        lifecycle += 1
         connQueue.async { [weak self] in
             guard let self else { return }
             for connection in inflight { connection.cancel() }
@@ -263,7 +279,7 @@ final class MPVSource: PlaybackSource {
             completion([])
             return
         }
-        let gen = generation
+        let token = lifecycle
         let objects: [[String: Any]] = [
             ["command": ["get_property", "playlist"], "request_id": 1],
             ["command": ["get_property", "playlist-playing-pos"], "request_id": 2],
@@ -271,7 +287,7 @@ final class MPVSource: PlaybackSource {
         ]
         request(objects) { [weak self] results in
             Task { @MainActor in
-                guard let self, self.running, self.generation == gen else {
+                guard let self, self.running, self.lifecycle == token else {
                     completion([])
                     return
                 }

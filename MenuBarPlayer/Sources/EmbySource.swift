@@ -40,6 +40,36 @@ enum EmbyWire {
         return Set(names)
     }
 
+    struct RemoteCommand: Equatable {
+        let name: String
+        let arguments: [String: String]
+    }
+
+    static func shuffleCommand(on: Bool, supported: Set<String>) -> RemoteCommand? {
+        if supported.contains("SetShuffleQueue") {
+            return RemoteCommand(
+                name: "SetShuffleQueue",
+                arguments: ["ShuffleMode": on ? "Shuffle" : "Sorted"])
+        }
+        if supported.contains("SetPlaybackOrder") {
+            return RemoteCommand(
+                name: "SetPlaybackOrder",
+                arguments: ["PlaybackOrder": on ? "Shuffle" : "Default"])
+        }
+        return nil
+    }
+
+    static func repeatCommand(mode: RepeatMode, supported: Set<String>) -> RemoteCommand? {
+        guard supported.contains("SetRepeatMode") else { return nil }
+        let name: String
+        switch mode {
+        case .off: name = "RepeatNone"
+        case .all: name = "RepeatAll"
+        case .one: name = "RepeatOne"
+        }
+        return RemoteCommand(name: "SetRepeatMode", arguments: ["RepeatMode": name])
+    }
+
     /// First audio session with a now-playing item that accepts remote
     /// control. An API key has no owning user, so there is no
     /// own-session preference like Jellyfin's.
@@ -73,21 +103,29 @@ enum EmbyWire {
               let title = string(item, "Name") else { return nil }
         let playState = session["PlayState"] as? JSONDict ?? [:]
         let paused = (playState["IsPaused"] as? NSNumber)?.boolValue ?? false
+        let supported = supportedCommands(session)
+        let canShuffle = supported.contains("SetShuffleQueue") || supported.contains("SetPlaybackOrder")
         var shuffle: Bool?
-        if let flag = playState["Shuffle"] as? NSNumber {
-            shuffle = flag.boolValue
-        }
-        switch playState["PlaybackOrder"] as? String {
-        case "Shuffle": shuffle = true
-        case "Default": shuffle = false
-        default: break
+        if canShuffle {
+            if let flag = playState["Shuffle"] as? NSNumber {
+                shuffle = flag.boolValue
+            }
+            switch playState["PlaybackOrder"] as? String {
+            case "Shuffle": shuffle = true
+            case "Default": shuffle = false
+            default: break
+            }
         }
         let repeatMode: RepeatMode?
-        switch playState["RepeatMode"] as? String {
-        case "RepeatOne": repeatMode = .one
-        case "RepeatAll": repeatMode = .all
-        case "RepeatNone": repeatMode = .off
-        default: repeatMode = nil
+        if supported.contains("SetRepeatMode") {
+            switch playState["RepeatMode"] as? String {
+            case "RepeatOne": repeatMode = .one
+            case "RepeatAll": repeatMode = .all
+            case "RepeatNone": repeatMode = .off
+            default: repeatMode = nil
+            }
+        } else {
+            repeatMode = nil
         }
         let duration = ticksToSeconds(item["RunTimeTicks"])
         return PlaybackState(
@@ -221,11 +259,11 @@ final class EmbySource: PlaybackSource {
     private var timer: Timer?
     private var running = false
     private var generation = 0
+    private var lifecycle = 0
     private var lastState = PlaybackState.idle
     private var lastErrorText: String?
     private var sessionId: String?
     private var sessionUserId: String?
-    private var lastIsPaused: Bool?
     private var supported: Set<String> = []
 
     private var unreachableMessage: String {
@@ -250,6 +288,7 @@ final class EmbySource: PlaybackSource {
 
     func start() {
         guard timer == nil else { return }
+        lifecycle += 1
         running = true
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
@@ -263,9 +302,9 @@ final class EmbySource: PlaybackSource {
         timer = nil
         running = false
         generation += 1
+        lifecycle += 1
         sessionId = nil
         sessionUserId = nil
-        lastIsPaused = nil
         supported = []
         lastErrorText = nil
         onError?(nil)
@@ -296,15 +335,11 @@ final class EmbySource: PlaybackSource {
         case .playPause:
             playing("PlayPause")
         case .play:
-            if lastIsPaused == true {
-                playing("Unpause")
-            }
+            playing("Unpause")
         case .stop:
             playing("Stop")
         case .pause:
-            if lastIsPaused == false {
-                playing("Pause")
-            }
+            playing("Pause")
         case .next:
             playing("NextTrack")
         case .previous:
@@ -314,17 +349,11 @@ final class EmbySource: PlaybackSource {
         case .seekRelative:
             return
         case .setShuffle(let on):
-            guard supported.contains("SetShuffleQueue") || supported.contains("SetPlaybackOrder") else { return }
-            remoteCommand("SetShuffleQueue", ["ShuffleMode": on ? "Shuffle" : "Sorted"])
+            guard let command = EmbyWire.shuffleCommand(on: on, supported: supported) else { return }
+            remoteCommand(command.name, command.arguments)
         case .setRepeat(let mode):
-            guard supported.contains("SetRepeatMode") else { return }
-            let name: String
-            switch mode {
-            case .off: name = "RepeatNone"
-            case .all: name = "RepeatAll"
-            case .one: name = "RepeatOne"
-            }
-            remoteCommand("SetRepeatMode", ["RepeatMode": name])
+            guard let command = EmbyWire.repeatCommand(mode: mode, supported: supported) else { return }
+            remoteCommand(command.name, command.arguments)
         case .playAtPosition:
             return
         }
@@ -347,7 +376,7 @@ final class EmbySource: PlaybackSource {
             completion([])
             return
         }
-        let gen = generation
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else {
                 completion([])
@@ -394,7 +423,7 @@ final class EmbySource: PlaybackSource {
                     byId.merge(EmbyWire.itemsById(items)) { _, new in new }
                 }
             }
-            guard self.running, self.generation == gen else {
+            guard self.running, self.lifecycle == token else {
                 completion([])
                 return
             }
@@ -425,7 +454,6 @@ final class EmbySource: PlaybackSource {
             guard let session = EmbyWire.pickSession(sessions: sessions) else {
                 self.sessionId = nil
                 self.sessionUserId = nil
-                self.lastIsPaused = nil
                 self.supported = []
                 self.reportError(nil)
                 self.publish(nil)
@@ -433,8 +461,6 @@ final class EmbySource: PlaybackSource {
             }
             self.sessionId = EmbyWire.idString(session["Id"])
             self.sessionUserId = EmbyWire.idString(session["UserId"])
-            let playState = session["PlayState"] as? EmbyWire.JSONDict
-            self.lastIsPaused = (playState?["IsPaused"] as? NSNumber)?.boolValue
             self.supported = EmbyWire.supportedCommands(session)
             self.reportError(nil)
             self.publish(EmbyWire.state(session: session, artworkURL: EmbyWire.artworkURL(session: session, baseURL: baseURL, token: EmbyKeychain.token())))
