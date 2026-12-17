@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import SwiftUI
 
 /// One visualizer, twelve styles. Live spectrum bands when the tap runs,
@@ -582,6 +583,7 @@ struct MenuBarView: View {
     var onDimmedChange: () -> Void = {}
 
     @State private var artworkImage: NSImage?
+    @State private var dimmedArtworkImage: NSImage?
 
     private var paused: Bool {
         !coordinator.state.isPlaying
@@ -589,6 +591,20 @@ struct MenuBarView: View {
 
     private var dimmed: Bool {
         settings.pausedMenuBarDisplay == .dim && paused
+    }
+
+    static func dimmedArtwork(_ image: NSImage) -> NSImage? {
+        guard let tiff = image.tiffRepresentation, let input = CIImage(data: tiff) else { return nil }
+        let controls = CIFilter(name: "CIColorControls")
+        controls?.setValue(input, forKey: kCIInputImageKey)
+        controls?.setValue(0.0, forKey: kCIInputSaturationKey)
+        guard let grey = controls?.outputImage else { return nil }
+        let alpha = CIFilter(name: "CIColorMatrix")
+        alpha?.setValue(grey, forKey: kCIInputImageKey)
+        alpha?.setValue(CIVector(x: 0, y: 0, z: 0, w: 0.45), forKey: "inputAVector")
+        guard let output = alpha?.outputImage,
+              let cg = CIContext().createCGImage(output, from: output.extent) else { return nil }
+        return NSImage(cgImage: cg, size: image.size)
     }
 
     var body: some View {
@@ -623,6 +639,7 @@ struct MenuBarView: View {
                             scrolling: false,
                             font: settings.menuBarFont
                         )
+                        .foregroundStyle(dimmed ? Color.primary.opacity(0.45) : Color.primary)
                     }
                 }
             }
@@ -633,17 +650,16 @@ struct MenuBarView: View {
             }
             if settings.showControls {
                 controlsView
+                    .foregroundStyle(dimmed ? Color.primary.opacity(0.45) : Color.primary)
             }
             if !showsAnything {
                 Image(systemName: "waveform")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.primary.opacity(0.35))
+                    .foregroundStyle(Color.primary.opacity(dimmed ? 0.16 : 0.35))
             }
         }
         }
         }
-        .opacity(dimmed ? 0.45 : 1)
-        .grayscale(dimmed ? 1 : 0)
         .padding(.horizontal, 4)
         .background(SettingsOpenCapture())
         .frame(height: 22)
@@ -651,6 +667,7 @@ struct MenuBarView: View {
             let image = await ArtworkStore.shared.smallImage(for: coordinator.state.track?.artworkURL)
             guard !Task.isCancelled else { return }
             artworkImage = image
+            dimmedArtworkImage = image.flatMap(Self.dimmedArtwork)
         }
         .coordinateSpace(name: "statusRoot")
         .onPreferenceChange(ControlFramesKey.self) { onControlFrames($0) }
@@ -667,8 +684,8 @@ struct MenuBarView: View {
 
     private var artworkView: some View {
         Group {
-        if let artworkImage {
-            Image(nsImage: artworkImage)
+        if let shown = dimmed ? dimmedArtworkImage : artworkImage {
+            Image(nsImage: shown)
                 .interpolation(.high)
                 .resizable()
                 .scaledToFill()
@@ -677,12 +694,12 @@ struct MenuBarView: View {
         } else if coordinator.state.track != nil {
             Image(systemName: "music.note")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color.primary.opacity(0.35))
+                .foregroundStyle(Color.primary.opacity(dimmed ? 0.16 : 0.35))
                 .frame(width: 18, height: 18)
         } else {
             Image(systemName: "waveform")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color.primary.opacity(0.35))
+                .foregroundStyle(Color.primary.opacity(dimmed ? 0.16 : 0.35))
                 .frame(width: 18, height: 18)
         }
         }
