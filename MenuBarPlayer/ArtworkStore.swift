@@ -79,6 +79,7 @@ final class ArtworkStore {
 
     func image(for url: URL?) async -> NSImage? {
         guard let rawURL = url else { return nil }
+        guard !Task.isCancelled else { return nil }
         let url = rawURL.scheme == "waveform-stream"
             ? (WaveformStreamRegistry.shared.resolve(rawURL.absoluteString) ?? rawURL)
             : rawURL
@@ -111,12 +112,13 @@ final class ArtworkStore {
         }
         pending[url] = (token, task)
         let image = await task.value
-        // Only the live fetch may store: clear() bumps generation and
-        // removes the slot, and a newer fetch owns its own token.
-        guard !Task.isCancelled, generation == expectedGeneration, pending[url]?.token == token else {
-            return nil
+        // Only the live fetch may store, but every exit path releases its
+        // own slot: clear() bumps generation and removes it, and a newer
+        // fetch owns its own token.
+        if pending[url]?.token == token {
+            pending[url] = nil
         }
-        pending[url] = nil
+        guard !Task.isCancelled, generation == expectedGeneration else { return nil }
         if let image {
             failures[url] = nil
             store(image, for: url)

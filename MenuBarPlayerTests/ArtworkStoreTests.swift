@@ -93,6 +93,80 @@ struct ArtworkStoreTests {
         #expect(await store.image(for: url) != nil)
         #expect(counter.value == 2)
     }
+
+    @Test func cancelledAtStartDoesNotOrphanPending() async {
+        let counter = ArtworkCounter()
+        let url = artworkURL(7)
+        let data = pngData()
+        let store = ArtworkStore { _ in
+            _ = counter.next()
+            return data
+        }
+        let task = Task { await store.image(for: url) }
+        task.cancel()
+        #expect(await task.value == nil)
+        #expect(counter.value == 0)
+        #expect(await store.image(for: url) != nil)
+        #expect(counter.value == 1)
+    }
+
+    @Test func cancelledOwnerSuccessReleasesPending() async {
+        let gate = ArtworkGate()
+        let counter = ArtworkCounter()
+        let url = artworkURL(8)
+        let data = pngData()
+        let store = ArtworkStore { _ in
+            if counter.next() == 1 { return try await gate.wait() }
+            return data
+        }
+        let task = Task { await store.image(for: url) }
+        while !gate.started { await Task.yield() }
+        task.cancel()
+        gate.resume(.success(data))
+        #expect(await task.value == nil)
+        #expect(await store.image(for: url) != nil)
+        #expect(counter.value == 2)
+    }
+
+    @Test func cancelledOwnerFailureReleasesPendingAndSkipsCooldown() async {
+        let gate = ArtworkGate()
+        let counter = ArtworkCounter()
+        let url = artworkURL(9)
+        let data = pngData()
+        let store = ArtworkStore { _ in
+            if counter.next() == 1 { return try await gate.wait() }
+            return data
+        }
+        let task = Task { await store.image(for: url) }
+        while !gate.started { await Task.yield() }
+        task.cancel()
+        gate.resume(.failure(URLError(.timedOut)))
+        #expect(await task.value == nil)
+        #expect(await store.image(for: url) != nil)
+        #expect(counter.value == 2)
+    }
+
+    @Test func cancelledWaiterDoesNotOrphanOwnerFetch() async {
+        let gate = ArtworkGate()
+        let counter = ArtworkCounter()
+        let url = artworkURL(10)
+        let data = pngData()
+        let store = ArtworkStore { _ in
+            if counter.next() == 1 { return try await gate.wait() }
+            return data
+        }
+        let owner = Task { await store.image(for: url) }
+        while !gate.started { await Task.yield() }
+        let waiter = Task { await store.image(for: url) }
+        for _ in 0..<5 { await Task.yield() }
+        waiter.cancel()
+        gate.resume(.success(data))
+        #expect(await waiter.value == nil)
+        #expect(await owner.value != nil)
+        #expect(counter.value == 1)
+        #expect(await store.image(for: url) != nil)
+        #expect(counter.value == 1)
+    }
 }
 
 @MainActor
