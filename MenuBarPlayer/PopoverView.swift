@@ -96,16 +96,19 @@ struct PopoverView: View {
     @State private var gearHovered = false
     @State private var powerHovered = false
     @State private var volume: Double?
-    @State private var volumeDragging = false
+    @State private var hoveredControl: TransportControl?
     @State private var outputDevices: [AudioOutputDevice] = []
     @State private var currentOutputID: AudioDeviceID?
 
     @State private var queueItems: [QueueItem] = []
     @State private var queueSource: SourceID?
     @State private var queueRequest = 0
+    @State private var queueLoading = false
+    @State private var hoveredQueuePosition: Int?
     var onOpenSettings: (() -> Void)?
     var onQuit: (() -> Void)?
     var onToggleMute: (() -> Void)?
+    var onMaxVolume: (() -> Void)?
     var onControlFrames: ([String: CGRect]) -> Void = { _ in }
 
     var body: some View {
@@ -225,13 +228,16 @@ struct PopoverView: View {
         .background(popFrameReader("popRootFrame"))
         .onPreferenceChange(ControlFramesKey.self) { onControlFrames($0) }
         .task(id: coordinator.state.track?.artworkURL) {
-            let image = await ArtworkStore.shared.image(for: coordinator.state.track?.artworkURL)
-            guard !Task.isCancelled else { return }
+            let url = coordinator.state.track?.artworkURL
+            artworkImage = nil
+            guard let url else { return }
+            let image = await ArtworkStore.shared.image(for: url)
+            guard !Task.isCancelled, coordinator.state.track?.artworkURL == url else { return }
             artworkImage = image
         }
         .task {
             while !Task.isCancelled {
-                if dragState.volume == nil && !volumeDragging, let current = SystemVolume.current {
+                if dragState.volume == nil, let current = SystemVolume.current {
                     if let settled = dragState.settledVolume {
                         if abs(current - settled) <= 0.02 {
                             volume = settled
@@ -253,9 +259,14 @@ struct PopoverView: View {
                 currentOutputID = AudioOutputDevices.currentID
                 volumeResolved = true
                 let track = coordinator.state.track
-                analyzer.notePlayback(trackKey: track.map { "\($0.title)|\($0.artist)" } ?? "", position: coordinator.state.position, duration: track?.duration)
-                let lookup = coordinator.activeSource == .mediaRemote ? track.map(WaveformLookup.init) : nil
-                analyzer.preparePrecompute(trackKey: track.map { "\($0.title)|\($0.artist)" } ?? "", path: track?.localPath, lookup: lookup)
+                let trackKey = track.map { "\($0.title)|\($0.artist)" } ?? ""
+                analyzer.notePlayback(trackKey: trackKey, position: coordinator.state.position, duration: track?.duration)
+                if settings.seekBarStyle != .flat {
+                    let lookup = coordinator.activeSource == .mediaRemote ? track.map(WaveformLookup.init) : nil
+                    analyzer.preparePrecompute(trackKey: trackKey, path: track?.localPath, lookup: lookup)
+                } else {
+                    analyzer.cancelPrecompute()
+                }
                 if dragState.seekHold != nil, Date() > dragState.seekHoldUntil {
                     dragState.seekHold = nil
                     resetAnchor()
@@ -282,29 +293,21 @@ struct PopoverView: View {
                         Image(systemName: shownVolume <= 0.001 ? "speaker.slash.fill" : "speaker.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 22)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help(shownVolume <= 0.001 ? "Unmute" : "Mute")
                     .accessibilityLabel(shownVolume <= 0.001 ? "Unmute" : "Mute")
                     .background(popFrameReader("popMute"))
-                    Slider(
-                        value: Binding(get: { shownVolume }, set: { volume = $0 }),
-                        in: 0...1
-                    ) { editing in
-                        volumeDragging = editing
-                        if !editing, let level = volume {
-                            dragState.settledVolume = level
-                            dragState.volumeHoldUntil = Date().addingTimeInterval(0.5)
-                            SystemVolume.set(level)
-                        }
-                    }
-                    .background(popFrameReader("popVolume"))
-                    .tint(settings.accentColor)
-                    Button { } label: {
+                    liquidVolumeSlider(shownVolume)
+                        .background(popFrameReader("popVolume"))
+                    Button { onMaxVolume?() } label: {
                         Image(systemName: "speaker.wave.3.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
-                            .frame(width: 16, height: 22)
+                            .frame(width: 24, height: 22)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Max volume")
@@ -317,7 +320,64 @@ struct PopoverView: View {
         }
     }
 
+    private func liquidVolumeSlider(_ shownVolume: Double) -> some View {
+        let dragging = dragState.volume != nil
+        let clamped = min(max(shownVolume, 0), 1)
+        let accent = settings.accentColor
+        return GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+            let height = geo.size.height
+            let thumbWidth: CGFloat = dragging ? 18 : 16
+            let thumbHeight: CGFloat = dragging ? 24 : 16
+            let travel = max(0, width - thumbWidth)
+            let centerX = thumbWidth / 2 + CGFloat(clamped) * travel
+            let trackHeight: CGFloat = dragging ? 8 : 6
+            let thumbRadius: CGFloat = dragging ? 9 : 8
+            let thumbShape = RoundedRectangle(cornerRadius: thumbRadius, style: .continuous)
+            let fillWidth: CGFloat = clamped <= 0.001 ? 0 : centerX
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(Color.primary.opacity(0.14))
+                    .frame(width: width, height: trackHeight)
+                Capsule(style: .continuous)
+                    .fill(accent)
+                    .frame(width: fillWidth, height: trackHeight)
+                thumbShape
+                    .fill(Color.white.opacity(0.16))
+                    .frame(width: thumbWidth, height: thumbHeight)
+                    .glassEffect(.regular, in: thumbShape)
+                    .overlay(thumbShape.strokeBorder(Color.white.opacity(dragging ? 0.55 : 0.35), lineWidth: 0.75))
+                    .shadow(color: Color.black.opacity(dragging ? 0.32 : 0.16), radius: dragging ? 7 : 2, x: 0, y: dragging ? 4 : 1)
+                    .scaleEffect(dragging && !reduceMotion ? 1.08 : 1)
+                    .offset(y: dragging && !reduceMotion ? -2 : 0)
+                    .position(x: centerX, y: height / 2)
+            }
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.72), value: dragging)
+        }
+        .frame(maxWidth: .infinity, minHeight: 26, maxHeight: 26)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Volume")
+        .accessibilityValue("\(Int((clamped * 100).rounded())) percent")
+        .accessibilityAdjustableAction { direction in
+            let target: Double
+            switch direction {
+            case .increment: target = min(1, clamped + 0.05)
+            case .decrement: target = max(0, clamped - 0.05)
+            @unknown default: return
+            }
+            setVolumeLevel(target)
+        }
+    }
 
+    private func setVolumeLevel(_ level: Double) {
+        let clamped = min(max(level, 0), 1)
+        volume = clamped
+        dragState.volume = nil
+        dragState.settledVolume = clamped
+        dragState.volumeHoldUntil = Date().addingTimeInterval(3)
+        SystemVolume.set(clamped)
+    }
 
     private var attachedSources: [SourceID] {
         SourceID.allCases.filter { coordinator.isAttached($0) }
@@ -407,7 +467,9 @@ struct PopoverView: View {
         .shadow(radius: 10, y: 4)
         .scaleEffect(coordinator.state.isPlaying ? 1 : 0.92)
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.7), value: coordinator.state.isPlaying)
-        .onTapGesture { coordinator.openActiveSourceApp() }
+        .onTapGesture {
+            if coordinator.activeSourceBundleID != nil { coordinator.openActiveSourceApp() }
+        }
         .onHover { hovering in
             if hovering, coordinator.activeSourceBundleID != nil {
                 NSCursor.pointingHand.set()
@@ -417,9 +479,12 @@ struct PopoverView: View {
         }
         .help(coordinator.activeSourceBundleID != nil ? "Open source app" : "")
         .background(popFrameReader("popArtwork"))
-        .accessibilityLabel("Open source app")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { coordinator.openActiveSourceApp() }
+        .accessibilityLabel(coordinator.activeSourceBundleID != nil ? "Open source app" : "")
+        .accessibilityAddTraits(coordinator.activeSourceBundleID != nil ? .isButton : [])
+        .accessibilityAction {
+            if coordinator.activeSourceBundleID != nil { coordinator.openActiveSourceApp() }
+        }
+        .accessibilityHidden(coordinator.activeSourceBundleID == nil)
     }
 
     private func resetAnchor() {
@@ -436,44 +501,75 @@ struct PopoverView: View {
     }
 
     private func progressView(track: Track) -> some View {
-        let duration = max(track.duration ?? 0, 1)
-        let seekable = coordinator.canSeek
-        return TimelineView(.periodic(from: .now, by: 0.25)) { context in
+        let resolvedDuration: Double? = track.duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let seekable = coordinator.canSeek && resolvedDuration != nil
+        return TimelineView(.periodic(from: Date.now, by: 0.25)) { context in
             let predicted = anchorPos + (coordinator.state.isPlaying ? context.date.timeIntervalSince(anchorDate) : 0)
-            let shown = dragState.seek ?? dragState.seekHold ?? seekValue ?? min(max(predicted, 0), duration)
+            let shown = displayedPosition(predicted: predicted, duration: resolvedDuration)
             VStack(spacing: 2) {
-                Group {
-                    if settings.seekBarStyle == .flat {
-                        Slider(
-                            value: Binding(
-                                get: { shown },
-                                set: { if coordinator.canSeek { seekValue = $0 } }
-                            ),
-                            in: 0...duration
-                        ) { editing in
-                            if !editing, coordinator.canSeek, let value = seekValue {
-                                coordinator.send(.seek(value))
-                                dragState.seekHold = value
-                                dragState.seekHoldUntil = Date().addingTimeInterval(4)
-                                seekValue = nil
-                            }
-                        }
-                    } else {
-                        waveformSeekBar(duration: duration, shown: shown)
+                progressBar(duration: resolvedDuration, shown: shown)
+                    .allowsHitTesting(seekable)
+                    .accessibilityHidden(!seekable)
+                    .background(popFrameReader("popProgress"))
+                    .tint(settings.accentColor)
+                progressTimes(duration: resolvedDuration, shown: shown)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .background(popFrameReader("popTime"))
+            }
+        }
+    }
+
+    private func displayedPosition(predicted: Double, duration: Double?) -> Double {
+        if let duration {
+            return seekValue ?? dragState.seek ?? dragState.seekHold ?? min(max(predicted, 0), duration)
+        }
+        return max(0, predicted)
+    }
+
+    @ViewBuilder
+    private func progressBar(duration: Double?, shown: Double) -> some View {
+        if let duration {
+            if settings.seekBarStyle == .flat {
+                Slider(
+                    value: Binding(
+                        get: { shown },
+                        set: { if coordinator.canSeek { seekValue = $0 } }
+                    ),
+                    in: 0...duration
+                ) { editing in
+                    if editing {
+                        dragState.seekHold = nil
+                        dragState.seek = nil
+                        seekValue = shown
+                    } else if coordinator.canSeek, let value = seekValue {
+                        coordinator.send(.seek(value))
+                        dragState.seekHold = value
+                        dragState.seekHoldUntil = Date().addingTimeInterval(4)
+                        seekValue = nil
                     }
                 }
-                .allowsHitTesting(seekable)
-                .background(popFrameReader("popProgress"))
-            .tint(settings.accentColor)
-                HStack {
-                    Text(formatTime(shown))
-                    Spacer()
-                    Text(settings.timeDisplayMode == .remaining || (settings.timeDisplayMode == .toggle && settings.timeDisplayFlipped) ? "-" + formatTime(max(0, (track.duration ?? 0) - shown)) : formatTime(track.duration))
-                }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .background(popFrameReader("popTime"))
+            } else {
+                waveformSeekBar(duration: duration, shown: shown)
+            }
+        } else {
+            Capsule()
+                .fill(Color.secondary.opacity(0.25))
+                .frame(height: 4)
+                .frame(maxHeight: 22)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func progressTimes(duration: Double?, shown: Double) -> some View {
+        HStack {
+            Text(formatTime(shown))
+            Spacer()
+            if let duration {
+                Text(settings.timeDisplayMode == .remaining || (settings.timeDisplayMode == .toggle && settings.timeDisplayFlipped) ? "-" + formatTime(max(0, duration - shown)) : formatTime(duration))
+            } else {
+                Text("Live")
             }
         }
     }
@@ -560,6 +656,21 @@ struct PopoverView: View {
             .accessibilityElement()
             .accessibilityLabel("Seek")
             .accessibilityValue(Text(formatTime(shown)))
+            .accessibilityAdjustableAction { direction in
+                guard coordinator.canSeek, duration > 0 else { return }
+                let base = seekValue ?? dragState.seek ?? dragState.seekHold ?? shown
+                let target: Double
+                switch direction {
+                case .increment: target = min(duration, base + 10)
+                case .decrement: target = max(0, base - 10)
+                @unknown default: return
+                }
+                seekValue = nil
+                dragState.seek = nil
+                dragState.seekHold = target
+                dragState.seekHoldUntil = Date().addingTimeInterval(4)
+                coordinator.send(.seek(target))
+            }
         }
         .frame(height: 22)
     }
@@ -589,103 +700,163 @@ struct PopoverView: View {
         .padding(.vertical, 12)
     }
 
+    private func triggerControl(_ control: TransportControl, action: () -> Void) {
+        dragState.flashPressed(control)
+        action()
+    }
+
+    private func styledControlLabel<Content: View>(
+        _ control: TransportControl,
+        frame: CGFloat,
+        active: Bool = false,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let enabled = coordinator.canUse(control)
+        let hovered = enabled && hoveredControl == control
+        let pressed = enabled && dragState.pressedControl == control
+        let fill: Color = active ? settings.accentColor.opacity(0.16) : Color.clear
+        let scale: CGFloat = reduceMotion ? 1 : (pressed ? 0.86 : (hovered ? 1.08 : 1))
+        let yOffset: CGFloat = reduceMotion ? 0 : (pressed ? 0.5 : 0)
+        return ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(fill)
+            content()
+                .scaleEffect(scale)
+                .offset(y: yOffset)
+                .opacity(pressed ? 0.72 : 1)
+        }
+        .frame(width: frame, height: frame)
+        .contentShape(Rectangle())
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.62), value: pressed)
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.68), value: hovered)
+        .onHover { inside in
+            guard enabled else {
+                if hoveredControl == control { hoveredControl = nil }
+                return
+            }
+            if inside {
+                hoveredControl = control
+            } else if hoveredControl == control {
+                hoveredControl = nil
+            }
+        }
+    }
+
     @ViewBuilder
     private func controlButton(_ control: TransportControl, playSize: CGFloat, otherFrame: CGFloat, glyph: CGFloat, smallGlyph: CGFloat) -> some View {
         switch control {
         case .previous:
-            Button { coordinator.send(.previous) } label: {
-                Image(systemName: "backward.fill").font(.system(size: glyph))
-                    .frame(width: otherFrame, height: otherFrame)
+            Button { triggerControl(.previous) { coordinator.send(.previous) } } label: {
+                styledControlLabel(control, frame: otherFrame) {
+                    Image(systemName: "backward.fill").font(.system(size: glyph))
+                }
             }
             .buttonStyle(.plain)
-            .disabled(!coordinator.canSend(.previous))
+            .disabled(!coordinator.canUse(control))
             .help("Previous")
             .accessibilityLabel("Previous track")
             .background(popFrameReader("ctl-" + control.rawValue))
         case .playPause:
-            Button { coordinator.send(.playPause) } label: {
-                Image(systemName: coordinator.state.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: playSize))
+            Button { triggerControl(.playPause) { coordinator.send(.playPause) } } label: {
+                styledControlLabel(control, frame: playSize) {
+                    Image(systemName: coordinator.state.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: playSize))
+                }
             }
             .buttonStyle(.plain)
-            .disabled(!coordinator.canSend(.playPause))
+            .disabled(!coordinator.canUse(control))
             .help(coordinator.state.isPlaying ? "Pause" : "Play")
             .accessibilityLabel(coordinator.state.isPlaying ? "Pause" : "Play")
             .background(popFrameReader("ctl-" + control.rawValue))
         case .next:
-            Button { coordinator.send(.next) } label: {
-                Image(systemName: "forward.fill").font(.system(size: glyph))
-                    .frame(width: otherFrame, height: otherFrame)
+            Button { triggerControl(.next) { coordinator.send(.next) } } label: {
+                styledControlLabel(control, frame: otherFrame) {
+                    Image(systemName: "forward.fill").font(.system(size: glyph))
+                }
             }
             .buttonStyle(.plain)
-            .disabled(!coordinator.canSend(.next))
+            .disabled(!coordinator.canUse(control))
             .help("Next")
             .accessibilityLabel("Next track")
             .background(popFrameReader("ctl-" + control.rawValue))
         case .stop:
-            Button { coordinator.send(.stop) } label: {
-                Image(systemName: "stop.fill").font(.system(size: glyph))
-                    .frame(width: otherFrame, height: otherFrame)
+            Button { triggerControl(.stop) { coordinator.send(.stop) } } label: {
+                styledControlLabel(control, frame: otherFrame) {
+                    Image(systemName: "stop.fill").font(.system(size: glyph))
+                }
             }
             .buttonStyle(.plain)
-            .disabled(!coordinator.canSend(.stop))
+            .disabled(!coordinator.canUse(control))
             .help("Stop")
             .accessibilityLabel("Stop")
             .background(popFrameReader("ctl-" + control.rawValue))
         case .skipBack:
-            Button { coordinator.send(.seekRelative(-10)) } label: {
-                Image(systemName: "gobackward.10").font(.system(size: glyph))
-                    .frame(width: otherFrame, height: otherFrame)
+            Button { triggerControl(.skipBack) { coordinator.send(.seekRelative(-10)) } } label: {
+                styledControlLabel(control, frame: otherFrame) {
+                    Image(systemName: "gobackward.10").font(.system(size: glyph))
+                }
             }
             .buttonStyle(.plain)
-            .disabled(!coordinator.canSeek)
+            .disabled(!coordinator.canUse(control))
             .help("Skip back 10 seconds")
             .accessibilityLabel("Skip back 10 seconds")
             .background(popFrameReader("ctl-" + control.rawValue))
         case .skipForward:
-            Button { coordinator.send(.seekRelative(10)) } label: {
-                Image(systemName: "goforward.10").font(.system(size: glyph))
-                    .frame(width: otherFrame, height: otherFrame)
+            Button { triggerControl(.skipForward) { coordinator.send(.seekRelative(10)) } } label: {
+                styledControlLabel(control, frame: otherFrame) {
+                    Image(systemName: "goforward.10").font(.system(size: glyph))
+                }
             }
             .buttonStyle(.plain)
-            .disabled(!coordinator.canSeek)
+            .disabled(!coordinator.canUse(control))
             .help("Skip forward 10 seconds")
             .accessibilityLabel("Skip forward 10 seconds")
             .background(popFrameReader("ctl-" + control.rawValue))
         case .shuffle:
-            Button { if let on = coordinator.state.shuffle { coordinator.send(.setShuffle(!on)) } } label: {
-                Image(systemName: "shuffle").font(.system(size: smallGlyph))
-                    .frame(width: otherFrame, height: otherFrame)
-                    .foregroundStyle(coordinator.state.shuffle == true ? settings.accentColor : Color.secondary)
+            Button { triggerControl(.shuffle) { if let on = coordinator.state.shuffle { coordinator.send(.setShuffle(!on)) } } } label: {
+                styledControlLabel(control, frame: otherFrame, active: coordinator.state.shuffle == true) {
+                    Image(systemName: "shuffle").font(.system(size: smallGlyph))
+                        .foregroundStyle(coordinator.state.shuffle == true ? settings.accentColor : Color.secondary)
+                }
             }
             .buttonStyle(.plain)
-            .disabled(coordinator.state.shuffle == nil)
-            .help("Shuffle")
+            .disabled(!coordinator.canUse(control))
+            .help(coordinator.state.shuffle.map { $0 ? "Shuffle on" : "Shuffle off" } ?? "Shuffle not available")
             .accessibilityLabel("Shuffle")
+            .accessibilityValue(coordinator.state.shuffle.map { $0 ? "On" : "Off" } ?? "Not available")
+            .accessibilityAddTraits(coordinator.state.shuffle == true ? .isSelected : [])
             .background(popFrameReader("ctl-" + control.rawValue))
         case .toggleRepeat:
             Button {
-                let cur = coordinator.state.repeatMode ?? .off
-                coordinator.send(.setRepeat(AppleScriptSource.nextRepeatMode(cur, id: coordinator.activeSource)))
+                triggerControl(.toggleRepeat) {
+                    let cur = coordinator.state.repeatMode ?? .off
+                    coordinator.send(.setRepeat(AppleScriptSource.nextRepeatMode(cur, id: coordinator.activeSource)))
+                }
             } label: {
-                Image(systemName: coordinator.state.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: smallGlyph))
-                    .frame(width: otherFrame, height: otherFrame)
-                    .foregroundStyle(coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off ? settings.accentColor : Color.secondary)
+                styledControlLabel(control, frame: otherFrame, active: coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off) {
+                    Image(systemName: coordinator.state.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: smallGlyph))
+                        .foregroundStyle(coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off ? settings.accentColor : Color.secondary)
+                }
             }
             .buttonStyle(.plain)
-            .disabled(coordinator.state.repeatMode == nil)
-            .help(coordinator.state.repeatMode == .one ? "Repeat one" : coordinator.state.repeatMode == .all ? "Repeat all" : "Repeat off")
+            .disabled(!coordinator.canUse(control))
+            .help(coordinator.state.repeatMode.map { $0 == .one ? "Repeat one" : $0 == .all ? "Repeat all" : "Repeat off" } ?? "Repeat not available")
             .accessibilityLabel("Repeat")
+            .accessibilityValue(coordinator.state.repeatMode.map { $0 == .one ? "One" : $0 == .all ? "All" : "Off" } ?? "Not available")
+            .accessibilityAddTraits(coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off ? .isSelected : [])
             .background(popFrameReader("ctl-" + control.rawValue))
         case .queue:
             Button {
-                if coordinator.activeQueueAvailable { settings.popoverQueuePage = true }
+                triggerControl(.queue) {
+                    if coordinator.activeQueueAvailable { settings.popoverQueuePage = true }
+                }
             } label: {
-                Image(systemName: "list.bullet").font(.system(size: smallGlyph))
-                    .frame(width: otherFrame, height: otherFrame)
+                styledControlLabel(control, frame: otherFrame) {
+                    Image(systemName: "list.bullet").font(.system(size: smallGlyph))
+                }
             }
             .buttonStyle(.plain)
-            .disabled(!coordinator.activeQueueAvailable)
+            .disabled(!coordinator.canUse(control))
             .help("Show up next tracks")
             .accessibilityLabel("Up next")
             .background(popFrameReader("ctl-" + control.rawValue))
@@ -698,10 +869,12 @@ struct PopoverView: View {
         let source = coordinator.activeSource
         queueSource = source
         queueItems = []
+        queueLoading = true
         coordinator.refreshQueueProbe()
         coordinator.queueItems { items in
             guard queueRequest == request, queueSource == source, coordinator.activeSource == source else { return }
             queueItems = items
+            queueLoading = false
         }
     }
 
@@ -727,67 +900,95 @@ struct PopoverView: View {
                 Text("Up next is not available for this source.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else if queueSource != coordinator.activeSource || queueItems.isEmpty {
+            } else if queueSource != coordinator.activeSource || queueLoading {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Loading queue…").foregroundStyle(.secondary)
+                }
+            } else if queueItems.isEmpty {
                 Text("Queue is empty.")
                     .foregroundStyle(.secondary)
             } else {
                 let request = queueRequest
-                ForEach(queueItems) { item in
-                    let row = HStack(spacing: 8) {
-                        if item.isCurrent {
-                            Image(systemName: "speaker.wave.2.fill")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Color.clear.frame(width: 16, height: 1)
-                        }
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(item.title).lineLimit(1)
-                            if !item.artist.isEmpty {
-                                Text(item.artist)
-                                    .font(.subheadline)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(queueItems) { item in
+                            let jumpable = !item.isCurrent && coordinator.activeQueueJumpAvailable
+                            let row = HStack(spacing: 8) {
+                                if item.isCurrent {
+                                    Image(systemName: "speaker.wave.2.fill")
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Color.clear.frame(width: 16, height: 1)
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(item.title).lineLimit(1)
+                                    if !item.artist.isEmpty {
+                                        Text(item.artist)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 4)
+                                if item.isCurrent && (coordinator.state.shuffle == true || (coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off)) {
+                                    HStack(spacing: 8) {
+                                        if coordinator.state.shuffle == true {
+                                            Image(systemName: "shuffle")
+                                                .accessibilityLabel("Shuffle on")
+                                        }
+                                        if coordinator.state.repeatMode == .one {
+                                            Image(systemName: "repeat.1")
+                                                .accessibilityLabel("Repeat one")
+                                        } else if coordinator.state.repeatMode == .all {
+                                            Image(systemName: "repeat")
+                                                .accessibilityLabel("Repeat all")
+                                        }
+                                    }
+                                    .font(.system(size: 13, weight: .medium))
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        if item.isCurrent && (coordinator.state.shuffle == true || (coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off)) {
-                            Spacer()
-                            HStack(spacing: 8) {
-                                if coordinator.state.shuffle == true {
-                                    Image(systemName: "shuffle")
-                                        .accessibilityLabel("Shuffle on")
                                 }
-                                if coordinator.state.repeatMode == .one {
-                                    Image(systemName: "repeat.1")
-                                        .accessibilityLabel("Repeat one")
-                                } else if coordinator.state.repeatMode == .all {
-                                    Image(systemName: "repeat")
-                                        .accessibilityLabel("Repeat all")
+                                if jumpable {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(hoveredQueuePosition == item.position ? Color.primary : Color.secondary.opacity(0.6))
                                 }
                             }
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 4)
+                            .padding(.horizontal, 4)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(jumpable && hoveredQueuePosition == item.position ? Color.primary.opacity(0.08) : Color.clear))
+                            .onHover { hovering in
+                                if hovering {
+                                    hoveredQueuePosition = item.position
+                                } else if hoveredQueuePosition == item.position {
+                                    hoveredQueuePosition = nil
+                                }
+                            }
+                            let state = item.isCurrent ? ["Now playing", coordinator.state.shuffle == true ? "Shuffle on" : nil, coordinator.state.repeatMode == .one ? "Repeat one" : coordinator.state.repeatMode == .all ? "Repeat all" : nil].compactMap { $0 } : []
+                            let accessible = ([item.title, item.artist] + state).filter { !$0.isEmpty }.joined(separator: ", ") + (jumpable ? ", Play now" : "")
+                            Group {
+                                if jumpable {
+                                    Button {
+                                        guard queueRequest == request, queueSource == coordinator.activeSource else { return }
+                                        coordinator.send(.playAtPosition(item.position))
+                                        settings.popoverQueuePage = false
+                                    } label: { row }
+                                    .buttonStyle(.plain)
+                                } else {
+                                    row
+                                }
+                            }
+                            .background {
+                                if jumpable {
+                                    popFrameReader("queue-\(item.position)")
+                                }
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(accessible)
                         }
                     }
-                    .padding(.vertical, 4)
-                    Group {
-                        if !item.isCurrent && coordinator.activeQueueJumpAvailable {
-                            Button {
-                                guard queueRequest == request, queueSource == coordinator.activeSource else { return }
-                                coordinator.send(.playAtPosition(item.position))
-                                settings.popoverQueuePage = false
-                            } label: { row }
-                            .buttonStyle(.plain)
-                        } else {
-                            row
-                        }
-                    }
-                    .background {
-                        if !item.isCurrent && coordinator.activeQueueJumpAvailable {
-                            popFrameReader("queue-\(item.position)")
-                        }
-                    }
-                    .accessibilityLabel(item.title)
                 }
+                .frame(maxHeight: 320)
             }
         }
         .padding(.vertical, 8)
@@ -811,6 +1012,7 @@ struct PopoverView: View {
                 .fixedSize(horizontal: false, vertical: true)
             if onOpenSettings != nil {
                 Button("Open Settings") { onOpenSettings?() }
+                    .background(popFrameReader("popSettings"))
             }
             ForEach(SourceID.allCases, id: \.self) { sourceID in
                 if let message = coordinator.sourceErrors[sourceID] {

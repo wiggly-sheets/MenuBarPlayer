@@ -126,6 +126,20 @@ final class Coordinator: ObservableObject {
         }
     }
 
+    func canUse(_ control: TransportControl) -> Bool {
+        guard activeSource != nil else { return false }
+        switch control {
+        case .previous: return canSend(.previous)
+        case .playPause: return canSend(.playPause)
+        case .next: return canSend(.next)
+        case .stop: return canSend(.stop)
+        case .skipBack, .skipForward: return canSeek
+        case .shuffle: return state.shuffle != nil
+        case .toggleRepeat: return state.repeatMode != nil
+        case .queue: return activeQueueAvailable
+        }
+    }
+
     func send(_ command: PlaybackCommand) {
         guard canSend(command), let activeSource, let source = sources[activeSource] else { return }
         if case .seekRelative(let delta) = command {

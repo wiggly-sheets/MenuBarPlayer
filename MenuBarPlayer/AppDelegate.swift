@@ -53,8 +53,44 @@ final class PopoverContainerView: NSView {
     var onMouseDown: ((NSEvent) -> Void)?
     var onMouseDragged: ((NSEvent) -> Void)?
     var onMouseUp: ((NSEvent) -> Void)?
+    var onDragCancelled: (() -> Void)?
+    var onEffectiveAppearanceChange: (() -> Void)?
     weak var hostingView: NSView?
     var trackDragLoop = false
+    private var forwardingScroll = false
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let hostingView, !forwardingScroll else {
+            super.scrollWheel(with: event)
+            return
+        }
+        forwardingScroll = true
+        let local = hostingView.convert(event.locationInWindow, from: nil)
+        if let hit = hostingView.hitTest(local) {
+            var candidate: NSView? = hit
+            var scrollView: NSScrollView?
+            while let view = candidate {
+                if let found = view as? NSScrollView {
+                    scrollView = found
+                    break
+                }
+                candidate = view.superview
+            }
+            if let scrollView {
+                scrollView.scrollWheel(with: event)
+            } else {
+                hit.scrollWheel(with: event)
+            }
+        } else {
+            hostingView.scrollWheel(with: event)
+        }
+        forwardingScroll = false
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onEffectiveAppearanceChange?()
+    }
 
     override var fittingSize: NSSize { hostingView?.fittingSize ?? super.fittingSize }
 
@@ -62,6 +98,7 @@ final class PopoverContainerView: NSView {
         onMouseDown?(event)
         guard trackDragLoop, let window else { return }
         var iterations = 0
+        var finished = false
         while iterations < 600, window.isVisible {
             iterations += 1
             let ev = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: Date(timeIntervalSinceNow: 0.05), inMode: .default, dequeue: true)
@@ -69,11 +106,13 @@ final class PopoverContainerView: NSView {
             guard let ev else { continue }
             if ev.type == .leftMouseUp {
                 onMouseUp?(ev)
+                finished = true
                 break
             }
             onMouseDragged?(ev)
         }
         trackDragLoop = false
+        if !finished { onDragCancelled?() }
     }
     override func mouseDragged(with event: NSEvent) { onMouseDragged?(event) }
     override func mouseUp(with event: NSEvent) { onMouseUp?(event) }
@@ -91,9 +130,22 @@ final class PopoverContainerView: NSView {
     /// confirms it (or the hold expires) so the thumb does not
     /// bounce back to the old position while waiting.
     @Published var seekHold: Double?
+    @Published var pressedControl: TransportControl?
     var seekHoldUntil = Date.distantPast
     var preMute: Double?
     var volumeHoldUntil = Date.distantPast
+    private var pressGeneration = 0
+
+    func flashPressed(_ control: TransportControl) {
+        pressedControl = control
+        pressGeneration += 1
+        let generation = pressGeneration
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard let self, self.pressGeneration == generation else { return }
+            self.pressedControl = nil
+        }
+    }
 }
 
 @MainActor
@@ -122,12 +174,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var controlFrames: [String: CGRect] = [:]
     private var popoverFrames: [String: CGRect] = [:]
     private weak var popoverContainer: PopoverContainerView?
-    private enum PopoverDrag { case volume(CGRect); case seek(CGRect, Double) }
+    private enum PopoverDrag { case volume(CGRect); case seek(CGRect, Double); case queue(Int) }
     private var activePopoverDrag: PopoverDrag?
     private var pendingSeek: Double?
+    private var pendingQueueSource: SourceID?
     private let dragState = PopoverDragState()
     private weak var popoverTintView: NSView?
     private weak var popoverGlassView: NSGlassEffectView?
+    private weak var solidBackingView: NSView?
+    private var hoverPointerInside = false
+    private var resignCloseWork: DispatchWorkItem?
     private let popoverHotKey = PopoverHotKey()
     private var hoverOwner: HoverTrackingOwner?
     private var hoverPanel: NSPanel?
@@ -136,14 +192,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hoverShowWork: DispatchWorkItem?
     private var anchorWindow: NSWindow?
     private var popoverCloseObserver: Any?
+    private var displayObserver: Any?
+    private var screenObserver: Any?
     private var outsideClickMonitors: [Any] = []
     private var sleepTimer: Timer?
+    private var sleepEndOfTrackGraceWork: DispatchWorkItem?
     private var sleepEndOfTrackArmed = false
     private var sleepMinutesSelected = 0
     private var lastTrackIdentity: String?
     private var lastNotifiedIdentity: String?
     private var lastTintURL: URL?
     private var tintComputed = false
+    private var lastPopoverTintColor: NSColor?
     private var lastVizArtURL: URL?
     private var vizArtComputed = false
     private var lastPresentedTrack: Track?
@@ -164,6 +224,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.popover?.contentViewController = nil
                 self?.updateSpectrumGate()
                 self?.updateHoverToolTip()
+            }
+        }
+        displayObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.updateMenuBarOverlays()
+                self?.updateSpectrumGate()
+            }
+        }
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshWidth()
+                self?.updateMenuBarOverlays()
+                self?.updateSpectrumGate()
             }
         }
         reconcileSources()
@@ -207,6 +284,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NotificationCenter.default.removeObserver(popoverCloseObserver)
             self.popoverCloseObserver = nil
         }
+        if let displayObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(displayObserver)
+            self.displayObserver = nil
+        }
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+            self.screenObserver = nil
+        }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
@@ -217,6 +302,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openSettings()
         return true
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        // Clicking the status item can resign active just before its mouse-down
+        // is dispatched. Wait a beat so that click can close the popover instead
+        // of seeing it already closed and reopening it.
+        resignCloseWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.resignCloseWork = nil
+            guard !NSApp.isActive else { return }
+            if self.popover?.isShown == true { self.popover?.performClose(nil) }
+            self.hideHoverPanel()
+        }
+        resignCloseWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
     }
 
     // MARK: - Status item
@@ -253,7 +354,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let windowPoint = window.convertFromScreen(NSRect(origin: NSEvent.mouseLocation, size: .zero)).origin
             let point = hosting.convert(windowPoint, from: nil)
             let height = hosting.bounds.height
-            Task { @MainActor in self?.handleStatusMouseDown(point: point, height: height) }
+            let wasShown = MainActor.assumeIsolated { () -> Bool in
+                self?.resignCloseWork?.cancel()
+                self?.resignCloseWork = nil
+                return self?.popover?.isShown == true
+            }
+            Task { @MainActor in self?.handleStatusMouseDown(point: point, height: height, popoverWasShown: wasShown) }
         }
         hosting.onScrollWheel = { [weak self] event in self?.handleStatusScrollWheel(event) }
         let menu = NSMenu()
@@ -269,8 +375,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menuBarOverlays.attach(to: button)
         let owner = HoverTrackingOwner()
-        owner.onEntered = { [weak self] in self?.scheduleHoverPanel() }
-        owner.onExited = { [weak self] in self?.hideHoverPanel() }
+        owner.onEntered = { [weak self] in
+            guard let self else { return }
+            self.hoverPointerInside = true
+            if self.hoverPanel?.isVisible == true {
+                self.showHoverPanel()
+            } else {
+                self.scheduleHoverPanel()
+            }
+        }
+        owner.onExited = { [weak self] in
+            guard let self else { return }
+            self.hoverPointerInside = false
+            self.hideHoverPanel()
+        }
         hoverOwner = owner
         hosting.addTrackingArea(NSTrackingArea(
             rect: .zero,
@@ -484,7 +602,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SystemVolume.set(min(1, max(0, current + step)))
     }
 
-    private func handleStatusMouseDown(point: NSPoint, height: CGFloat) {
+    private func handleStatusMouseDown(point: NSPoint, height: CGFloat, popoverWasShown: Bool = false) {
         let swiftPoint = NSPoint(x: point.x, y: height - point.y)
         if coordinator.activeSource != nil {
             if controlFrames["play"]?.contains(swiftPoint) == true {
@@ -502,16 +620,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         switch settings.statusClickAction {
         case .popover:
-            togglePopover()
+            if popoverWasShown {
+                popover?.performClose(nil)
+            } else {
+                togglePopover()
+            }
         case .playPause:
             if coordinator.activeSource != nil {
                 coordinator.send(.playPause)
+            } else if popoverWasShown {
+                popover?.performClose(nil)
             } else {
                 togglePopover()
             }
         case .openApp:
             if coordinator.activeSource != nil {
                 coordinator.openActiveSourceApp()
+            } else if popoverWasShown {
+                popover?.performClose(nil)
             } else {
                 togglePopover()
             }
@@ -540,6 +666,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             onQuit: { NSApp.terminate(nil) },
             onToggleMute: { [weak self] in self?.toggleMute() },
+            onMaxVolume: { [weak self] in
+                Task { @MainActor in self?.maximizeVolume() }
+            },
             onControlFrames: { [weak self] frames in
                 Task { @MainActor in
                     guard let self else { return }
@@ -603,7 +732,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
+        container.onDragCancelled = { [weak self] in
+            guard let self else { return }
+            let cleanup = {
+                self.activePopoverDrag = nil
+                self.pendingSeek = nil
+                self.pendingQueueSource = nil
+                self.dragState.volume = nil
+                self.dragState.seek = nil
+            }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { cleanup() }
+            } else {
+                Task { @MainActor in cleanup() }
+            }
+        }
+        container.onEffectiveAppearanceChange = { [weak self] in
+            let update = {
+                guard let self else { return }
+                self.refreshPopoverBacking()
+                if let tint = self.lastPopoverTintColor {
+                    self.applyPopoverTint(tint)
+                }
+                self.updateMenuBarOverlays()
+            }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { update() }
+            } else {
+                Task { @MainActor in update() }
+            }
+        }
         popoverContainer = container
+        solidBackingView = nil
         switch settings.popoverMaterial {
         case .glass:
             let glass = NSGlassEffectView()
@@ -626,6 +786,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             backing.frame = container.bounds
             backing.autoresizingMask = [.width, .height]
             container.addSubview(backing, positioned: .below, relativeTo: hosting)
+            solidBackingView = backing
         }
         let tint = NSView()
         tint.wantsLayer = true
@@ -660,30 +821,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let p = NSPoint(x: point.x, y: (popoverFrames["popRootFrame"]?.height ?? height) - point.y)
         dragState.volume = nil
         dragState.seek = nil
+        pendingQueueSource = nil
         let frames = popoverFrames
         if frames["popQueueBack"]?.contains(p) == true {
             settings.popoverQueuePage = false
             return
         }
+        if frames["popSettings"]?.contains(p) == true {
+            popover?.performClose(nil)
+            openSettings()
+            return
+        }
         for (name, frame) in frames where name.hasPrefix("queue-") && frame.contains(p) {
             if let pos = Int(name.dropFirst(6)) {
-                coordinator.send(.playAtPosition(pos))
-                settings.popoverQueuePage = false
+                activePopoverDrag = .queue(pos)
+                pendingQueueSource = coordinator.activeSource
                 return
             }
         }
         let hasSource = coordinator.activeSource != nil
         if hasSource {
             for (name, frame) in frames where name.hasPrefix("ctl-") && frame.contains(p) {
-                switch String(name.dropFirst(4)) {
+                let rawControl = String(name.dropFirst(4))
+                guard let control = TransportControl(rawValue: rawControl), coordinator.canUse(control) else {
+                    return
+                }
+                dragState.flashPressed(control)
+                switch rawControl {
                 case "playPause": coordinator.send(.playPause)
                 case "previous": coordinator.send(.previous)
                 case "next": coordinator.send(.next)
                 case "stop": coordinator.send(.stop)
-                case "skipBack":
-                    if coordinator.canSeek { coordinator.send(.seekRelative(-10)) }
-                case "skipForward":
-                    if coordinator.canSeek { coordinator.send(.seekRelative(10)) }
+                case "skipBack": coordinator.send(.seekRelative(-10))
+                case "skipForward": coordinator.send(.seekRelative(10))
                 case "shuffle":
                     if let on = coordinator.state.shuffle { coordinator.send(.setShuffle(!on)) }
                 case "toggleRepeat":
@@ -749,6 +919,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .seek(let frame, let duration):
             pendingSeek = sliderFraction(p, frame: frame) * duration
             dragState.seek = pendingSeek
+        case .queue:
+            break
         }
     }
 
@@ -757,7 +929,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let p = NSPoint(x: point.x, y: (popoverFrames["popRootFrame"]?.height ?? height) - point.y)
             let fraction = sliderFraction(p, frame: frame)
             dragState.settledVolume = fraction
-            dragState.volumeHoldUntil = Date().addingTimeInterval(0.5)
+            dragState.volumeHoldUntil = Date().addingTimeInterval(3)
             SystemVolume.set(fraction)
             dragState.volume = nil
         }
@@ -766,8 +938,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             dragState.seekHold = seek
             dragState.seekHoldUntil = Date().addingTimeInterval(4)
         }
+        if case .queue(let pos) = activePopoverDrag {
+            if settings.popoverQueuePage, coordinator.activeSource == pendingQueueSource {
+                coordinator.send(.playAtPosition(pos))
+                settings.popoverQueuePage = false
+            }
+        }
         activePopoverDrag = nil
         pendingSeek = nil
+        pendingQueueSource = nil
         dragState.seek = nil
     }
 
@@ -818,33 +997,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// gets a translucent color overlay; Solid gets the cover color
     /// blended into the window background; Liquid Glass uses the
     /// glass view's own tintColor so the refraction survives.
+    private func clearPopoverTint() {
+        lastPopoverTintColor = nil
+        popoverTintView?.isHidden = true
+        popoverTintView?.layer?.backgroundColor = nil
+        popoverGlassView?.tintColor = nil
+    }
+
+    private func applyPopoverTint(_ color: NSColor) {
+        lastPopoverTintColor = color
+        let appearance = popoverContainer?.effectiveAppearance ?? NSApp.effectiveAppearance
+        appearance.performAsCurrentDrawingAppearance {
+            switch settings.popoverMaterial {
+            case .translucent:
+                popoverTintView?.isHidden = false
+                popoverTintView?.layer?.backgroundColor = color.withAlphaComponent(0.42).cgColor
+            case .solid:
+                let blended = color.blended(withFraction: 0.45, of: NSColor.windowBackgroundColor) ?? color
+                popoverTintView?.isHidden = false
+                popoverTintView?.layer?.backgroundColor = blended.cgColor
+            case .glass:
+                popoverTintView?.isHidden = true
+                popoverTintView?.layer?.backgroundColor = nil
+                popoverGlassView?.tintColor = color.withAlphaComponent(0.5)
+            }
+        }
+    }
+
+    private func refreshPopoverBacking() {
+        guard let backing = solidBackingView else { return }
+        backing.effectiveAppearance.performAsCurrentDrawingAppearance {
+            backing.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        }
+    }
+
     private func updatePopoverTint() {
         guard settings.adaptiveTint else {
-            popoverTintView?.isHidden = true
-            popoverGlassView?.tintColor = nil
+            lastTintURL = nil
+            tintComputed = false
+            clearPopoverTint()
             return
         }
-        let tintView = popoverTintView
         let url = coordinator.state.track?.artworkURL
         guard url != lastTintURL || !tintComputed else { return }
         lastTintURL = url
-        guard let url else { tintView?.isHidden = true; tintComputed = true; return }
+        clearPopoverTint()
+        guard let url else { tintComputed = true; return }
+        tintComputed = false
         Task { @MainActor in
             guard let image = await ArtworkStore.shared.image(for: url),
                   coordinator.state.track?.artworkURL == url else { return }
             let color = await Task.detached { ArtworkStore.dominantColor(of: image) }.value
-            guard let color else { return }
-            switch settings.popoverMaterial {
-            case .translucent:
-                tintView?.layer?.backgroundColor = color.withAlphaComponent(0.42).cgColor
-            case .solid:
-                let blended = color.blended(withFraction: 0.45, of: NSColor.windowBackgroundColor) ?? color
-                tintView?.layer?.backgroundColor = blended.cgColor
-            case .glass:
-                popoverGlassView?.tintColor = color.withAlphaComponent(0.5)
+            guard coordinator.state.track?.artworkURL == url else { return }
+            guard let color else {
+                clearPopoverTint()
+                tintComputed = true
+                return
             }
+            applyPopoverTint(color)
             tintComputed = true
-            tintView?.isHidden = settings.popoverMaterial == .glass
         }
     }
 
@@ -853,6 +1064,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateVisualizerArtworkTint() {
         guard settings.menuBarTintMode == .artwork || settings.popoverTintMode == .artwork
                 || settings.accentModeRaw == "artwork" else {
+            lastVizArtURL = nil
+            vizArtComputed = false
             settings.artworkTint = nil
             return
         }
@@ -860,12 +1073,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard url != lastVizArtURL || !vizArtComputed else { return }
         lastVizArtURL = url
         vizArtComputed = false
-        guard let url else { settings.artworkTint = nil; vizArtComputed = true; return }
+        settings.artworkTint = nil
+        guard let url else { vizArtComputed = true; return }
         Task { @MainActor in
             guard let image = await ArtworkStore.shared.image(for: url),
                   coordinator.state.track?.artworkURL == url else { return }
             let color = await Task.detached { ArtworkStore.dominantColor(of: image) }.value
-            guard let color else { return }
+            guard coordinator.state.track?.artworkURL == url else { return }
+            guard let color else {
+                settings.artworkTint = nil
+                vizArtComputed = true
+                return
+            }
             settings.artworkTint = Color(nsColor: color)
             vizArtComputed = true
         }
@@ -878,6 +1097,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, let popover = self.popover, popover.isShown else { return event }
             let point = NSEvent.mouseLocation
             if let frame = popover.contentViewController?.view.window?.frame, frame.contains(point) { return event }
+            if let buttonWindow = self.statusItem?.button?.window, event.window === buttonWindow { return event }
             if let rect = self.statusButtonScreenRect(), rect.contains(point) { return event }
             self.popover?.performClose(nil)
             return event
@@ -975,9 +1195,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         armSleep(minutes: minutes)
     }
 
+    private func currentTrackIdentity() -> String? {
+        guard let track = coordinator.state.track else { return nil }
+        return track.title + "|" + track.artist + "|" + track.album
+    }
+
     private func armSleep(minutes: Int) {
         sleepTimer?.invalidate()
         sleepTimer = nil
+        sleepEndOfTrackGraceWork?.cancel()
+        sleepEndOfTrackGraceWork = nil
         sleepEndOfTrackArmed = false
         sleepMinutesSelected = minutes
         if minutes > 0 {
@@ -986,26 +1213,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         } else if minutes == -1 {
             sleepEndOfTrackArmed = true
+            lastTrackIdentity = currentTrackIdentity()
         }
     }
 
     private func pauseForSleep() {
-        coordinator.send(.pause)
+        if coordinator.state.isPlaying, coordinator.canSend(.pause) {
+            coordinator.send(.pause)
+        } else if coordinator.canSend(.playPause) {
+            coordinator.send(.playPause)
+        } else if coordinator.canSend(.pause) {
+            coordinator.send(.pause)
+        }
         sleepTimer?.invalidate()
         sleepTimer = nil
+        sleepEndOfTrackGraceWork?.cancel()
+        sleepEndOfTrackGraceWork = nil
         sleepEndOfTrackArmed = false
         sleepMinutesSelected = 0
+        lastTrackIdentity = currentTrackIdentity()
+    }
+
+    private func sleepEndOfTrackGraceExpired() {
+        sleepEndOfTrackGraceWork = nil
+        guard sleepEndOfTrackArmed, coordinator.state.track == nil else { return }
+        sleepEndOfTrackArmed = false
+        sleepMinutesSelected = 0
+        lastTrackIdentity = nil
     }
 
     private func noteTrackIdentityForSleep() {
-        guard let track = coordinator.state.track else {
+        if let key = currentTrackIdentity() {
+            sleepEndOfTrackGraceWork?.cancel()
+            sleepEndOfTrackGraceWork = nil
+            guard sleepEndOfTrackArmed else {
+                lastTrackIdentity = key
+                return
+            }
+            if let previous = lastTrackIdentity, previous != key {
+                lastTrackIdentity = key
+                pauseForSleep()
+            } else {
+                lastTrackIdentity = key
+            }
+            return
+        }
+        if !sleepEndOfTrackArmed {
+            sleepEndOfTrackGraceWork?.cancel()
+            sleepEndOfTrackGraceWork = nil
             lastTrackIdentity = nil
             return
         }
-        let key = track.title + "|" + track.artist + "|" + track.album
-        defer { lastTrackIdentity = key }
-        guard let previous = lastTrackIdentity, previous != key else { return }
-        if sleepEndOfTrackArmed { pauseForSleep() }
+        guard lastTrackIdentity != nil, sleepEndOfTrackGraceWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in self?.sleepEndOfTrackGraceExpired() }
+        }
+        sleepEndOfTrackGraceWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
     }
 
     private func noteTrackIdentityForNotification() {
@@ -1064,6 +1328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func openSettings() {
+        if popover?.isShown == true { popover?.performClose(nil) }
         settings.refreshLaunchAtLogin()
         NSApp.activate(ignoringOtherApps: true)
         if let open = SettingsOpener.open {
@@ -1085,7 +1350,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .filter { !$0.isEmpty }
             .joined(separator: " — ")
         button.setAccessibilityLabel(axText.isEmpty ? "MenuBarPlayer" : axText)
-        guard popover?.isShown != true, settings.showHoverTooltip, let track = coordinator.state.track else {
+        guard statusItem?.isVisible == true, popover?.isShown != true,
+              settings.showHoverTooltip, let track = coordinator.state.track else {
             hoverText = ""
             hideHoverPanel()
             return
@@ -1098,11 +1364,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
             .joined(separator: " — ")
-        if hoverPanel?.isVisible == true { showHoverPanel() }
+        if hoverPanel?.isVisible == true {
+            if !hoverText.isEmpty { showHoverPanel() } else { hideHoverPanel() }
+        } else if hoverPointerInside, !hoverText.isEmpty {
+            scheduleHoverPanel()
+        }
     }
 
     private func scheduleHoverPanel() {
-        guard !hoverText.isEmpty, settings.showHoverTooltip, popover?.isShown != true else { return }
+        guard hoverPointerInside, statusItem?.isVisible == true, !hoverText.isEmpty,
+              settings.showHoverTooltip, popover?.isShown != true else { return }
         hoverShowWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.showHoverPanel() }
         hoverShowWork = work
@@ -1121,14 +1392,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             dragState.settledVolume = restored
         }
         dragState.volume = nil
-        dragState.volumeHoldUntil = Date().addingTimeInterval(0.5)
+        dragState.volumeHoldUntil = Date().addingTimeInterval(3)
     }
 
     private func maximizeVolume() {
         SystemVolume.set(1)
         dragState.volume = nil
         dragState.settledVolume = 1
-        dragState.volumeHoldUntil = Date().addingTimeInterval(0.5)
+        dragState.volumeHoldUntil = Date().addingTimeInterval(3)
     }
 
     private func hideHoverPanel() {
@@ -1139,6 +1410,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showHoverPanel() {
         guard let button = statusItem.button, let window = button.window,
+              statusItem?.isVisible == true, hoverPointerInside,
               !hoverText.isEmpty, popover?.isShown != true,
               let screen = window.screen ?? NSScreen.main else { return }
         let panel = hoverPanelWindow()
@@ -1202,8 +1474,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.analyzer.notePlayback(trackKey: trackKey, position: state.position, duration: track?.duration)
                     if trackChanged {
                         self.lastPresentedTrack = track
-                        let lookup = self.coordinator.activeSource == .mediaRemote ? track.map(WaveformLookup.init) : nil
-                        self.analyzer.preparePrecompute(trackKey: trackKey, path: track?.localPath, lookup: lookup)
+                        if self.settings.seekBarStyle != .flat, self.popover?.isShown == true {
+                            let lookup = self.coordinator.activeSource == .mediaRemote ? track.map(WaveformLookup.init) : nil
+                            self.analyzer.preparePrecompute(trackKey: trackKey, path: track?.localPath, lookup: lookup)
+                        } else {
+                            self.analyzer.cancelPrecompute()
+                        }
                     }
                     guard presentationChanged else { return }
                     self.lastPresentedPlaying = state.isPlaying
@@ -1235,6 +1511,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self.updateHoverToolTip()
                         self.updateVisibility()
                         self.updateSpectrumGate()
+                        self.updatePopoverTint()
+                        self.updateVisualizerArtworkTint()
                         self.updateMenuBarOverlays()
                     }
                 }
@@ -1709,6 +1987,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if shouldHide && statusItem.isVisible {
             popover?.performClose(nil)
             statusItem.isVisible = false
+            hoverPointerInside = false
+            hoverText = ""
+            hideHoverPanel()
         } else if !shouldHide && !statusItem.isVisible {
             statusItem.isVisible = true
             refreshWidth()
@@ -1727,8 +2008,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateSpectrumGate() {
         let menuBarVisible = statusItem?.isVisible == true
         let popoverVisible = popover?.isShown == true
-        let shouldRun = coordinator.state.isPlaying
-            && ((settings.menuBarVisualizer && menuBarVisible) || (settings.popoverVisualizer && popoverVisible))
+        if settings.seekBarStyle == .flat || !popoverVisible {
+            analyzer.cancelPrecompute()
+        }
+        let visualsVisible = (settings.menuBarVisualizer && menuBarVisible)
+            || (settings.popoverVisualizer && popoverVisible)
+        let waveformVisible = settings.seekBarStyle != .flat && popoverVisible
+        let shouldRun = coordinator.state.isPlaying && (visualsVisible || waveformVisible)
         if shouldRun && !analyzer.isRunning {
             analyzer.start()
         } else if !shouldRun && analyzer.isRunning {
