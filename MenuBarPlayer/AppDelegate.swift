@@ -39,6 +39,11 @@ final class PopoverContainerView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
         guard let hit, hit !== self else { return hit }
+        var candidate: NSView? = hit
+        while let view = candidate {
+            if view is NSPopUpButton { return hit }
+            candidate = view.superview
+        }
         if let hostingView, hit === hostingView || hit.isDescendant(of: hostingView) {
             return self
         }
@@ -163,7 +168,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reconcileSources()
         observeState()
         observeSettings()
-        coordinator.setPreferredSource(settings.preferredSourceID)
         coordinator.sourcePriority = settings.sourcePriority
         coordinator.sourcePriorityEnabled = settings.sourcePriorityEnabled
 
@@ -669,13 +673,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case "previous": coordinator.send(.previous)
                 case "next": coordinator.send(.next)
                 case "stop": coordinator.send(.stop)
-                case "skipBack": coordinator.send(.seekRelative(-10))
-                case "skipForward": coordinator.send(.seekRelative(10))
+                case "skipBack":
+                    if coordinator.canSeek { coordinator.send(.seekRelative(-10)) }
+                case "skipForward":
+                    if coordinator.canSeek { coordinator.send(.seekRelative(10)) }
                 case "shuffle":
                     if let on = coordinator.state.shuffle { coordinator.send(.setShuffle(!on)) }
                 case "toggleRepeat":
-                    let cur = coordinator.state.repeatMode ?? .off
-                    coordinator.send(.setRepeat(cur == .off ? .all : cur == .all ? .one : .off))
+                    if let cur = coordinator.state.repeatMode {
+                        coordinator.send(.setRepeat(AppleScriptSource.nextRepeatMode(cur, id: coordinator.activeSource)))
+                    }
                 case "queue":
                     if coordinator.activeQueueAvailable { settings.popoverQueuePage = true }
                 default: break
@@ -698,14 +705,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if frames["popArtwork"]?.contains(p) == true {
             coordinator.openActiveSourceApp()
-            return
-        }
-        if frames["popOutput"]?.contains(p) == true, let container = popoverContainer {
-            presentOutputMenu(with: event, in: container)
-            return
-        }
-        if frames["popSource"]?.contains(p) == true, let container = popoverContainer {
-            presentSourceMenu(with: event, in: container)
             return
         }
         if frames["popMute"]?.contains(p) == true {
@@ -761,39 +760,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dragState.seek = nil
     }
 
-    private func presentOutputMenu(with event: NSEvent, in view: NSView) {
-        let menu = NSMenu()
-        let current = AudioOutputDevices.currentID
-        for device in AudioOutputDevices.outputs() {
-            let item = NSMenuItem(title: device.name, action: #selector(outputDeviceChosen(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = NSNumber(value: device.id)
-            item.state = device.id == current ? .on : .off
-            menu.addItem(item)
-        }
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
-    }
-
     @objc private func outputDeviceChosen(_ sender: NSMenuItem) {
         guard let number = sender.representedObject as? NSNumber else { return }
         AudioOutputDevices.setDefault(AudioDeviceID(number.uint32Value))
-    }
-
-    private func presentSourceMenu(with event: NSEvent, in view: NSView) {
-        let menu = NSMenu()
-        let auto = NSMenuItem(title: "Auto (priority)", action: #selector(sourceChosen(_:)), keyEquivalent: "")
-        auto.target = self
-        auto.representedObject = ""
-        auto.state = settings.preferredSourceID == nil ? .on : .off
-        menu.addItem(auto)
-        for id in SourceID.allCases where isSourceEnabled(id) {
-            let item = NSMenuItem(title: id.displayName, action: #selector(sourceChosen(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = id.rawValue
-            item.state = settings.preferredSourceID == id ? .on : .off
-            menu.addItem(item)
-        }
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
     }
 
     @objc private func sourceChosen(_ sender: NSMenuItem) {
@@ -820,6 +789,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .lyrion: return settings.lyrionEnabled
         case .emby: return settings.embyEnabled
         }
+    }
+
+    private func applyPreferredSource() {
+        guard let preferred = settings.preferredSourceID,
+              isSourceEnabled(preferred),
+              coordinator.isAttached(preferred) else {
+            if !settings.preferredSourceRaw.isEmpty {
+                settings.preferredSourceRaw = ""
+            }
+            coordinator.setPreferredSource(nil)
+            return
+        }
+        coordinator.setPreferredSource(preferred)
     }
     /// Adaptive tint: surface tinted from the album cover. Translucent
     /// gets a translucent color overlay; Solid gets the cover color
@@ -1193,7 +1175,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.analyzer.notePlayback(trackKey: trackKey, position: state.position, duration: track?.duration)
                     if trackChanged {
                         self.lastPresentedTrack = track
-                        self.analyzer.preparePrecompute(trackKey: trackKey, path: track?.localPath)
+                        let lookup = self.coordinator.activeSource == .mediaRemote ? track.map(WaveformLookup.init) : nil
+                        self.analyzer.preparePrecompute(trackKey: trackKey, path: track?.localPath, lookup: lookup)
                     }
                     guard presentationChanged else { return }
                     self.lastPresentedPlaying = state.isPlaying
@@ -1445,7 +1428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.$preferredSourceRaw
             .dropFirst()
             .sink { [weak self] _ in
-                Task { @MainActor in self?.coordinator.setPreferredSource(self?.settings.preferredSourceID) }
+                Task { @MainActor in self?.applyPreferredSource() }
             }
             .store(in: &cancellables)
 
@@ -1667,6 +1650,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             coordinator.detach(.emby)
             currentEmbyConfig = ""
         }
+
+        applyPreferredSource()
     }
 
     private func setMediaRemoteSource() {

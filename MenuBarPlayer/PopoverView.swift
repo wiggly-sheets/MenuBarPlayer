@@ -19,6 +19,43 @@ func formatTime(_ interval: TimeInterval?) -> String {
     return String(format: "%d:%02d", minutes, seconds)
 }
 
+private struct NativePopUpButton: NSViewRepresentable {
+    let titles: [String]
+    let selectedIndex: Int
+    let onSelect: (Int) -> Void
+
+    func makeCoordinator() -> CoordinatorBox { CoordinatorBox(onSelect: onSelect) }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: false)
+        button.controlSize = .small
+        button.font = .systemFont(ofSize: 12, weight: .medium)
+        button.cell?.wraps = false
+        button.cell?.truncatesLastVisibleLine = true
+        button.target = context.coordinator
+        button.action = #selector(CoordinatorBox.select(_:))
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.onSelect = onSelect
+        if button.itemTitles != titles {
+            button.removeAllItems()
+            button.addItems(withTitles: titles)
+        }
+        let clamped = min(max(selectedIndex, 0), max(button.numberOfItems - 1, 0))
+        if button.indexOfSelectedItem != clamped {
+            button.selectItem(at: clamped)
+        }
+    }
+
+    final class CoordinatorBox: NSObject {
+        var onSelect: (Int) -> Void
+        init(onSelect: @escaping (Int) -> Void) { self.onSelect = onSelect }
+        @objc func select(_ sender: NSPopUpButton) { onSelect(sender.indexOfSelectedItem) }
+    }
+}
+
 /// The popover: artwork, title, visualizer, seek bar and transport controls.
 struct PopoverView: View {
     @EnvironmentObject private var coordinator: Coordinator
@@ -41,6 +78,8 @@ struct PopoverView: View {
     @State private var currentOutputID: AudioDeviceID?
 
     @State private var queueItems: [QueueItem] = []
+    @State private var queueSource: SourceID?
+    @State private var queueRequest = 0
     var onOpenSettings: (() -> Void)?
     var onQuit: (() -> Void)?
     var onToggleMute: (() -> Void)?
@@ -97,34 +136,23 @@ struct PopoverView: View {
                 .padding(.bottom, 2)
 
             HStack(spacing: 8) {
-                HStack(spacing: 4) {
-                    Image(systemName: (coordinator.preferredSource ?? coordinator.activeSource ?? .mediaRemote).symbolName)
-                    Text(coordinator.preferredSource?.displayName ?? coordinator.activeSource?.displayName ?? "Auto")
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 8))
-                }
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.primary)
-                .menuStyle(.borderlessButton)
+                NativePopUpButton(
+                    titles: sourceTitles,
+                    selectedIndex: sourceSelection,
+                    onSelect: selectSource
+                )
+                .frame(width: 108, height: 22)
                 .help("Switch audio source")
-                .background(popFrameReader("popSource"))
                 if !outputDevices.isEmpty {
                     Divider()
                         .frame(height: 16)
-                    HStack(spacing: 2) {
-                        Image(systemName: currentOutput?.symbol ?? "speaker.fill")
-                            .font(.system(size: 11))
-                        Text(currentOutput?.name ?? "Output")
-                            .lineLimit(1)
-                            .frame(maxWidth: 120, alignment: .leading)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 8))
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .menuStyle(.borderlessButton)
+                    NativePopUpButton(
+                        titles: outputDevices.map(\.name),
+                        selectedIndex: outputSelection,
+                        onSelect: selectOutput
+                    )
+                    .frame(width: 104, height: 22)
                     .help(currentOutput?.name ?? "Switch output device")
-                    .background(popFrameReader("popOutput"))
                 }
                 Spacer()
                 Button { onOpenSettings?() } label: {
@@ -151,10 +179,13 @@ struct PopoverView: View {
         .padding(.top, 20)
         .padding(.bottom, 10)
         .onChange(of: settings.popoverQueuePage) { _, open in
-            if open {
-                coordinator.refreshQueueProbe()
-                coordinator.queueItems { queueItems = $0 }
-            }
+            if open { reloadQueue() }
+        }
+        .onChange(of: coordinator.state.track) { _, _ in
+            if settings.popoverQueuePage { reloadQueue() }
+        }
+        .onChange(of: coordinator.activeSource) { _, _ in
+            if settings.popoverQueuePage { reloadQueue() }
         }
         .frame(width: 360)
         .coordinateSpace(name: "popRoot")
@@ -183,8 +214,10 @@ struct PopoverView: View {
                 outputDevices = AudioOutputDevices.outputs()
                 currentOutputID = AudioOutputDevices.currentID
                 volumeResolved = true
-                analyzer.notePlayback(trackKey: coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? "", position: coordinator.state.position, duration: coordinator.state.track?.duration)
-                analyzer.preparePrecompute(trackKey: coordinator.state.track.map { "\($0.title)|\($0.artist)" } ?? "", path: coordinator.state.track?.localPath)
+                let track = coordinator.state.track
+                analyzer.notePlayback(trackKey: track.map { "\($0.title)|\($0.artist)" } ?? "", position: coordinator.state.position, duration: track?.duration)
+                let lookup = coordinator.activeSource == .mediaRemote ? track.map(WaveformLookup.init) : nil
+                analyzer.preparePrecompute(trackKey: track.map { "\($0.title)|\($0.artist)" } ?? "", path: track?.localPath, lookup: lookup)
                 if dragState.seekHold != nil, Date() > dragState.seekHoldUntil {
                     dragState.seekHold = nil
                     resetAnchor()
@@ -240,6 +273,44 @@ struct PopoverView: View {
     }
 
 
+
+    private var attachedSources: [SourceID] {
+        SourceID.allCases.filter { coordinator.isAttached($0) }
+    }
+
+    private var sourceTitles: [String] {
+        ["Auto (priority)"] + attachedSources.map(\.displayName)
+    }
+
+    private var sourceSelection: Int {
+        guard let preferred = coordinator.preferredSource,
+              let index = attachedSources.firstIndex(of: preferred) else { return 0 }
+        return index + 1
+    }
+
+    private func selectSource(_ index: Int) {
+        guard index >= 0, index <= attachedSources.count else { return }
+        if index == 0 {
+            settings.preferredSourceRaw = ""
+            coordinator.setPreferredSource(nil)
+        } else {
+            let id = attachedSources[index - 1]
+            settings.preferredSourceRaw = id.rawValue
+            coordinator.setPreferredSource(id)
+        }
+    }
+
+    private var outputSelection: Int {
+        guard let currentOutputID else { return 0 }
+        return outputDevices.firstIndex { $0.id == currentOutputID } ?? 0
+    }
+
+    private func selectOutput(_ index: Int) {
+        guard outputDevices.indices.contains(index) else { return }
+        let device = outputDevices[index]
+        currentOutputID = device.id
+        AudioOutputDevices.setDefault(device.id)
+    }
 
     private var currentOutput: AudioOutputDevice? {
         outputDevices.first { $0.id == currentOutputID }
@@ -478,6 +549,7 @@ struct PopoverView: View {
                     .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
+            .disabled(!coordinator.canSend(.previous))
             .help("Previous")
             .accessibilityLabel("Previous track")
             .background(popFrameReader("ctl-" + control.rawValue))
@@ -487,6 +559,7 @@ struct PopoverView: View {
                     .font(.system(size: playSize))
             }
             .buttonStyle(.plain)
+            .disabled(!coordinator.canSend(.playPause))
             .help(coordinator.state.isPlaying ? "Pause" : "Play")
             .accessibilityLabel(coordinator.state.isPlaying ? "Pause" : "Play")
             .background(popFrameReader("ctl-" + control.rawValue))
@@ -496,6 +569,7 @@ struct PopoverView: View {
                     .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
+            .disabled(!coordinator.canSend(.next))
             .help("Next")
             .accessibilityLabel("Next track")
             .background(popFrameReader("ctl-" + control.rawValue))
@@ -505,6 +579,7 @@ struct PopoverView: View {
                     .frame(width: otherFrame, height: otherFrame)
             }
             .buttonStyle(.plain)
+            .disabled(!coordinator.canSend(.stop))
             .help("Stop")
             .accessibilityLabel("Stop")
             .background(popFrameReader("ctl-" + control.rawValue))
@@ -542,7 +617,7 @@ struct PopoverView: View {
         case .toggleRepeat:
             Button {
                 let cur = coordinator.state.repeatMode ?? .off
-                coordinator.send(.setRepeat(cur == .off ? .all : cur == .all ? .one : .off))
+                coordinator.send(.setRepeat(AppleScriptSource.nextRepeatMode(cur, id: coordinator.activeSource)))
             } label: {
                 Image(systemName: coordinator.state.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: smallGlyph))
                     .frame(width: otherFrame, height: otherFrame)
@@ -554,7 +629,9 @@ struct PopoverView: View {
             .accessibilityLabel("Repeat")
             .background(popFrameReader("ctl-" + control.rawValue))
         case .queue:
-            Button { } label: {
+            Button {
+                if coordinator.activeQueueAvailable { settings.popoverQueuePage = true }
+            } label: {
                 Image(systemName: "list.bullet").font(.system(size: smallGlyph))
                     .frame(width: otherFrame, height: otherFrame)
             }
@@ -563,6 +640,19 @@ struct PopoverView: View {
             .help("Show up next tracks")
             .accessibilityLabel("Up next")
             .background(popFrameReader("ctl-" + control.rawValue))
+        }
+    }
+
+    private func reloadQueue() {
+        queueRequest += 1
+        let request = queueRequest
+        let source = coordinator.activeSource
+        queueSource = source
+        queueItems = []
+        coordinator.refreshQueueProbe()
+        coordinator.queueItems { items in
+            guard queueRequest == request, queueSource == source, coordinator.activeSource == source else { return }
+            queueItems = items
         }
     }
 
@@ -588,12 +678,13 @@ struct PopoverView: View {
                 Text("Up next is not available for this source.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else if queueItems.isEmpty {
+            } else if queueSource != coordinator.activeSource || queueItems.isEmpty {
                 Text("Queue is empty.")
                     .foregroundStyle(.secondary)
             } else {
+                let request = queueRequest
                 ForEach(queueItems) { item in
-                    HStack(spacing: 8) {
+                    let row = HStack(spacing: 8) {
                         if item.isCurrent {
                             Image(systemName: "speaker.wave.2.fill")
                                 .foregroundStyle(.secondary)
@@ -629,6 +720,18 @@ struct PopoverView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                    Group {
+                        if !item.isCurrent && coordinator.activeQueueJumpAvailable {
+                            Button {
+                                guard queueRequest == request, queueSource == coordinator.activeSource else { return }
+                                coordinator.send(.playAtPosition(item.position))
+                                settings.popoverQueuePage = false
+                            } label: { row }
+                            .buttonStyle(.plain)
+                        } else {
+                            row
+                        }
+                    }
                     .background {
                         if !item.isCurrent && coordinator.activeQueueJumpAvailable {
                             popFrameReader("queue-\(item.position)")
