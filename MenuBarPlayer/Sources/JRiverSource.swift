@@ -111,10 +111,12 @@ final class JRiverSource: PlaybackSource {
     private var timer: Timer?
     private var generation = 0
     private var lifecycle = 0
+    private var pollingInFlight = false
     private var running = false
     private var lastState: PlaybackState?
     private var lastErrorText: String?
     private var lastPlayingNowPosition = -1
+    private var lastObservedPassword: String?
 
     init(host: String, port: Int, username: String) {
         self.host = host
@@ -131,6 +133,9 @@ final class JRiverSource: PlaybackSource {
     func start() {
         running = true
         lifecycle += 1
+        pollingInFlight = false
+        lastObservedPassword = nil
+        resetArtworkCache(deleteFiles: true)
         timer?.invalidate()
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -142,6 +147,8 @@ final class JRiverSource: PlaybackSource {
     func stop() {
         running = false
         lifecycle += 1
+        pollingInFlight = false
+        resetArtworkCache(deleteFiles: true)
         timer?.invalidate()
         timer = nil
         generation += 1
@@ -191,12 +198,17 @@ final class JRiverSource: PlaybackSource {
         }
     }
 
-    private func fetch(_ path: String) async -> Data? {
-        guard let url = URL(string: "http://\(host):\(port)/MCWS/v1/\(path)") else { return nil }
+    private func isSameOrigin(_ url: URL) -> Bool {
+        guard let urlHost = url.host?.lowercased(), urlHost == host.lowercased() else { return false }
+        let urlPort = url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
+        return urlPort == port
+    }
+
+    private func fetchURL(_ url: URL) async -> (Data, HTTPURLResponse?)? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 5
         let password = JRiverKeychain.password() ?? ""
-        if !username.isEmpty || !password.isEmpty {
+        if isSameOrigin(url), !username.isEmpty || !password.isEmpty {
             let credentials = "\(username):\(password)"
             if let data = credentials.data(using: .utf8) {
                 request.setValue("Basic \(data.base64EncodedString())", forHTTPHeaderField: "Authorization")
@@ -204,38 +216,123 @@ final class JRiverSource: PlaybackSource {
         }
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            return data
+            return (data, response as? HTTPURLResponse)
         } catch {
             return nil
         }
     }
 
+    private func fetch(_ path: String) async -> Data? {
+        guard let url = URL(string: "http://\(host):\(port)/MCWS/v1/\(path)") else { return nil }
+        guard let (data, response) = await fetchURL(url), response?.statusCode == 200 else { return nil }
+        return data
+    }
+
     private var artworkCache: [String: URL] = [:]
+    private var artworkOrder: [String] = []
+    private var failedArtwork: [String: Date] = [:]
+    private let artworkRetryInterval: TimeInterval = 60
+    private let artworkCacheLimit = 16
+
+    private func resetArtworkCache(deleteFiles: Bool) {
+        if deleteFiles {
+            for url in artworkCache.values { try? FileManager.default.removeItem(at: url) }
+        }
+        artworkCache.removeAll()
+        artworkOrder.removeAll()
+        failedArtwork.removeAll()
+    }
+
+    private func resolvedImageURL(info: [String: String]) -> URL? {
+        guard let raw = info["ImageURL"]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let url: URL?
+        if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+            url = URL(string: raw)
+        } else {
+            let base = URL(string: "http://\(host):\(port)/")
+            url = URL(string: raw, relativeTo: base)?.absoluteURL
+        }
+        guard let url, isSameOrigin(url) else { return nil }
+        return url
+    }
+
+    private func artworkSource(info: [String: String]) -> (key: String, url: URL)? {
+        if let imageURL = resolvedImageURL(info: info) {
+            return ("url:\(imageURL.absoluteString)", imageURL)
+        }
+        if let fileKey = info["FileKey"]?.trimmingCharacters(in: .whitespacesAndNewlines), !fileKey.isEmpty {
+            let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#"))
+            guard let encoded = fileKey.addingPercentEncoding(withAllowedCharacters: allowed),
+                  let url = URL(string: "http://\(host):\(port)/MCWS/v1/File/GetImage?File=\(encoded)") else { return nil }
+            return ("file:\(fileKey)", url)
+        }
+        return nil
+    }
+
+    private func isImageData(_ data: Data) -> Bool {
+        guard data.count >= 12 else { return false }
+        let bytes = [UInt8](data.prefix(12))
+        if bytes[0] == 0xFF && bytes[1] == 0xD8 { return true }
+        if bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 { return true }
+        if String(bytes: bytes.prefix(4), encoding: .ascii) == "GIF8" { return true }
+        if String(bytes: bytes.prefix(4), encoding: .ascii) == "RIFF",
+           String(bytes: bytes[8..<12], encoding: .ascii) == "WEBP" { return true }
+        if bytes[0] == 0x42 && bytes[1] == 0x4D { return true }
+        return false
+    }
 
     private func cachedArtworkURL(info: [String: String]) async -> URL? {
-        guard let key = info["FileKey"], !key.isEmpty else { return nil }
-        if let cached = artworkCache[key] { return cached }
-        guard let data = await fetch("Playback/Artwork?FileKey=\(key)&\(zoneQuery)"), !data.isEmpty else { return nil }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("jriver-art-\(key).jpg")
-        try? data.write(to: url)
-        artworkCache[key] = url
+        guard let source = artworkSource(info: info) else { return nil }
+        if let cached = artworkCache[source.key] { return cached }
+        if let failed = failedArtwork[source.key] {
+            if Date().timeIntervalSince(failed) < artworkRetryInterval { return nil }
+            failedArtwork.removeValue(forKey: source.key)
+        }
+        guard let (data, response) = await fetchURL(source.url),
+              response?.statusCode == 200,
+              isImageData(data) else {
+            failedArtwork[source.key] = Date()
+            return nil
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("jriver-art-\(UUID().uuidString).jpg")
+        guard (try? data.write(to: url)) != nil else {
+            failedArtwork[source.key] = Date()
+            return nil
+        }
+        artworkCache[source.key] = url
+        artworkOrder.removeAll { $0 == source.key }
+        artworkOrder.append(source.key)
+        while artworkOrder.count > artworkCacheLimit {
+            let oldKey = artworkOrder.removeFirst()
+            if let oldURL = artworkCache.removeValue(forKey: oldKey) {
+                try? FileManager.default.removeItem(at: oldURL)
+            }
+        }
         return url
     }
 
     private func poll() {
-        generation += 1
-        let gen = generation
+        guard running, !pollingInFlight else { return }
+        pollingInFlight = true
+        let token = lifecycle
+        let password = JRiverKeychain.password() ?? ""
+        if let previous = lastObservedPassword, previous != password {
+            resetArtworkCache(deleteFiles: true)
+        }
+        lastObservedPassword = password
         Task { @MainActor [weak self] in
+            defer {
+                if let self, self.lifecycle == token { self.pollingInFlight = false }
+            }
             guard let self else { return }
             guard let data = await self.fetch("Playback/Info?\(self.zoneQuery)") else {
-                guard gen == self.generation else { return }
+                guard self.running, self.lifecycle == token else { return }
                 self.reportError(self.unreachableMessage)
                 self.publish(nil)
                 return
             }
             let info = JRiverWire.parseItems(data)
-            guard gen == self.generation else { return }
+            guard self.running, self.lifecycle == token else { return }
             if info["Status"] == "Failure" || info["State"] == nil {
                 self.reportError(self.unreachableMessage)
                 self.publish(nil)
@@ -250,10 +347,10 @@ final class JRiverSource: PlaybackSource {
             if let repeatData = await self.fetch("Playback/Repeat?\(self.zoneQuery)") {
                 repeatMode = JRiverWire.parseItems(repeatData)["Mode"]
             }
-            guard gen == self.generation else { return }
+            guard self.running, self.lifecycle == token else { return }
             self.reportError(nil)
             let artwork = await self.cachedArtworkURL(info: info)
-            guard gen == self.generation else { return }
+            guard self.running, self.lifecycle == token else { return }
             self.publish(JRiverWire.state(info: info, shuffleMode: shuffleMode, repeatMode: repeatMode, now: Date(), artworkURL: artwork))
         }
     }

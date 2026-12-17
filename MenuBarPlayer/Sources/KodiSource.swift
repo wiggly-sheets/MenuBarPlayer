@@ -33,12 +33,14 @@ enum KodiWire {
             let rest = String(thumb.dropFirst(8))
             let decoded = rest.removingPercentEncoding ?? rest
             if decoded.hasPrefix("http://") || decoded.hasPrefix("https://") { return URL(string: decoded) }
-            if decoded.hasPrefix("/") { return URL(fileURLWithPath: decoded) }
+            if decoded.hasPrefix("/") {
+                return FileManager.default.fileExists(atPath: decoded) ? URL(fileURLWithPath: decoded) : nil
+            }
         }
         return nil
     }
 
-    static func state(properties: JSONDict, item: JSONDict, now: Date = Date()) -> PlaybackState? {
+    static func state(properties: JSONDict, item: JSONDict, now: Date = Date(), artworkURL: URL? = nil) -> PlaybackState? {
         let title = (item["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             ?? (item["label"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         guard let title else { return nil }
@@ -66,7 +68,7 @@ enum KodiWire {
                 artist: stringList(item["artist"]),
                 album: stringList(item["album"]),
                 duration: (duration ?? 0) > 0 ? duration : nil,
-                artworkURL: kodiArtworkURL(item),
+                artworkURL: artworkURL ?? kodiArtworkURL(item),
                 localPath: (item["file"] as? String).flatMap { $0.hasPrefix("/") ? $0 : nil }),
             status: speed != 0 ? .playing : .paused,
             position: timeToSeconds(properties["time"]) ?? 0,
@@ -107,6 +109,8 @@ final class KodiSource: PlaybackSource {
     private var running = false
     private var generation = 0
     private var lifecycle = 0
+    private var pollingInFlight = false
+    private var pollRequestedWhileInFlight = false
     private var requestID = 1
     private var lastState = PlaybackState.idle
     private var lastErrorText: String?
@@ -114,6 +118,11 @@ final class KodiSource: PlaybackSource {
     private var playlistID: Int?
     private var playlistPosition = -1
     private var lastHTTPStatus: Int?
+    private var artworkCache: [String: URL] = [:]
+    private var artworkOrder: [String] = []
+    private var failedArtwork: [String: Date] = [:]
+    private let artworkRetryInterval: TimeInterval = 60
+    private let artworkCacheLimit = 16
 
     init(host: String, port: Int, username: String) {
         self.host = host
@@ -136,6 +145,8 @@ final class KodiSource: PlaybackSource {
         guard !running else { return }
         running = true
         lifecycle += 1
+        pollingInFlight = false
+        pollRequestedWhileInFlight = false
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.poll() }
@@ -147,6 +158,8 @@ final class KodiSource: PlaybackSource {
         running = false
         generation += 1
         lifecycle += 1
+        pollingInFlight = false
+        pollRequestedWhileInFlight = false
         timer?.invalidate()
         timer = nil
         reportError(nil)
@@ -318,12 +331,26 @@ final class KodiSource: PlaybackSource {
 
     private func poll() {
         guard running else { return }
-        generation += 1
-        let gen = generation
+        if pollingInFlight {
+            pollRequestedWhileInFlight = true
+            return
+        }
+        pollingInFlight = true
+        pollRequestedWhileInFlight = false
+        let token = lifecycle
         Task { @MainActor [weak self] in
+            defer {
+                if let self, self.lifecycle == token {
+                    self.pollingInFlight = false
+                    if self.pollRequestedWhileInFlight {
+                        self.pollRequestedWhileInFlight = false
+                        self.poll()
+                    }
+                }
+            }
             guard let self else { return }
             let active = await self.rpc("Player.GetActivePlayers", params: [:])
-            guard self.running, self.generation == gen else { return }
+            guard self.running, self.lifecycle == token else { return }
             guard let active else {
                 self.reportError(self.lastHTTPStatus == 401 || self.lastHTTPStatus == 403 ? self.authMessage : self.unreachableMessage)
                 self.publish(nil)
@@ -340,24 +367,98 @@ final class KodiSource: PlaybackSource {
                 "playerid": playerID,
                 "properties": ["speed", "time", "totaltime", "playlistid", "position", "repeat", "shuffled", "canshuffle", "canrepeat", "canseek"],
             ]) as? KodiWire.JSONDict,
-                  let item = await self.rpc("Player.GetItem", params: [
+                  let itemResult = await self.rpc("Player.GetItem", params: [
                       "playerid": playerID,
                       "properties": ["title", "artist", "album", "duration", "file", "art"],
-                  ]) as? KodiWire.JSONDict else {
-                guard self.running, self.generation == gen else { return }
+                  ]) as? KodiWire.JSONDict,
+                  let item = itemResult["item"] as? KodiWire.JSONDict else {
+                guard self.running, self.lifecycle == token else { return }
                 self.publish(nil)
                 return
             }
-            guard self.running, self.generation == gen else { return }
+            guard self.running, self.lifecycle == token else { return }
             if let playlistID = (properties["playlistid"] as? NSNumber)?.intValue {
                 self.playlistID = playlistID
             }
             if let position = (properties["position"] as? NSNumber)?.intValue {
                 self.playlistPosition = position
             }
+            let artworkURL = await self.resolveArtworkURL(for: item)
+            guard self.running, self.lifecycle == token else { return }
             self.reportError(nil)
-            self.publish(KodiWire.state(properties: properties, item: item))
+            self.publish(KodiWire.state(properties: properties, item: item, artworkURL: artworkURL))
         }
+    }
+
+    private func isSameOrigin(_ url: URL) -> Bool {
+        guard let urlHost = url.host?.lowercased(), urlHost == host.lowercased() else { return false }
+        let urlPort = url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
+        return urlPort == port
+    }
+
+    private func unresolvedArtworkPath(item: KodiWire.JSONDict) -> String? {
+        guard let art = item["art"] as? KodiWire.JSONDict,
+              let thumb = art["thumb"] as? String, !thumb.isEmpty else { return nil }
+        if thumb.hasPrefix("http://") || thumb.hasPrefix("https://") { return nil }
+        if thumb.hasPrefix("image://") {
+            let rest = String(thumb.dropFirst(8))
+            let decoded = rest.removingPercentEncoding ?? rest
+            if decoded.hasPrefix("http://") || decoded.hasPrefix("https://") { return nil }
+            if decoded.hasPrefix("/"), FileManager.default.fileExists(atPath: decoded) { return nil }
+            return thumb
+        }
+        if thumb.hasPrefix("/"), FileManager.default.fileExists(atPath: thumb) { return nil }
+        return thumb
+    }
+
+    private func resolveArtworkURL(for item: KodiWire.JSONDict) async -> URL? {
+        if let direct = KodiWire.kodiArtworkURL(item) { return direct }
+        guard let thumb = unresolvedArtworkPath(item: item) else { return nil }
+        if let cached = artworkCache[thumb] { return cached }
+        if let failed = failedArtwork[thumb], Date().timeIntervalSince(failed) < artworkRetryInterval { return nil }
+        failedArtwork.removeValue(forKey: thumb)
+        guard let result = await rpc("Files.PrepareDownload", params: ["path": thumb]) as? KodiWire.JSONDict,
+              let details = result["details"] as? KodiWire.JSONDict,
+              let path = details["path"] as? String, !path.isEmpty else {
+            failedArtwork[thumb] = Date()
+            return nil
+        }
+        let url: URL?
+        if path.hasPrefix("http://") || path.hasPrefix("https://") {
+            url = URL(string: path)
+        } else {
+            let cleaned = path.hasPrefix("/") ? String(path.dropFirst()) : path
+            url = URL(string: cleaned, relativeTo: URL(string: "http://\(host):\(port)/"))?.absoluteURL
+        }
+        guard let url, isSameOrigin(url) else {
+            failedArtwork[thumb] = Date()
+            return nil
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 5
+        let password = KodiKeychain.password() ?? ""
+        let credential = Data("\(username):\(password)".utf8).base64EncodedString()
+        request.setValue("Basic \(credential)", forHTTPHeaderField: "Authorization")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else {
+            failedArtwork[thumb] = Date()
+            return nil
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("kodi-art-\(abs(thumb.hashValue)).img")
+        guard (try? data.write(to: fileURL, options: .atomic)) != nil else {
+            failedArtwork[thumb] = Date()
+            return nil
+        }
+        artworkCache[thumb] = fileURL
+        artworkOrder.removeAll { $0 == thumb }
+        artworkOrder.append(thumb)
+        while artworkOrder.count > artworkCacheLimit {
+            let oldKey = artworkOrder.removeFirst()
+            if let oldURL = artworkCache.removeValue(forKey: oldKey) {
+                try? FileManager.default.removeItem(at: oldURL)
+            }
+        }
+        return fileURL
     }
 
     // MARK: - Publishing

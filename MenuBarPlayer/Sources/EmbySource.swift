@@ -260,6 +260,7 @@ final class EmbySource: PlaybackSource {
     private var running = false
     private var generation = 0
     private var lifecycle = 0
+    private var pollingInFlight = false
     private var lastState = PlaybackState.idle
     private var lastErrorText: String?
     private var sessionId: String?
@@ -275,15 +276,27 @@ final class EmbySource: PlaybackSource {
     }
 
     init(baseURL: String) {
-        self.baseURL = Self.trimmed(baseURL)
+        self.baseURL = Self.normalizedBaseURL(baseURL)
     }
 
-    private static func trimmed(_ value: String) -> String {
+    /// Emby's direct server API lives under /emby. Only add it for an
+    /// empty base path on the default Emby ports; explicit paths belong to
+    /// reverse proxies (including root-mounted proxies).
+    nonisolated static func normalizedBaseURL(_ value: String) -> String {
         var result = value.trimmingCharacters(in: .whitespacesAndNewlines)
         while result.hasSuffix("/") {
             result.removeLast()
         }
-        return result.isEmpty ? "http://127.0.0.1:8096" : result
+        if result.isEmpty { result = "http://127.0.0.1:8096/emby" }
+        guard let url = URL(string: result) else { return result }
+        let path = url.path
+        if path.lowercased().hasSuffix("/emby") {
+            return result
+        }
+        if (path.isEmpty || path == "/"), (url.port == 8096 || url.port == 8920) {
+            return result + "/emby"
+        }
+        return result
     }
 
     func start() {
@@ -303,6 +316,7 @@ final class EmbySource: PlaybackSource {
         running = false
         generation += 1
         lifecycle += 1
+        pollingInFlight = false
         sessionId = nil
         sessionUserId = nil
         supported = []
@@ -451,13 +465,16 @@ final class EmbySource: PlaybackSource {
     // MARK: - Polling
 
     private func poll() {
-        guard running else { return }
-        generation += 1
-        let gen = generation
+        guard running, !pollingInFlight else { return }
+        pollingInFlight = true
+        let token = lifecycle
         Task { @MainActor [weak self] in
+            defer {
+                if let self, self.lifecycle == token { self.pollingInFlight = false }
+            }
             guard let self else { return }
             let (sessions, status) = await self.fetchSessions()
-            guard self.running, self.generation == gen else { return }
+            guard self.running, self.lifecycle == token else { return }
             guard let sessions else {
                 self.reportError(status == 401 || status == 403 ? self.authMessage : self.unreachableMessage)
                 self.publish(nil)

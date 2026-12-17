@@ -82,7 +82,7 @@ enum JellyfinWire {
         if let tags = item["ImageTags"] as? JSONDict, let tag = tags["Primary"] as? String, !tag.isEmpty {
             url += "?tag=\(tag)"
         }
-        url += (url.contains("?") ? "&" : "?") + "api_key=\(token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token)"
+        url += (url.contains("?") ? "&" : "?") + "ApiKey=\(token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token)"
         return URL(string: url)
     }
 
@@ -208,6 +208,7 @@ final class JellyfinSource: PlaybackSource {
     private var running = false
     private var generation = 0
     private var lifecycle = 0
+    private var pollingInFlight = false
     private var lastState = PlaybackState.idle
     private var lastErrorText: String?
     private var sessionId: String?
@@ -258,6 +259,7 @@ final class JellyfinSource: PlaybackSource {
         running = false
         generation += 1
         lifecycle += 1
+        pollingInFlight = false
         sessionId = nil
         supported = []
         lastErrorText = nil
@@ -387,13 +389,16 @@ final class JellyfinSource: PlaybackSource {
     // MARK: - Polling
 
     private func poll() {
-        guard running else { return }
-        generation += 1
-        let gen = generation
+        guard running, !pollingInFlight else { return }
+        pollingInFlight = true
+        let token = lifecycle
         Task { @MainActor [weak self] in
+            defer {
+                if let self, self.lifecycle == token { self.pollingInFlight = false }
+            }
             guard let self else { return }
             let (sessions, status) = await self.fetchSessions()
-            guard self.running, self.generation == gen else { return }
+            guard self.running, self.lifecycle == token else { return }
             guard let sessions else {
                 self.reportError(status == 401 || status == 403 ? self.authMessage : self.unreachableMessage)
                 self.publish(nil)
@@ -401,7 +406,7 @@ final class JellyfinSource: PlaybackSource {
             }
             if self.userId == nil {
                 self.userId = await self.fetchUserID()
-                guard self.running, self.generation == gen else { return }
+                guard self.running, self.lifecycle == token else { return }
             }
             guard let session = JellyfinWire.pickSession(sessions: sessions, userId: self.userId) else {
                 self.sessionId = nil
