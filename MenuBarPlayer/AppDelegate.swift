@@ -481,15 +481,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let swiftPoint = NSPoint(x: point.x, y: height - point.y)
         if coordinator.activeSource != nil {
             if controlFrames["play"]?.contains(swiftPoint) == true {
-                coordinator.send(.playPause)
+                if coordinator.canSend(.playPause) { coordinator.send(.playPause) }
                 return
             }
             if controlFrames["prev"]?.contains(swiftPoint) == true {
-                coordinator.send(.previous)
+                if coordinator.canSend(.previous) { coordinator.send(.previous) }
                 return
             }
             if controlFrames["next"]?.contains(swiftPoint) == true {
-                coordinator.send(.next)
+                if coordinator.canSend(.next) { coordinator.send(.next) }
                 return
             }
         }
@@ -899,9 +899,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             entry.isEnabled = enabled
             return entry
         }
-        menu.addItem(item(coordinator.state.isPlaying ? "Pause" : "Play", #selector(menuPlayPause), enabled: hasSource))
-        menu.addItem(item("Next Track", #selector(menuNext), enabled: hasSource))
-        menu.addItem(item("Previous Track", #selector(menuPrevious), enabled: hasSource))
+        menu.addItem(item(coordinator.state.isPlaying ? "Pause" : "Play", #selector(menuPlayPause), enabled: hasSource && coordinator.canSend(.playPause)))
+        menu.addItem(item("Next Track", #selector(menuNext), enabled: hasSource && coordinator.canSend(.next)))
+        menu.addItem(item("Previous Track", #selector(menuPrevious), enabled: hasSource && coordinator.canSend(.previous)))
         menu.addItem(.separator())
 
         let sourceTitle = NSMenuItem(title: "Source", action: nil, keyEquivalent: "")
@@ -1449,7 +1449,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .dropFirst()
             .sink { [weak self] pinned in
                 guard let self, pinned == nil, !self.settings.preferredSourceRaw.isEmpty else { return }
-                Task { @MainActor in self.settings.preferredSourceRaw = "" }
+                Task { @MainActor in
+                    // reconcileSources detaches and reattaches a pinned source;
+                    // it restores the pin before this task runs, so only clear
+                    // the saved preference when the coordinator stays unpinned.
+                    guard self.coordinator.preferredSource == nil else { return }
+                    self.settings.preferredSourceRaw = ""
+                }
             }
             .store(in: &cancellables)
 

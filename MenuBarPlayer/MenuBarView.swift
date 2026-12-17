@@ -712,7 +712,7 @@ struct MenuBarView: View {
                     .background(frameReader("prev"))
             }
             .buttonStyle(.plain)
-            .disabled(coordinator.activeSource == nil)
+            .disabled(!coordinator.canSend(.previous))
             .help("Previous")
             Button { coordinator.send(.playPause) } label: {
                 Image(systemName: coordinator.state.isPlaying ? "pause.fill" : "play.fill")
@@ -720,14 +720,14 @@ struct MenuBarView: View {
                     .background(frameReader("play"))
             }
             .buttonStyle(.plain)
-            .disabled(coordinator.activeSource == nil)
+            .disabled(!coordinator.canSend(.playPause))
             .help(coordinator.state.isPlaying ? "Pause" : "Play")
             Button { coordinator.send(.next) } label: {
                 Image(systemName: "forward.fill").font(.system(size: 9))
                     .background(frameReader("next"))
             }
             .buttonStyle(.plain)
-            .disabled(coordinator.activeSource == nil)
+            .disabled(!coordinator.canSend(.next))
             .help("Next")
         }
     }
