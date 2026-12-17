@@ -93,6 +93,7 @@ struct SettingsView: View {
             return dropControl(raw, onto: control)
         }
         .focusable()
+        .focusEffectDisabled()
         .onMoveCommand { direction in
             switch direction {
             case .left: moveControl(control, by: -1)
