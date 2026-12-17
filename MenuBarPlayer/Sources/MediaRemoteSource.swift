@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 
 /// Builds a PlaybackState from one now-playing dictionary as emitted by
@@ -135,8 +136,12 @@ enum MediaRemoteWire {
     /// Synthetic cache key for inline artwork. The whole joined key is
     /// percent-encoded as one path component: raw "|" separators make
     /// URL(string:) return nil, which silently dropped every cover.
-    static func artworkURL(bundleIdentifier: String, contentItemIdentifier: String, title: String, artist: String, album: String = "", duration: Double? = nil) -> URL? {
-        let key = [bundleIdentifier, contentItemIdentifier, title, artist, album, duration.map { String($0) } ?? ""].joined(separator: "|")
+    static func artworkURL(bundleIdentifier: String, contentItemIdentifier: String, title: String, artist: String, album: String = "", duration: Double? = nil, artworkRevision: String? = nil) -> URL? {
+        var components = [bundleIdentifier, contentItemIdentifier, title, artist, album, duration.map { String($0) } ?? ""]
+        if let artworkRevision, !artworkRevision.isEmpty {
+            components.append(artworkRevision)
+        }
+        let key = components.joined(separator: "|")
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove("|")
         allowed.remove("/")
@@ -222,6 +227,7 @@ final class MediaRemoteSource: PlaybackSource {
     private var lastState = PlaybackState.idle
     private var lastArtworkKey: String?
     private var lastArtworkData: Data?
+    private var lastArtworkRevision: String?
     private var continuityKey: String?
     private var continuityPos: Double = 0
     private var continuityDate: Date = .distantPast
@@ -290,6 +296,7 @@ final class MediaRemoteSource: PlaybackSource {
         queueIdentifiers = [:]
         lastArtworkKey = nil
         lastArtworkData = nil
+        lastArtworkRevision = nil
         clearContinuity()
         buffer = Data()
         discardingOversizedLine = false
@@ -494,6 +501,7 @@ final class MediaRemoteSource: PlaybackSource {
                 self.queueIdentifiers = [:]
                 self.lastArtworkKey = nil
                 self.lastArtworkData = nil
+                self.lastArtworkRevision = nil
                 self.clearContinuity()
                 self.publish(nil)
             }
@@ -605,36 +613,43 @@ final class MediaRemoteSource: PlaybackSource {
     /// component is percent-encoded separately (with "|" itself encoded),
     /// so crafted fields cannot collide with the separator.
     func artworkURL(from info: [String: Any], decode: Bool) -> URL? {
+        let bundleIdentifier = MediaRemoteWire.string(info["bundleIdentifier"]) ?? ""
+        let contentItemIdentifier = MediaRemoteWire.string(info["contentItemIdentifier"]) ?? ""
+        let title = MediaRemoteWire.string(info["title"]) ?? ""
+        let artist = MediaRemoteWire.string(info["artist"]) ?? ""
         let album = MediaRemoteWire.string(info["album"]) ?? ""
         let duration = MediaRemoteWire.double(info["duration"])
-        let key = [
-            MediaRemoteWire.string(info["bundleIdentifier"]) ?? "",
-            MediaRemoteWire.string(info["contentItemIdentifier"]) ?? "",
-            MediaRemoteWire.string(info["title"]) ?? "",
-            MediaRemoteWire.string(info["artist"]) ?? "",
-            album,
-            duration.map { String($0) } ?? "",
-        ].joined(separator: "|")
-        guard let url = MediaRemoteWire.artworkURL(
-            bundleIdentifier: MediaRemoteWire.string(info["bundleIdentifier"]) ?? "",
-            contentItemIdentifier: MediaRemoteWire.string(info["contentItemIdentifier"]) ?? "",
-            title: MediaRemoteWire.string(info["title"]) ?? "",
-            artist: MediaRemoteWire.string(info["artist"]) ?? "",
-            album: album,
-            duration: duration
-        ) else { return nil }
+        let key = [bundleIdentifier, contentItemIdentifier, title, artist, album, duration.map { String($0) } ?? ""].joined(separator: "|")
+        func makeURL(revision: String) -> URL? {
+            MediaRemoteWire.artworkURL(
+                bundleIdentifier: bundleIdentifier,
+                contentItemIdentifier: contentItemIdentifier,
+                title: title,
+                artist: artist,
+                album: album,
+                duration: duration,
+                artworkRevision: revision
+            )
+        }
         if key == lastArtworkKey {
             if decode,
                let base64 = MediaRemoteWire.string(info["artworkData"]),
                let data = Data(base64Encoded: base64),
                data != lastArtworkData,
                NSImage(data: data) != nil {
+                let revision = Self.artworkRevision(data)
+                guard let updated = makeURL(revision: revision) else { return nil }
                 lastArtworkData = data
-                ArtworkStore.shared.seed(data: data, for: url)
-            } else if let data = lastArtworkData {
-                ArtworkStore.shared.seedIfMissing(data: data, for: url)
+                lastArtworkRevision = revision
+                ArtworkStore.shared.seed(data: data, for: updated)
+                return updated
             }
-            return url
+            guard let currentRevision = lastArtworkRevision,
+                  let current = makeURL(revision: currentRevision) else { return nil }
+            if let data = lastArtworkData {
+                ArtworkStore.shared.seedIfMissing(data: data, for: current)
+            }
+            return current
         }
         guard decode,
               let base64 = MediaRemoteWire.string(info["artworkData"]),
@@ -642,10 +657,19 @@ final class MediaRemoteSource: PlaybackSource {
               NSImage(data: data) != nil else {
             return nil
         }
+        let revision = Self.artworkRevision(data)
+        guard let url = makeURL(revision: revision) else { return nil }
         lastArtworkKey = key
         lastArtworkData = data
+        lastArtworkRevision = revision
         ArtworkStore.shared.seed(data: data, for: url)
         return url
+    }
+
+    /// Content hash in the synthetic URL makes SwiftUI task ids and the
+    /// accent color track reload when artwork changes on the same track.
+    private static func artworkRevision(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Monotonic position continuity for timestamp-only payloads (Plexamp

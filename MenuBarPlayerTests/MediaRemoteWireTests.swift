@@ -124,6 +124,37 @@ struct MediaRemoteWireTests {
         #expect(base != otherItem)
     }
 
+    @Test func artworkURLIncludesArtworkRevision() {
+        let base = MediaRemoteWire.artworkURL(
+            bundleIdentifier: "com.apple.Music",
+            contentItemIdentifier: "item-a",
+            title: "Song",
+            artist: "Band",
+            album: "Album A",
+            duration: 200
+        )
+        let first = MediaRemoteWire.artworkURL(
+            bundleIdentifier: "com.apple.Music",
+            contentItemIdentifier: "item-a",
+            title: "Song",
+            artist: "Band",
+            album: "Album A",
+            duration: 200,
+            artworkRevision: "aaa"
+        )
+        let second = MediaRemoteWire.artworkURL(
+            bundleIdentifier: "com.apple.Music",
+            contentItemIdentifier: "item-a",
+            title: "Song",
+            artist: "Band",
+            album: "Album A",
+            duration: 200,
+            artworkRevision: "bbb"
+        )
+        #expect(base != first)
+        #expect(first != second)
+    }
+
     @Test("position clamps to duration")
     func clampsToDuration() {
         let info: [String: Any] = [
@@ -394,11 +425,18 @@ struct MediaRemoteWireTests {
         let url = source.artworkURL(from: info, decode: true)
         #expect(url != nil)
         #expect(await ArtworkStore.shared.image(for: url)?.size.width == 4)
+        #expect(source.artworkURL(from: info, decode: true) == url)
 
         info["artworkData"] = pngData(pixels: 8).base64EncodedString()
-        let sameURL = source.artworkURL(from: info, decode: true)
-        #expect(sameURL == url)
-        #expect(await ArtworkStore.shared.image(for: url)?.size.width == 8)
+        let updatedURL = source.artworkURL(from: info, decode: true)
+        #expect(updatedURL != nil)
+        #expect(updatedURL != url)
+        #expect(await ArtworkStore.shared.image(for: updatedURL)?.size.width == 8)
+
+        var tickInfo = info
+        tickInfo.removeValue(forKey: "artworkData")
+        #expect(source.artworkURL(from: tickInfo, decode: false) == updatedURL)
+        #expect(await ArtworkStore.shared.image(for: url)?.size.width == 4)
         ArtworkStore.shared.clear()
     }
 
