@@ -384,6 +384,10 @@ final class EmbySource: PlaybackSource {
             }
             let borrowed = self.sessionId
             let (sessions, _) = await self.fetchSessions()
+            guard self.running, self.lifecycle == token else {
+                completion([])
+                return
+            }
             guard let sessions,
                   let session = EmbyWire.pickSession(sessions: sessions),
                   let pickedId = EmbyWire.idString(session["Id"]) ?? borrowed else {
@@ -392,6 +396,10 @@ final class EmbySource: PlaybackSource {
             }
             let (data, status) = await self.fetchData(
                 "/Sessions/PlayQueue?Id=\(pickedId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? pickedId)")
+            guard self.running, self.lifecycle == token else {
+                completion([])
+                return
+            }
             guard let data, status == 200,
                   let object = try? JSONSerialization.jsonObject(with: data) else {
                 completion([])
@@ -417,6 +425,10 @@ final class EmbySource: PlaybackSource {
                     path = "/Items?Ids=\(ids)&Fields=Artists,Album&enableImages=false&enableUserData=false"
                 }
                 let (itemsData, itemsStatus) = await self.fetchData(path)
+                guard self.running, self.lifecycle == token else {
+                    completion([])
+                    return
+                }
                 if let itemsData, itemsStatus == 200,
                    let parsed = try? JSONSerialization.jsonObject(with: itemsData) as? EmbyWire.JSONDict,
                    let items = parsed["Items"] as? [EmbyWire.JSONDict] {

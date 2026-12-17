@@ -50,10 +50,26 @@ struct VLCWireTests {
     }
 
     @Test func localFilePathParsesFileURLs() {
-        #expect(VLCWire.localFilePath("file:///Users/me/my%20song.flac") == "/Users/me/my song.flac")
-        #expect(VLCWire.localFilePath("file://localhost/Users/me/my%20song.flac") == "/Users/me/my song.flac")
-        #expect(VLCWire.localFilePath("https://example.com/song.flac") == nil)
-        #expect(VLCWire.localFilePath("not a url") == nil)
+        #expect(VLCWire.localFilePath("file:///Users/me/my%20song.flac", isLocalHost: true) == "/Users/me/my song.flac")
+        #expect(VLCWire.localFilePath("file://localhost/Users/me/my%20song.flac", isLocalHost: true) == "/Users/me/my song.flac")
+        #expect(VLCWire.localFilePath("https://example.com/song.flac", isLocalHost: true) == nil)
+        #expect(VLCWire.localFilePath("not a url", isLocalHost: true) == nil)
+    }
+
+    @Test func localFilePathRequiresLoopbackHost() {
+        #expect(VLCWire.localFilePath("file:///Users/me/my%20song.flac", isLocalHost: false) == nil)
+        #expect(VLCWire.localFilePath("file:///Users/me/my%20song.flac") == nil)
+    }
+
+    @Test func loopbackHostDetection() {
+        #expect(VLCWire.isLoopback(host: "localhost"))
+        #expect(VLCWire.isLoopback(host: "LOCALHOST"))
+        #expect(VLCWire.isLoopback(host: "127.0.0.1"))
+        #expect(VLCWire.isLoopback(host: "::1"))
+        #expect(VLCWire.isLoopback(host: "[::1]"))
+        #expect(!VLCWire.isLoopback(host: "192.168.1.10"))
+        #expect(!VLCWire.isLoopback(host: "vlc.example.com"))
+        #expect(!VLCWire.isLoopback(host: "127.0.0.2"))
     }
 
     @Test func queueItemsMarkCurrentByLeafID() {
@@ -78,8 +94,22 @@ struct VLCArtworkTests {
         let meta = ["title": "Song", "arturl": "https://img.example/cover.jpg"]
         #expect(VLCWire.state(scalars: scalars, meta: meta, currentName: nil, now: Date())?.track?.artworkURL?.absoluteString == "https://img.example/cover.jpg")
         let fileMeta = ["title": "Song", "arturl": "file:///tmp/cover.jpg"]
-        #expect(VLCWire.state(scalars: scalars, meta: fileMeta, currentName: nil, now: Date())?.track?.artworkURL?.isFileURL == true)
+        #expect(VLCWire.state(scalars: scalars, meta: fileMeta, currentName: nil, now: Date(), isLocalHost: true)?.track?.artworkURL?.isFileURL == true)
         let badMeta = ["title": "Song", "arturl": "ftp://example.com/cover.jpg"]
-        #expect(VLCWire.state(scalars: scalars, meta: badMeta, currentName: nil, now: Date())?.track?.artworkURL == nil)
+        #expect(VLCWire.state(scalars: scalars, meta: badMeta, currentName: nil, now: Date(), isLocalHost: true)?.track?.artworkURL == nil)
+    }
+
+    @Test func localArtworkAllowedOnlyForLoopbackHost() {
+        let scalars = ["state": "playing", "time": "3", "length": "200"]
+        let pathMeta = ["title": "Song", "arturl": "/tmp/cover.jpg"]
+        let fileMeta = ["title": "Song", "arturl": "file:///tmp/cover.jpg"]
+        let httpMeta = ["title": "Song", "arturl": "http://img.example/cover.jpg"]
+        #expect(VLCWire.state(scalars: scalars, meta: pathMeta, currentName: nil, isLocalHost: true)?.track?.artworkURL?.isFileURL == true)
+        #expect(VLCWire.state(scalars: scalars, meta: fileMeta, currentName: nil, isLocalHost: true)?.track?.artworkURL?.isFileURL == true)
+        #expect(VLCWire.state(scalars: scalars, meta: httpMeta, currentName: nil, isLocalHost: true)?.track?.artworkURL?.absoluteString == "http://img.example/cover.jpg")
+        #expect(VLCWire.state(scalars: scalars, meta: pathMeta, currentName: nil, isLocalHost: false)?.track?.artworkURL == nil)
+        #expect(VLCWire.state(scalars: scalars, meta: fileMeta, currentName: nil, isLocalHost: false)?.track?.artworkURL == nil)
+        #expect(VLCWire.state(scalars: scalars, meta: pathMeta, currentName: nil)?.track?.artworkURL == nil)
+        #expect(VLCWire.state(scalars: scalars, meta: httpMeta, currentName: nil, isLocalHost: false)?.track?.artworkURL?.absoluteString == "http://img.example/cover.jpg")
     }
 }

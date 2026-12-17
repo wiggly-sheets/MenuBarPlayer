@@ -21,11 +21,18 @@ enum VLCWire {
         return parser.leaves
     }
 
+    static func isLoopback(host: String) -> Bool {
+        let normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalized == "localhost" || normalized == "127.0.0.1"
+            || normalized == "::1" || normalized == "[::1]"
+    }
+
     static func state(
         scalars: [String: String],
         meta: [String: String],
         currentName: String?,
-        now: Date = Date()
+        now: Date = Date(),
+        isLocalHost: Bool = false
     ) -> PlaybackState? {
         let state = scalars["state"]?.lowercased()
         guard state == "playing" || state == "paused" else { return nil }
@@ -48,12 +55,7 @@ enum VLCWire {
                 artist: meta["artist"] ?? "",
                 album: meta["album"] ?? "",
                 duration: (length ?? 0) > 0 ? length : nil,
-                artworkURL: meta["arturl"].flatMap { raw -> URL? in
-                if raw.hasPrefix("/") { return URL(fileURLWithPath: raw) }
-                guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(),
-                      scheme == "http" || scheme == "https" || scheme == "file" else { return nil }
-                return url
-            }),
+                artworkURL: meta["arturl"].flatMap { artworkURL($0, isLocalHost: isLocalHost) }),
             status: state == "playing" ? .playing : .paused,
             position: Double(scalars["time"] ?? "") ?? 0,
             updatedAt: now,
@@ -62,8 +64,15 @@ enum VLCWire {
             repeatMode: repeatMode)
     }
 
-    static func localFilePath(_ raw: String) -> String? {
-        guard let url = URL(string: raw), url.isFileURL else { return nil }
+    private static func artworkURL(_ raw: String, isLocalHost: Bool) -> URL? {
+        if raw.hasPrefix("/") { return isLocalHost ? URL(fileURLWithPath: raw) : nil }
+        guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" || (scheme == "file" && isLocalHost) else { return nil }
+        return url
+    }
+
+    static func localFilePath(_ raw: String, isLocalHost: Bool = false) -> String? {
+        guard isLocalHost, let url = URL(string: raw), url.isFileURL else { return nil }
         return url.path
     }
 
@@ -197,6 +206,7 @@ final class VLCSource: PlaybackSource {
 
     private let host: String
     private let port: Int
+    private let isLocalHost: Bool
     private var timer: Timer?
     private var running = false
     private var generation = 0
@@ -218,6 +228,7 @@ final class VLCSource: PlaybackSource {
     init(host: String, port: Int) {
         self.host = host
         self.port = port
+        self.isLocalHost = VLCWire.isLoopback(host: host)
     }
 
     func start() {
@@ -362,8 +373,9 @@ final class VLCSource: PlaybackSource {
             }
             guard self.running, self.generation == gen else { return }
             self.reportError(nil)
-            var nextState = VLCWire.state(scalars: scalars, meta: meta, currentName: currentName)
-            if let uri = currentURI, let path = VLCWire.localFilePath(uri) {
+            var nextState = VLCWire.state(
+                scalars: scalars, meta: meta, currentName: currentName, isLocalHost: self.isLocalHost)
+            if let uri = currentURI, let path = VLCWire.localFilePath(uri, isLocalHost: self.isLocalHost) {
                 nextState?.track?.localPath = path
             }
             self.publish(nextState)

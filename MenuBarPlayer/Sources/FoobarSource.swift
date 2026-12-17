@@ -292,9 +292,19 @@ final class FoobarSource: PlaybackSource {
     }
 
     func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
+        guard running else {
+            completion([])
+            return
+        }
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { completion([]); return }
-            guard let playlistsData = await self.fetch("playlists", method: "GET", body: nil),
+            let playlistsData = await self.fetch("playlists", method: "GET", body: nil)
+            guard self.running, self.lifecycle == token else {
+                completion([])
+                return
+            }
+            guard let playlistsData,
                   let playlistsRoot = FoobarWire.dict(playlistsData),
                   let playlistID = FoobarWire.currentPlaylist(in: playlistsRoot, playlistIndex: self.lastPlaylistIndex) else {
                 completion([])
@@ -305,13 +315,22 @@ final class FoobarSource: PlaybackSource {
             var total = Int.max
             while offset < total {
                 let count = 500
-                guard let data = await self.fetch("playlists/\(playlistID)/items/\(offset):\(count)?columns=%25title%25,%25artist%25", method: "GET", body: nil),
+                let data = await self.fetch("playlists/\(playlistID)/items/\(offset):\(count)?columns=%25title%25,%25artist%25", method: "GET", body: nil)
+                guard self.running, self.lifecycle == token else {
+                    completion([])
+                    return
+                }
+                guard let data,
                       let root = FoobarWire.dict(data),
                       let page = FoobarWire.playlistItems(in: root) else { break }
                 items.append(contentsOf: page.items)
                 total = page.totalCount
                 offset += page.items.count
                 if page.items.isEmpty { break }
+            }
+            guard self.running, self.lifecycle == token else {
+                completion([])
+                return
             }
             let current = playlistID == self.lastPlaylistID ? self.lastActiveIndex : -1
             completion(FoobarWire.queueItems(items: items, currentIndex: current))

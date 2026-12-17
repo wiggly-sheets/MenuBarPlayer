@@ -331,6 +331,10 @@ final class JellyfinSource: PlaybackSource {
                 return
             }
             let (sessions, _) = await self.fetchSessions()
+            guard self.running, self.lifecycle == token else {
+                completion([])
+                return
+            }
             guard let sessions,
                   let session = JellyfinWire.pickSession(sessions: sessions, userId: self.userId) else {
                 completion([])
@@ -343,12 +347,22 @@ final class JellyfinSource: PlaybackSource {
             }
             var byId: [String: JellyfinWire.JSONDict] = [:]
             var userId = self.userId
-            if userId == nil { userId = await self.fetchUserID() }
+            if userId == nil {
+                userId = await self.fetchUserID()
+                guard self.running, self.lifecycle == token else {
+                    completion([])
+                    return
+                }
+            }
             if let userId = userId {
                 self.userId = userId
                 let ids = entries.map(\.id).joined(separator: ",")
                 let path = "/Items?userId=\(userId)&ids=\(ids)&fields=Artists,Album&enableImages=false&enableUserData=false"
                 let (data, status) = await self.fetchData(path)
+                guard self.running, self.lifecycle == token else {
+                    completion([])
+                    return
+                }
                 if let data, status == 200,
                    let object = try? JSONSerialization.jsonObject(with: data) as? JellyfinWire.JSONDict,
                    let items = object["Items"] as? [JellyfinWire.JSONDict] {

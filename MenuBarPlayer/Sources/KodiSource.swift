@@ -226,16 +226,40 @@ final class KodiSource: PlaybackSource {
     }
 
     func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
+        guard running else {
+            completion([])
+            return
+        }
         let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { completion([]); return }
-            guard let playerID = await self.resolvePlayerID(),
-                  let playlistID = await self.resolvePlaylistID(playerID: playerID),
-                  let result = await self.rpc("Playlist.GetItems", params: [
-                      "playlistid": playlistID,
-                      "properties": ["title", "artist", "album", "duration", "file"],
-                  ]) as? KodiWire.JSONDict,
-                  self.running, self.lifecycle == token else {
+            let playerID = await self.resolvePlayerID()
+            guard self.running, self.lifecycle == token else {
+                completion([])
+                return
+            }
+            guard let playerID else {
+                completion([])
+                return
+            }
+            let playlistID = await self.resolvePlaylistID(playerID: playerID)
+            guard self.running, self.lifecycle == token else {
+                completion([])
+                return
+            }
+            guard let playlistID else {
+                completion([])
+                return
+            }
+            let playlistResult = await self.rpc("Playlist.GetItems", params: [
+                "playlistid": playlistID,
+                "properties": ["title", "artist", "album", "duration", "file"],
+            ])
+            guard self.running, self.lifecycle == token else {
+                completion([])
+                return
+            }
+            guard let result = playlistResult as? KodiWire.JSONDict else {
                 completion([])
                 return
             }
