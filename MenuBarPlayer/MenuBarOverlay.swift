@@ -732,9 +732,11 @@ final class MarqueeOverlayView: NSView {
         let displayColor = color.withAlphaComponent(alpha)
         let measured = ceil((text as NSString).size(withAttributes: [.font: font]).width)
         let needsScroll = measured > bounds.width && !reduceMotion
+        let srgb = color.usingColorSpace(.sRGB) ?? color
+        let colorKey = String(format: "%.3f,%.3f,%.3f", srgb.redComponent, srgb.greenComponent, srgb.blueComponent)
         let newSignature = [
             text, String(Int(bounds.width.rounded())), font.fontName, String(Int(font.pointSize)),
-            String(Int(alpha * 100)), needsScroll ? "scroll" : "static"
+            String(Int(alpha * 100)), colorKey, needsScroll ? "scroll" : "static"
         ].joined(separator: "|")
         if newSignature == signature { return }
         signature = newSignature

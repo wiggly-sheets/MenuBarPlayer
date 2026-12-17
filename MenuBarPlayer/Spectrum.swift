@@ -242,19 +242,29 @@ enum WaveformBuckets {
             return nil
         }
         defer { try? FileManager.default.removeItem(at: fileURL) }
-        return await Task.detached(priority: .utility) {
-            WaveformBuckets.decodePeaks(path: fileURL.path)
-        }.value
+        let decodeTask = Task.detached(priority: .utility) {
+            WaveformBuckets.decodePeaks(path: fileURL.path, isCancelled: { withUnsafeCurrentTask { $0?.isCancelled ?? false } })
+        }
+        return await withTaskCancellationHandler {
+            await decodeTask.value
+        } onCancel: {
+            decodeTask.cancel()
+        }
     }
 
     static func decodePeaks(path: String) -> [Float]? {
-        guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)), file.length > 0 else { return nil }
+        decodePeaks(path: path, isCancelled: { false })
+    }
+
+    static func decodePeaks(path: String, isCancelled: () -> Bool) -> [Float]? {
+        guard !isCancelled(), let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)), file.length > 0 else { return nil }
         let total = Int(file.length)
         let framesPerBucket = max(1, total / count)
         let readFrames = min(8192, framesPerBucket)
         var peaks: [Float] = []
         peaks.reserveCapacity(count)
         for bucket in 0..<count {
+            if isCancelled() { return nil }
             let start = bucket * framesPerBucket
             guard start < total,
                   let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(readFrames)) else {
@@ -497,6 +507,8 @@ final class SpectrumAnalyzer: ObservableObject {
     @Published private(set) var precomputedTrackKey = ""
     private var precomputeRequestedPath: String?
     private var precomputeGeneration = 0
+    private var precomputeTask: Task<Void, Never>?
+    private var precomputeDecodeTask: Task<[Float]?, Never>?
 
     private let logger = Logger(subsystem: "com.zm.menubarplayer", category: "spectrum")
     private let box = SampleBox()
@@ -526,6 +538,10 @@ final class SpectrumAnalyzer: ObservableObject {
             precomputedTrackKey = trackKey
             precomputeRequestedPath = nil
             precomputeGeneration += 1
+            precomputeTask?.cancel()
+            precomputeTask = nil
+            precomputeDecodeTask?.cancel()
+            precomputeDecodeTask = nil
         }
         waveformPosition = position
         if let duration, duration > 0 { waveformDuration = duration }
@@ -546,6 +562,10 @@ final class SpectrumAnalyzer: ObservableObject {
                 precomputedTrackKey = trackKey
                 precomputeRequestedPath = nil
                 precomputeGeneration += 1
+                precomputeTask?.cancel()
+                precomputeTask = nil
+                precomputeDecodeTask?.cancel()
+                precomputeDecodeTask = nil
             }
             return
         }
@@ -555,39 +575,57 @@ final class SpectrumAnalyzer: ObservableObject {
         precomputeRequestedPath = requestKey
         precomputedWaveform = []
         precomputeGeneration += 1
+        precomputeTask?.cancel()
+        precomputeDecodeTask?.cancel()
         let generation = precomputeGeneration
         let requestedPath = hasPath ? path : nil
         let requestedLookup = hasPath ? nil : lookup
+        let duration = requestedLookup?.duration ?? waveformDuration
         let resolvedRemoteURL = requestedPath?.hasPrefix("waveform-stream://") == true
             ? WaveformStreamRegistry.shared.resolve(requestedPath!)
             : nil
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let duration = requestedLookup?.duration ?? self.waveformDuration
-            let peaks = await Task.detached(priority: .utility) { () -> [Float]? in
-                if let requestedPath {
-                    if let resolvedRemoteURL {
-                        return await WaveformBuckets.decodePeaks(url: resolvedRemoteURL)
-                    }
-                    if requestedPath.hasPrefix("http://") || requestedPath.hasPrefix("https://") {
-                        guard let remote = URL(string: requestedPath) else { return nil }
-                        return await WaveformBuckets.decodePeaks(url: remote)
-                    }
-                    guard let resolved = WaveformBuckets.resolveFile(requestedPath, durationSeconds: duration) else { return nil }
-                    return WaveformBuckets.decodePeaks(path: resolved)
+        let decodeTask = Task<[Float]?, Never>.detached(priority: .utility) {
+            if let requestedPath {
+                if let resolvedRemoteURL {
+                    return await WaveformBuckets.decodePeaks(url: resolvedRemoteURL)
                 }
-                guard let requestedLookup,
-                      let resolved = WaveformBuckets.findLocalFile(
-                        title: requestedLookup.title,
-                        artist: requestedLookup.artist,
-                        album: requestedLookup.album,
-                        durationSeconds: requestedLookup.duration
-                      ) else { return nil }
-                return WaveformBuckets.decodePeaks(path: resolved)
-            }.value
-            guard self.precomputeGeneration == generation, self.precomputedTrackKey == trackKey else { return }
+                if requestedPath.hasPrefix("http://") || requestedPath.hasPrefix("https://") {
+                    guard let remote = URL(string: requestedPath) else { return nil }
+                    return await WaveformBuckets.decodePeaks(url: remote)
+                }
+                guard let resolved = WaveformBuckets.resolveFile(requestedPath, durationSeconds: duration) else { return nil }
+                return WaveformBuckets.decodePeaks(path: resolved, isCancelled: { withUnsafeCurrentTask { $0?.isCancelled ?? false } })
+            }
+            guard let requestedLookup,
+                  let resolved = WaveformBuckets.findLocalFile(
+                    title: requestedLookup.title,
+                    artist: requestedLookup.artist,
+                    album: requestedLookup.album,
+                    durationSeconds: requestedLookup.duration
+                  ) else { return nil }
+            return WaveformBuckets.decodePeaks(path: resolved, isCancelled: { withUnsafeCurrentTask { $0?.isCancelled ?? false } })
+        }
+        precomputeDecodeTask = decodeTask
+        precomputeTask = Task { @MainActor [weak self] in
+            let peaks = await decodeTask.value
+            guard let self, !Task.isCancelled,
+                  self.precomputeGeneration == generation, self.precomputedTrackKey == trackKey else { return }
+            self.precomputeDecodeTask = nil
             if let peaks { self.precomputedWaveform = peaks }
         }
+    }
+
+    /// Drops any in-flight waveform decode, for example when the seek bar
+    /// switches to Flat and decoding streams is no longer wanted.
+    func cancelPrecompute() {
+        guard precomputeTask != nil || precomputeDecodeTask != nil || precomputeRequestedPath != nil else { return }
+        precomputeTask?.cancel()
+        precomputeTask = nil
+        precomputeDecodeTask?.cancel()
+        precomputeDecodeTask = nil
+        precomputeRequestedPath = nil
+        precomputedWaveform = []
+        precomputeGeneration += 1
     }
 
     /// Peaks to draw for a track: precomputed decode when available,

@@ -664,8 +664,12 @@ struct MenuBarView: View {
         .background(SettingsOpenCapture())
         .frame(height: 22)
         .task(id: coordinator.state.track?.artworkURL) {
-            let image = await ArtworkStore.shared.smallImage(for: coordinator.state.track?.artworkURL)
-            guard !Task.isCancelled else { return }
+            let url = coordinator.state.track?.artworkURL
+            artworkImage = nil
+            dimmedArtworkImage = nil
+            guard let url else { return }
+            let image = await ArtworkStore.shared.smallImage(for: url)
+            guard !Task.isCancelled, coordinator.state.track?.artworkURL == url else { return }
             artworkImage = image
             dimmedArtworkImage = image.flatMap(Self.dimmedArtwork)
         }
@@ -676,7 +680,10 @@ struct MenuBarView: View {
 
     private var showsAnything: Bool {
         if settings.showArtwork { return true }
-        if settings.showTitle && coordinator.state.track != nil { return true }
+        if settings.showTitle, let track = coordinator.state.track {
+            let text = track.menuBarText(songTitle: settings.showSongTitle, artist: settings.showArtist, album: settings.showAlbum)
+            if !text.isEmpty { return true }
+        }
         if settings.menuBarVisualizer { return true }
         if settings.showControls { return true }
         return false
@@ -709,6 +716,8 @@ struct MenuBarView: View {
         HStack(spacing: 3) {
             Button { coordinator.send(.previous) } label: {
                 Image(systemName: "backward.fill").font(.system(size: 9))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
                     .background(frameReader("prev"))
             }
             .buttonStyle(.plain)
@@ -717,6 +726,8 @@ struct MenuBarView: View {
             Button { coordinator.send(.playPause) } label: {
                 Image(systemName: coordinator.state.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 10))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
                     .background(frameReader("play"))
             }
             .buttonStyle(.plain)
@@ -724,6 +735,8 @@ struct MenuBarView: View {
             .help(coordinator.state.isPlaying ? "Pause" : "Play")
             Button { coordinator.send(.next) } label: {
                 Image(systemName: "forward.fill").font(.system(size: 9))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
                     .background(frameReader("next"))
             }
             .buttonStyle(.plain)

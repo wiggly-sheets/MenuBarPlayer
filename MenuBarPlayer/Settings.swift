@@ -145,7 +145,17 @@ final class AppSettings: ObservableObject {
         didSet {
             defaults.set(launchAtLogin, forKey: Key.launchAtLogin)
             guard !suppressLaunchApply else { return }
-            launchAtLoginError = Self.applyLaunchAtLogin(launchAtLogin) ? nil : "Launch at login could not be updated. Check System Settings > General > Login Items."
+            if Self.applyLaunchAtLogin(launchAtLogin) {
+                launchAtLoginError = nil
+                return
+            }
+            let status = SMAppService.mainApp.status
+            let actual = status == .enabled || status == .requiresApproval
+            suppressLaunchApply = true
+            launchAtLogin = actual
+            suppressLaunchApply = false
+            defaults.set(actual, forKey: Key.launchAtLogin)
+            launchAtLoginError = "Launch at login could not be updated. Check System Settings > General > Login Items."
         }
     }
     @Published var hotKeyKeyCode: Int { didSet { defaults.set(hotKeyKeyCode, forKey: Key.hotKeyKeyCode) } }
@@ -262,7 +272,8 @@ final class AppSettings: ObservableObject {
     var popoverTintColor: Color { tintColor(mode: popoverTintMode, customHex: popoverCustomHex) }
 
     static func parseControls(_ raw: String?, appendMissing: Bool = false) -> [TransportControl]? {
-        guard let raw, !raw.isEmpty else { return nil }
+        guard let raw else { return nil }
+        if raw.isEmpty { return appendMissing ? TransportControl.allCases : [] }
         let parsed = raw.split(separator: ",").compactMap { TransportControl(rawValue: String($0)) }
         guard !parsed.isEmpty else { return nil }
         var result = parsed
@@ -282,19 +293,30 @@ final class AppSettings: ObservableObject {
         return parsed.isEmpty ? fallback : parsed
     }
 
-    nonisolated static func color(fromHex hex: String) -> Color {
+    nonisolated static func baseColor(fromHex hex: String) -> NSColor? {
         let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         var value: UInt64 = 0
-        guard cleaned.count == 6, Scanner(string: cleaned).scanHexInt64(&value) else { return .primary }
-        let base = NSColor(srgbRed: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255, alpha: 1)
+        guard cleaned.count == 6, Scanner(string: cleaned).scanHexInt64(&value) else { return nil }
+        return NSColor(srgbRed: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255, alpha: 1)
+    }
+
+    nonisolated static func color(fromHex hex: String) -> Color {
+        guard let base = baseColor(fromHex: hex) else { return .primary }
         // One stored hex cannot suit both appearances; adapt lightness per
         // appearance while keeping the picked color as the base.
         return Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
-            if appearance.name == .darkAqua || appearance.name == .vibrantDark {
+            if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
                 return base.blended(withFraction: 0.18, of: .white) ?? base
             }
             return base.blended(withFraction: 0.12, of: .black) ?? base
         }))
+    }
+
+    /// Raw stored color for pickers; avoids the appearance-blended getter
+    /// feeding a modified color back into the hex setter.
+    nonisolated static func pickerColor(fromHex hex: String) -> Color {
+        guard let base = baseColor(fromHex: hex) else { return .primary }
+        return Color(nsColor: base)
     }
 
     nonisolated static func hexString(_ color: Color) -> String {
@@ -359,7 +381,7 @@ final class AppSettings: ObservableObject {
             Key.lyrionHost: "127.0.0.1",
             Key.lyrionPort: 9000,
             Key.embyEnabled: false,
-            Key.embyBaseURL: "http://127.0.0.1:8096",
+            Key.embyBaseURL: "http://127.0.0.1:8096/emby",
             Key.seekBarStyle: SeekBarStyle.flat.rawValue,
             Key.spotifyAppPath: "",
             Key.preferredSource: "",
@@ -466,7 +488,7 @@ final class AppSettings: ObservableObject {
         lyrionHost = defaults.string(forKey: Key.lyrionHost) ?? "127.0.0.1"
         lyrionPort = defaults.integer(forKey: Key.lyrionPort)
         embyEnabled = defaults.bool(forKey: Key.embyEnabled)
-        embyBaseURL = defaults.string(forKey: Key.embyBaseURL) ?? "http://127.0.0.1:8096"
+        embyBaseURL = defaults.string(forKey: Key.embyBaseURL) ?? "http://127.0.0.1:8096/emby"
         spotifyAppPath = defaults.string(forKey: Key.spotifyAppPath) ?? ""
         preferredSourceRaw = defaults.string(forKey: Key.preferredSource) ?? ""
         popoverMaterial = PopoverMaterial(rawValue: defaults.string(forKey: Key.popoverMaterial) ?? "") ?? .glass

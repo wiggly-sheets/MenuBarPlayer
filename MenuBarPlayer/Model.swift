@@ -224,6 +224,13 @@ enum VisualizerStyle: String, CaseIterable, Identifiable, Sendable {
     case spectrum, retro, wave, mirror, orbit, scope, aurora, lava, fireflies, vinyl, pulsar, helix, orb // pulsar unfinished: hidden from pickers until it matches the reference
     case shell = "ouroboros"
     var id: String { rawValue }
+    /// Whether this style paints with the selected tint color.
+    var usesTint: Bool {
+        switch self {
+        case .retro, .aurora, .lava, .fireflies, .orb: return false
+        default: return true
+        }
+    }
     var displayName: String {
         switch self {
         case .spectrum: "Spectrum"

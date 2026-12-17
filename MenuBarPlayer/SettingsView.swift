@@ -60,6 +60,78 @@ struct SettingsView: View {
         .onAppear { mpdPasswordDraft = MPDKeychain.password() ?? ""; vlcPasswordDraft = VLCKeychain.password() ?? ""; jellyfinTokenDraft = JellyfinKeychain.token() ?? ""; kodiPasswordDraft = KodiKeychain.password() ?? ""; jriverPasswordDraft = JRiverKeychain.password() ?? ""; embyTokenDraft = EmbyKeychain.token() ?? ""; plexampTokenDraft = PlexampKeychain.token() ?? "" }
     }
 
+
+    private func toggleHiddenControl(_ control: TransportControl) {
+        if settings.hiddenPopoverControls.contains(control) {
+            settings.hiddenPopoverControls.removeAll { $0 == control }
+        } else {
+            settings.hiddenPopoverControls.append(control)
+        }
+    }
+
+    private func popoverControlButton(_ control: TransportControl) -> some View {
+        let hidden = settings.hiddenPopoverControls.contains(control)
+        let index = settings.popoverControls.firstIndex(of: control) ?? 0
+        return Button {
+            toggleHiddenControl(control)
+        } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(.secondary.opacity(0.15))
+                    .frame(width: 44, height: 36)
+                Image(systemName: control.symbolName)
+                    .font(.system(size: 16, weight: .medium))
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(hidden ? Color.secondary : Color.primary)
+        .opacity(hidden ? 0.35 : 1)
+        .grayscale(hidden ? 1 : 0)
+        .draggable(control.rawValue)
+        .dropDestination(for: String.self) { items, _ in
+            guard let raw = items.first else { return false }
+            return dropControl(raw, onto: control)
+        }
+        .focusable()
+        .onMoveCommand { direction in
+            switch direction {
+            case .left: moveControl(control, by: -1)
+            case .right: moveControl(control, by: 1)
+            default: break
+            }
+        }
+        .contextMenu {
+            Button("Move Left") { moveControl(control, by: -1) }
+                .disabled(index == 0)
+            Button("Move Right") { moveControl(control, by: 1) }
+                .disabled(index >= settings.popoverControls.count - 1)
+        }
+        .help(control.displayName + (hidden ? " (hidden — click to show)" : " (click to hide)"))
+        .accessibilityLabel(control.displayName)
+        .accessibilityValue(hidden ? "Hidden" : "Shown")
+        .accessibilityAction(named: "Move Left") { moveControl(control, by: -1) }
+        .accessibilityAction(named: "Move Right") { moveControl(control, by: 1) }
+    }
+
+    private func dropControl(_ raw: String, onto control: TransportControl) -> Bool {
+        guard let dropped = TransportControl(rawValue: raw), dropped != control,
+              let from = settings.popoverControls.firstIndex(of: dropped),
+              let to = settings.popoverControls.firstIndex(of: control) else { return false }
+        var controls = settings.popoverControls
+        controls.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        settings.popoverControls = controls
+        return true
+    }
+
+    private func moveControl(_ control: TransportControl, by offset: Int) {
+        guard let from = settings.popoverControls.firstIndex(of: control) else { return }
+        let to = from + offset
+        guard settings.popoverControls.indices.contains(to) else { return }
+        var controls = settings.popoverControls
+        controls.swapAt(from, to)
+        settings.popoverControls = controls
+    }
+
     private var behaviorTab: some View {
         Form {
             Toggle("Launch at login", isOn: $settings.launchAtLogin)
@@ -161,11 +233,11 @@ struct SettingsView: View {
                         Text(mode.displayName).tag(mode)
                     }
                 }
-                .disabled(!settings.menuBarVisualizer || settings.menuBarVisualizerStyle == .retro)
-                .help("Color for Spectrum, Mirror, Wave, Orbit, Scope and Pulsar; Retro keeps its green, yellow and red segments, and Aurora, Lava Lamp, Fireflies, Vinyl and Orb keep their own colors. Cover art uses the album's dominant color. Accent follows the popover accent color.")
-                if settings.menuBarTintMode == .custom, settings.menuBarVisualizerStyle != .retro {
+                .disabled(!settings.menuBarVisualizer || !settings.menuBarVisualizerStyle.usesTint)
+                .help("Color for Spectrum, Mirror, Wave, Orbit, Scope, Vinyl, Helix, Shell and Pulsar. Retro keeps its green, yellow and red segments; Aurora, Lava Lamp, Fireflies and Orb keep their own colors. Cover art uses the album's dominant color. Accent follows the popover accent color.")
+                if settings.menuBarTintMode == .custom, settings.menuBarVisualizerStyle.usesTint {
                     ColorPicker("Custom color", selection: Binding(
-                        get: { AppSettings.color(fromHex: settings.menuBarCustomHex) },
+                        get: { AppSettings.pickerColor(fromHex: settings.menuBarCustomHex) },
                         set: { settings.menuBarCustomHex = AppSettings.hexString($0) }
                     ))
                     .disabled(!settings.menuBarVisualizer)
@@ -203,41 +275,10 @@ struct SettingsView: View {
             }
             .help("Elapsed counts up from zero. Remaining counts down from the track length. Tap to toggle starts elapsed and flips when you click the time.")
             Text("Popover controls")
-                .help("Drag controls to reorder them like in the popover. Click a control to show or hide it; greyed controls will not appear.")
+                .help("Drag controls, or use Move Left and Move Right, to change their order. Click a control to show or hide it; greyed controls will not appear.")
             HStack(spacing: 8) {
                 ForEach(settings.popoverControls, id: \.self) { control in
-                    let hidden = settings.hiddenPopoverControls.contains(control)
-                    Button {
-                        if settings.hiddenPopoverControls.contains(control) {
-                            settings.hiddenPopoverControls.removeAll { $0 == control }
-                        } else {
-                            settings.hiddenPopoverControls.append(control)
-                        }
-                    } label: {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(.secondary.opacity(0.15))
-                                .frame(width: 44, height: 36)
-                            Image(systemName: control.symbolName)
-                                .font(.system(size: 16, weight: .medium))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(hidden ? Color.secondary : Color.primary)
-                    .opacity(hidden ? 0.35 : 1)
-                    .grayscale(hidden ? 1 : 0)
-                    .draggable(control.rawValue)
-                    .dropDestination(for: String.self) { items, _ in
-                        guard let raw = items.first, let dropped = TransportControl(rawValue: raw), dropped != control,
-                              let from = settings.popoverControls.firstIndex(of: dropped),
-                              let to = settings.popoverControls.firstIndex(of: control) else { return false }
-                        var controls = settings.popoverControls
-                        controls.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
-                        settings.popoverControls = controls
-                        return true
-                    }
-                    .help(control.displayName + (hidden ? " (hidden — click to show)" : " (click to hide)"))
-                    .accessibilityLabel(control.displayName)
+                    popoverControlButton(control)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -255,11 +296,11 @@ struct SettingsView: View {
                         Text(mode.displayName).tag(mode)
                     }
                 }
-                .disabled(!settings.popoverVisualizer || settings.popoverVisualizerStyle == .retro)
-                .help("Color for Spectrum, Mirror, Wave, Orbit, Scope and Pulsar in the popover; Retro keeps its green, yellow and red segments, and Aurora, Lava Lamp, Fireflies, Vinyl and Orb keep their own colors.")
-                if settings.popoverTintMode == .custom, settings.popoverVisualizerStyle != .retro {
+                .disabled(!settings.popoverVisualizer || !settings.popoverVisualizerStyle.usesTint)
+                .help("Color for Spectrum, Mirror, Wave, Orbit, Scope, Vinyl, Helix, Shell and Pulsar in the popover. Retro keeps its green, yellow and red segments; Aurora, Lava Lamp, Fireflies and Orb keep their own colors.")
+                if settings.popoverTintMode == .custom, settings.popoverVisualizerStyle.usesTint {
                     ColorPicker("Custom color", selection: Binding(
-                        get: { AppSettings.color(fromHex: settings.popoverCustomHex) },
+                        get: { AppSettings.pickerColor(fromHex: settings.popoverCustomHex) },
                         set: { settings.popoverCustomHex = AppSettings.hexString($0) }
                     ))
                     .disabled(!settings.popoverVisualizer)
@@ -283,7 +324,7 @@ struct SettingsView: View {
                 .help("Color for popover controls and accent-based visualizer tints. System follows your macOS accent color; Album art uses the cover's dominant color.")
                 if settings.accentModeRaw == "custom" {
                     ColorPicker("Custom accent", selection: Binding(
-                        get: { AppSettings.color(fromHex: settings.accentHex) },
+                        get: { AppSettings.pickerColor(fromHex: settings.accentHex) },
                         set: { settings.accentHex = AppSettings.hexString($0) }
                     ))
                 }
@@ -534,6 +575,11 @@ struct SettingsView: View {
                 .help("Control playback on Emby clients over the Emby server API. Paste an API key from Dashboard > Advanced > Security.")
             if settings.embyEnabled {
                 TextField("Server URL", text: $settings.embyBaseURL)
+                    .help("Enter the full Emby server URL, for example http://host:8096 (the default port gets /emby added) or the full path shown behind your reverse proxy.")
+                Text("API URL: \(EmbySource.normalizedBaseURL(settings.embyBaseURL))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
                 HStack {
                     SecureField("API key", text: $embyTokenDraft)
                     Button("Save") { _ = EmbyKeychain.save(embyTokenDraft) }
