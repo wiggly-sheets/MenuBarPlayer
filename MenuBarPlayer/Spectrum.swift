@@ -381,6 +381,18 @@ final class WaveformStreamRegistry {
     }
 
     func resolve(_ handle: String) -> URL? { urls[handle] }
+
+    func unregister(_ handle: String) {
+        guard let url = urls.removeValue(forKey: handle) else { return }
+        if handles[url] == handle { handles[url] = nil }
+        order.removeAll { $0 == handle }
+    }
+
+    func clear() {
+        urls.removeAll()
+        handles.removeAll()
+        order.removeAll()
+    }
 }
 
 struct WaveformLookup: Equatable, Sendable {

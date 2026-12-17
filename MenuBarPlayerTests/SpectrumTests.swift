@@ -109,6 +109,20 @@ struct SpectrumTests {
         #expect(registry.resolve(handle0) == first)
         #expect(registry.resolve(handle1) == nil)
     }
+
+    @Test @MainActor func waveformStreamRegistryUnregisterAndClear() {
+        let registry = WaveformStreamRegistry()
+        let first = URL(string: "https://example.com/a.flac")!
+        let second = URL(string: "https://example.com/b.flac")!
+        let handleA = registry.register(first)
+        let handleB = registry.register(second)
+        registry.unregister(handleA)
+        #expect(registry.resolve(handleA) == nil)
+        #expect(registry.resolve(handleB) == second)
+        #expect(registry.register(first) != handleA)
+        registry.clear()
+        #expect(registry.resolve(handleB) == nil)
+    }
 }
 
 @Suite("waveform remote decode")

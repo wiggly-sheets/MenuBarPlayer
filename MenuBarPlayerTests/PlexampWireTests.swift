@@ -291,6 +291,91 @@ struct PlexampSourceTests {
         #expect(WaveformStreamRegistry.shared.resolve(newServer!)?.host == "other.plex.direct")
     }
 
+    @MainActor
+    private func waitForRequestCount(_ count: Int) async {
+        for _ in 0..<200 {
+            if PlexampStubURLProtocol.requests().count >= count { return }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
+    @Test @MainActor func streamURLNilTokenClearsCachedHandle() async {
+        PlexampStubURLProtocol.reset { _ in
+            PlexampStubURLProtocol.Reply(data: metadataXML)
+        }
+        let source = makeSource()
+        let first = await source.streamURL(timeline: timeline, token: "TOKEN_NIL")
+        #expect(first != nil)
+        #expect(WaveformStreamRegistry.shared.resolve(first!) != nil)
+
+        let cleared = await source.streamURL(timeline: timeline, token: nil)
+        #expect(cleared == nil)
+        #expect(WaveformStreamRegistry.shared.resolve(first!) == nil)
+
+        let fresh = await source.streamURL(timeline: timeline, token: "TOKEN_NIL")
+        #expect(fresh != nil)
+        #expect(fresh != first)
+        #expect(WaveformStreamRegistry.shared.resolve(fresh!) != nil)
+        #expect(PlexampStubURLProtocol.requests().count == 2)
+    }
+
+    @Test @MainActor func stopClearsCachedHandle() async {
+        PlexampStubURLProtocol.reset { _ in
+            PlexampStubURLProtocol.Reply(data: metadataXML)
+        }
+        let source = makeSource()
+        source.running = true
+        let handle = await source.streamURL(timeline: timeline, token: "TOKEN_STOP")
+        #expect(handle != nil)
+        source.stop()
+        #expect(WaveformStreamRegistry.shared.resolve(handle!) == nil)
+
+        let fresh = await source.streamURL(timeline: timeline, token: "TOKEN_STOP")
+        #expect(fresh != nil)
+        #expect(fresh != handle)
+        #expect(WaveformStreamRegistry.shared.resolve(fresh!) != nil)
+    }
+
+    @Test @MainActor func stopCancelsInFlightResolution() async {
+        PlexampStubURLProtocol.reset { _ in
+            PlexampStubURLProtocol.Reply(data: metadataXML, delay: 0.15)
+        }
+        let source = makeSource()
+        source.running = true
+        let task = Task { await source.streamURL(timeline: timeline, token: "TOKEN_INFLIGHT") }
+        await waitForRequestCount(1)
+        source.stop()
+        let result = await task.value
+        #expect(result == nil)
+    }
+
+    @Test @MainActor func nilTokenCancelsInFlightResolution() async {
+        PlexampStubURLProtocol.reset { _ in
+            PlexampStubURLProtocol.Reply(data: metadataXML, delay: 0.15)
+        }
+        let source = makeSource()
+        let task = Task { await source.streamURL(timeline: timeline, token: "TOKEN_NIL_INFLIGHT") }
+        await waitForRequestCount(1)
+        let cleared = await source.streamURL(timeline: timeline, token: nil)
+        #expect(cleared == nil)
+        let result = await task.value
+        #expect(result == nil)
+    }
+
+    @Test @MainActor func tokenChangeUnregistersPreviousHandle() async {
+        PlexampStubURLProtocol.reset { _ in
+            PlexampStubURLProtocol.Reply(data: metadataXML)
+        }
+        let source = makeSource()
+        let old = await source.streamURL(timeline: timeline, token: "TOKEN_OLD")
+        #expect(old != nil)
+        let new = await source.streamURL(timeline: timeline, token: "TOKEN_NEW")
+        #expect(new != nil)
+        #expect(new != old)
+        #expect(WaveformStreamRegistry.shared.resolve(old!) == nil)
+        #expect(WaveformStreamRegistry.shared.resolve(new!)?.absoluteString.contains("X-Plex-Token=TOKEN_NEW") == true)
+    }
+
     @Test @MainActor func fetchQueueMarksRowsFromFetchedTimeline() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
