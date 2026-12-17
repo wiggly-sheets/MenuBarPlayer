@@ -101,6 +101,15 @@ struct SettingsView: View {
                     .disabled(!settings.showTitle)
                 Toggle("Transport controls", isOn: $settings.showControls)
             }
+            Section("Hover tooltip") {
+                Toggle("Show tooltip on hover", isOn: $settings.showHoverTooltip)
+                Toggle("Song title", isOn: $settings.hoverShowSongTitle)
+                    .disabled(!settings.showHoverTooltip)
+                Toggle("Album", isOn: $settings.hoverShowAlbum)
+                    .disabled(!settings.showHoverTooltip)
+                Toggle("Artist", isOn: $settings.hoverShowArtist)
+                    .disabled(!settings.showHoverTooltip)
+            }
             Section("Title") {
                 Toggle("Scroll long titles", isOn: $settings.marquee)
                     .disabled(!settings.showTitle)

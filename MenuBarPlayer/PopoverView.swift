@@ -19,8 +19,13 @@ func formatTime(_ interval: TimeInterval?) -> String {
     return String(format: "%d:%02d", minutes, seconds)
 }
 
+private struct NativePopUpItem: Equatable {
+    let title: String
+    let symbol: String?
+}
+
 private struct NativePopUpButton: NSViewRepresentable {
-    let titles: [String]
+    let items: [NativePopUpItem]
     let selectedIndex: Int
     let onSelect: (Int) -> Void
 
@@ -30,8 +35,12 @@ private struct NativePopUpButton: NSViewRepresentable {
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
         button.controlSize = .small
         button.font = .systemFont(ofSize: 12, weight: .medium)
+        button.imagePosition = .imageLeading
         button.cell?.wraps = false
+        button.cell?.lineBreakMode = .byTruncatingTail
         button.cell?.truncatesLastVisibleLine = true
+        button.wantsLayer = true
+        button.layer?.masksToBounds = true
         button.target = context.coordinator
         button.action = #selector(CoordinatorBox.select(_:))
         return button
@@ -39,9 +48,19 @@ private struct NativePopUpButton: NSViewRepresentable {
 
     func updateNSView(_ button: NSPopUpButton, context: Context) {
         context.coordinator.onSelect = onSelect
-        if button.itemTitles != titles {
+        let signature = items.map { $0.title + "|" + ($0.symbol ?? "") }.joined(separator: "||")
+        if context.coordinator.signature != signature {
+            context.coordinator.signature = signature
             button.removeAllItems()
-            button.addItems(withTitles: titles)
+            for item in items {
+                let menuItem = NSMenuItem(title: item.title, action: nil, keyEquivalent: "")
+                if let symbol = item.symbol, let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+                    image.isTemplate = true
+                    image.size = NSSize(width: 14, height: 14)
+                    menuItem.image = image
+                }
+                button.menu?.addItem(menuItem)
+            }
         }
         let clamped = min(max(selectedIndex, 0), max(button.numberOfItems - 1, 0))
         if button.indexOfSelectedItem != clamped {
@@ -49,14 +68,18 @@ private struct NativePopUpButton: NSViewRepresentable {
         }
     }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? nsView.fittingSize.width, height: proposal.height ?? 22)
+    }
+
     final class CoordinatorBox: NSObject {
         var onSelect: (Int) -> Void
+        var signature = ""
         init(onSelect: @escaping (Int) -> Void) { self.onSelect = onSelect }
         @objc func select(_ sender: NSPopUpButton) { onSelect(sender.indexOfSelectedItem) }
     }
 }
 
-/// The popover: artwork, title, visualizer, seek bar and transport controls.
 struct PopoverView: View {
     @EnvironmentObject private var coordinator: Coordinator
     @EnvironmentObject private var settings: AppSettings
@@ -131,49 +154,59 @@ struct PopoverView: View {
                 emptyView
             }
 
-            Divider()
-                .padding(.top, 14)
-                .padding(.bottom, 2)
+            Color.clear.frame(height: 12)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 NativePopUpButton(
-                    titles: sourceTitles,
+                    items: sourceItems,
                     selectedIndex: sourceSelection,
                     onSelect: selectSource
                 )
-                .frame(width: 108, height: 22)
+                .frame(width: 104, height: 22)
                 .help("Switch audio source")
                 if !outputDevices.isEmpty {
                     Divider()
                         .frame(height: 16)
                     NativePopUpButton(
-                        titles: outputDevices.map(\.name),
+                        items: outputItems,
                         selectedIndex: outputSelection,
                         onSelect: selectOutput
                     )
-                    .frame(width: 104, height: 22)
+                    .frame(width: 108, height: 22)
                     .help(currentOutput?.name ?? "Switch output device")
                 }
-                Spacer()
-                Button { onOpenSettings?() } label: {
-                    Image(systemName: "gearshape.fill").font(.system(size: 13))
-                        .frame(width: 28, height: 28)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(gearHovered ? 0.1 : 0)))
-                        .onHover { gearHovered = $0 }
+                Spacer(minLength: 4)
+                HStack(spacing: 2) {
+                    Button { onOpenSettings?() } label: {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(gearHovered ? Color.primary : Color.secondary)
+                            .frame(width: 26, height: 26)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(gearHovered ? Color.primary.opacity(0.1) : Color.clear))
+                            .contentShape(Rectangle())
+                            .onHover { gearHovered = $0 }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Settings")
+                    .background(popFrameReader("popGear"))
+                    Button { onQuit?() } label: {
+                        Image(systemName: "power")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(powerHovered ? Color.primary : Color.secondary)
+                            .frame(width: 26, height: 26)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(powerHovered ? Color.primary.opacity(0.1) : Color.clear))
+                            .contentShape(Rectangle())
+                            .onHover { powerHovered = $0 }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Quit MenuBarPlayer")
+                    .background(popFrameReader("popPower"))
                 }
-                .buttonStyle(.plain)
-                .help("Settings")
-                .background(popFrameReader("popGear"))
-                Button { onQuit?() } label: {
-                    Image(systemName: "power").font(.system(size: 13))
-                        .frame(width: 28, height: 28)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(powerHovered ? 0.1 : 0)))
-                        .onHover { powerHovered = $0 }
-                }
-                .buttonStyle(.plain)
-                .help("Quit MenuBarPlayer")
-                .background(popFrameReader("popPower"))
             }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
         }
         .padding(.horizontal, 24)
         .padding(.top, 20)
@@ -207,10 +240,15 @@ struct PopoverView: View {
                             dragState.settledVolume = nil
                             volume = current
                         }
-                    } else if Date() > dragState.volumeHoldUntil || abs(current - (volume ?? current)) <= 0.02 {
+                    } else {
                         volume = current
                     }
                 }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        .task {
+            while !Task.isCancelled {
                 outputDevices = AudioOutputDevices.outputs()
                 currentOutputID = AudioOutputDevices.currentID
                 volumeResolved = true
@@ -256,15 +294,22 @@ struct PopoverView: View {
                         volumeDragging = editing
                         if !editing, let level = volume {
                             dragState.settledVolume = level
-                            dragState.volumeHoldUntil = Date().addingTimeInterval(3)
+                            dragState.volumeHoldUntil = Date().addingTimeInterval(0.5)
                             SystemVolume.set(level)
                         }
                     }
                     .background(popFrameReader("popVolume"))
-            .tint(settings.accentColor)
-                    Image(systemName: "speaker.wave.3.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    .tint(settings.accentColor)
+                    Button { } label: {
+                        Image(systemName: "speaker.wave.3.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 16, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Max volume")
+                    .accessibilityLabel("Max volume")
+                    .background(popFrameReader("popMax"))
                 }
             } else if !volumeResolved {
                 Color.clear.frame(height: 22)
@@ -278,8 +323,12 @@ struct PopoverView: View {
         SourceID.allCases.filter { coordinator.isAttached($0) }
     }
 
-    private var sourceTitles: [String] {
-        ["Auto (priority)"] + attachedSources.map(\.displayName)
+    private var sourceItems: [NativePopUpItem] {
+        [NativePopUpItem(title: "Auto (priority)", symbol: "arrow.triangle.2.circlepath")]
+            + attachedSources.map { NativePopUpItem(title: $0.displayName, symbol: $0.symbolName) }
+    }
+    private var outputItems: [NativePopUpItem] {
+        outputDevices.map { NativePopUpItem(title: $0.name, symbol: $0.symbol) }
     }
 
     private var sourceSelection: Int {

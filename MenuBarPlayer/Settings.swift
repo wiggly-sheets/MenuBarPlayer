@@ -15,6 +15,10 @@ final class AppSettings: ObservableObject {
         static let marquee = "marquee"
         static let showControls = "showControls"
         static let showVisualizer = "showVisualizer"
+        static let showHoverTooltip = "showHoverTooltip"
+        static let hoverShowSongTitle = "hoverShowSongTitle"
+        static let hoverShowAlbum = "hoverShowAlbum"
+        static let hoverShowArtist = "hoverShowArtist"
     static let menuBarVisualizer = "menuBarVisualizer"
     static let popoverVisualizer = "popoverVisualizer"
     static let popoverMarquee = "popoverMarquee"
@@ -106,6 +110,10 @@ final class AppSettings: ObservableObject {
     @Published var showSongTitle: Bool { didSet { defaults.set(showSongTitle, forKey: Key.showSongTitle) } }
     @Published var showArtist: Bool { didSet { defaults.set(showArtist, forKey: Key.showArtist) } }
     @Published var showAlbum: Bool { didSet { defaults.set(showAlbum, forKey: Key.showAlbum) } }
+    @Published var showHoverTooltip: Bool { didSet { defaults.set(showHoverTooltip, forKey: Key.showHoverTooltip) } }
+    @Published var hoverShowSongTitle: Bool { didSet { defaults.set(hoverShowSongTitle, forKey: Key.hoverShowSongTitle) } }
+    @Published var hoverShowAlbum: Bool { didSet { defaults.set(hoverShowAlbum, forKey: Key.hoverShowAlbum) } }
+    @Published var hoverShowArtist: Bool { didSet { defaults.set(hoverShowArtist, forKey: Key.hoverShowArtist) } }
     @Published var marquee: Bool { didSet { defaults.set(marquee, forKey: Key.marquee) } }
     @Published var showControls: Bool { didSet { defaults.set(showControls, forKey: Key.showControls) } }
     @Published var showVisualizer: Bool { didSet { defaults.set(showVisualizer, forKey: Key.showVisualizer) } }
@@ -302,6 +310,10 @@ final class AppSettings: ObservableObject {
             Key.showSongTitle: true,
             Key.showArtist: true,
             Key.showAlbum: false,
+            Key.showHoverTooltip: true,
+            Key.hoverShowSongTitle: true,
+            Key.hoverShowAlbum: true,
+            Key.hoverShowArtist: true,
             Key.marquee: false,
             Key.showControls: false,
             Key.popoverMarquee: false,
@@ -374,6 +386,10 @@ final class AppSettings: ObservableObject {
             showArtist = defaults.bool(forKey: Key.showArtist)
         }
         showAlbum = defaults.bool(forKey: Key.showAlbum)
+        showHoverTooltip = defaults.bool(forKey: Key.showHoverTooltip)
+        hoverShowSongTitle = defaults.bool(forKey: Key.hoverShowSongTitle)
+        hoverShowAlbum = defaults.bool(forKey: Key.hoverShowAlbum)
+        hoverShowArtist = defaults.bool(forKey: Key.hoverShowArtist)
         marquee = defaults.bool(forKey: Key.marquee)
         showControls = defaults.bool(forKey: Key.showControls)
         showVisualizer = defaults.bool(forKey: Key.showVisualizer)

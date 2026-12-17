@@ -163,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.settings.popoverQueuePage = false
                 self?.popover?.contentViewController = nil
                 self?.updateSpectrumGate()
+                self?.updateHoverToolTip()
             }
         }
         reconcileSources()
@@ -173,6 +174,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
+            if event.keyCode == 53, self.popover?.isShown == true {
+                self.popover?.performClose(nil)
+                return nil
+            }
             if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
                 if event.charactersIgnoringModifiers == "," {
                     Task { @MainActor in self.openSettings() }
@@ -368,6 +373,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         refreshWidth()
         hideHoverPanel()
+        hoverText = ""
         NSApp.activate(ignoringOtherApps: true)
         if statusItem.isVisible, let button = statusItem.button {
             hideAnchorWindow()
@@ -381,6 +387,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         installOutsideClickMonitors()
         updateSpectrumGate()
+        updateHoverToolTip()
         // The popover window only exists after show; taking key focus on
         // the next runloop turn stops the first click being spent on
         // activating the window instead of reaching the controls.
@@ -711,6 +718,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             toggleMute()
             return
         }
+        if frames["popMax"]?.contains(p) == true {
+            maximizeVolume()
+            return
+        }
         if let frame = frames["popVolume"], frame.contains(p) {
             activePopoverDrag = .volume(frame)
             let fraction = sliderFraction(p, frame: frame)
@@ -746,8 +757,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let p = NSPoint(x: point.x, y: (popoverFrames["popRootFrame"]?.height ?? height) - point.y)
             let fraction = sliderFraction(p, frame: frame)
             dragState.settledVolume = fraction
-            dragState.volumeHoldUntil = Date().addingTimeInterval(3)
+            dragState.volumeHoldUntil = Date().addingTimeInterval(0.5)
             SystemVolume.set(fraction)
+            dragState.volume = nil
         }
         if case .seek = activePopoverDrag, let seek = pendingSeek {
             coordinator.send(.seek(seek))
@@ -756,7 +768,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         activePopoverDrag = nil
         pendingSeek = nil
-        dragState.volume = nil
         dragState.seek = nil
     }
 
@@ -1042,7 +1053,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func getPopover() -> NSPopover {
         if let popover { return popover }
         let popover = NSPopover()
-        popover.behavior = .transient
+        // Outside clicks are handled by the mouse monitors; .transient would
+        // close on the status-item mouse-down and the click would reopen it.
+        popover.behavior = .applicationDefined
         popover.animates = true
         popover.contentViewController = NSViewController()
         popover.contentSize = NSSize(width: 360, height: 420)
@@ -1072,12 +1085,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .filter { !$0.isEmpty }
             .joined(separator: " — ")
         button.setAccessibilityLabel(axText.isEmpty ? "MenuBarPlayer" : axText)
-        guard !settings.showTitle, let track = coordinator.state.track else {
+        guard popover?.isShown != true, settings.showHoverTooltip, let track = coordinator.state.track else {
             hoverText = ""
             hideHoverPanel()
             return
         }
-        hoverText = [track.title, track.album, track.artist]
+        var parts: [String] = []
+        if settings.hoverShowSongTitle { parts.append(track.title) }
+        if settings.hoverShowAlbum { parts.append(track.album) }
+        if settings.hoverShowArtist { parts.append(track.artist) }
+        hoverText = parts
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
             .joined(separator: " — ")
@@ -1085,7 +1102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func scheduleHoverPanel() {
-        guard !hoverText.isEmpty, !settings.showTitle else { return }
+        guard !hoverText.isEmpty, settings.showHoverTooltip, popover?.isShown != true else { return }
         hoverShowWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.showHoverPanel() }
         hoverShowWork = work
@@ -1093,15 +1110,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func toggleMute() {
-        if let current = SystemVolume.current, current > 0.001 {
-            dragState.preMute = current
+        let displayed = dragState.settledVolume ?? dragState.volume ?? SystemVolume.current ?? 0
+        if displayed > 0.001 {
+            dragState.preMute = displayed
             SystemVolume.set(0)
-            dragState.volume = 0
+            dragState.settledVolume = 0
         } else {
             let restored = dragState.preMute ?? 0.5
             SystemVolume.set(restored)
-            dragState.volume = restored
+            dragState.settledVolume = restored
         }
+        dragState.volume = nil
+        dragState.volumeHoldUntil = Date().addingTimeInterval(0.5)
+    }
+
+    private func maximizeVolume() {
+        SystemVolume.set(1)
+        dragState.volume = nil
+        dragState.settledVolume = 1
+        dragState.volumeHoldUntil = Date().addingTimeInterval(0.5)
     }
 
     private func hideHoverPanel() {
@@ -1112,7 +1139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showHoverPanel() {
         guard let button = statusItem.button, let window = button.window,
-              !hoverText.isEmpty,
+              !hoverText.isEmpty, popover?.isShown != true,
               let screen = window.screen ?? NSScreen.main else { return }
         let panel = hoverPanelWindow()
         hoverLabel?.stringValue = hoverText
