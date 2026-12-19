@@ -396,198 +396,191 @@ struct SettingsView: View {
             .opacity(settings.sourcePriorityEnabled ? 1 : 0.45)
             .disabled(!settings.sourcePriorityEnabled)
             }
-            Section(header: Text("Now Playing")) {
-            Toggle("Now Playing", isOn: $settings.mediaRemoteEnabled)
-            sourceError(.mediaRemote)
-            }
-            Section(header: Text("Spotify")) {
-            HStack {
-                Text("Spotify")
-                if !AppleScriptSource.isSpotifyLocated {
-                    Button("Choose location…") {
-                        AppleScriptSource.chooseSpotifyApp { path in
-                            if let path { settings.spotifyAppPath = path }
+            SourceSection(title: "Now Playing", isOn: $settings.mediaRemoteEnabled, error: coordinator.sourceErrors[.mediaRemote])
+            SourceSection(
+                title: "Spotify",
+                isOn: $settings.spotifyEnabled,
+                toggleAccessory: AnyView(Group {
+                    if !AppleScriptSource.isSpotifyLocated {
+                        Button("Choose location…") {
+                            AppleScriptSource.chooseSpotifyApp { path in
+                                if let path { settings.spotifyAppPath = path }
+                            }
                         }
+                        .help("Spotify was not found automatically. Choose Spotify.app to connect it.")
                     }
-                    .help("Spotify was not found automatically. Choose Spotify.app to connect it.")
+                }),
+                error: coordinator.sourceErrors[.spotify]
+            )
+            SourceSection(title: "Apple Music", isOn: $settings.musicEnabled, error: coordinator.sourceErrors[.appleMusic])
+            SourceSection(
+                title: "MPD",
+                isOn: $settings.mpdEnabled,
+                help: "Host and port are edited below when enabled.",
+                rows: [
+                    [
+                        .text("Host", $settings.mpdHost, width: 160),
+                        .port("Port", $settings.mpdPort, grouping: true, width: 70),
+                    ],
+                    [
+                        .secure("Password (blank for none)", $mpdPasswordDraft, help: "Stored in Keychain. Leave blank and save to remove. Applies on next reconnect.", save: { _ = MPDKeychain.save(mpdPasswordDraft) }),
+                    ],
+                ],
+                error: coordinator.sourceErrors[.mpd],
+                extra: Group {
+                    if mpdConfigProblem {
+                        Label(mpdConfigProblemText, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                    }
                 }
-                Spacer()
-                Toggle("", isOn: $settings.spotifyEnabled)
-                    .labelsHidden()
-                    .accessibilityLabel("Spotify")
-            }
-            sourceError(.spotify)
-            }
-            Section(header: Text("Apple Music")) {
-            Toggle("Apple Music", isOn: $settings.musicEnabled)
-            sourceError(.appleMusic)
-            }
-            Section(header: Text("MPD")) {
-            Toggle("MPD", isOn: $settings.mpdEnabled)
-                .help("Host and port are edited below when enabled.")
-            if settings.mpdEnabled {
-                HStack {
-                    TextField("Host", text: $settings.mpdHost)
-                        .frame(width: 160)
-                    TextField("Port", value: $settings.mpdPort, format: .number.grouping(.never))
-                        .frame(width: 70)
+            )
+            SourceSection(
+                title: "mpv",
+                isOn: $settings.mpvEnabled,
+                help: "Connect to a running mpv over its IPC socket. Start mpv with --input-ipc-server=<path>.",
+                rows: [
+                    [.text("Socket path", $settings.mpvSocketPath)],
+                ],
+                error: coordinator.sourceErrors[.mpv]
+            )
+            SourceSection(
+                title: "VLC",
+                isOn: $settings.vlcEnabled,
+                help: "Connect to VLC over its HTTP web interface. Enable the web interface in VLC and set its password here.",
+                rows: [
+                    [
+                        .text("Host", $settings.vlcHost, width: 160),
+                        .port("Port", $settings.vlcPort, grouping: true, width: 70),
+                    ],
+                    [
+                        .secure("Password (blank for none)", $vlcPasswordDraft, help: "Stored in Keychain. Leave blank and save to remove.", save: { _ = VLCKeychain.save(vlcPasswordDraft) }),
+                    ],
+                ],
+                error: coordinator.sourceErrors[.vlc]
+            )
+            SourceSection(
+                title: "Jellyfin",
+                isOn: $settings.jellyfinEnabled,
+                help: "Connect to a Jellyfin server. Create an access token in Jellyfin and paste it here.",
+                rows: [
+                    [.text("Server URL", $settings.jellyfinBaseURL)],
+                    [
+                        .secure("Access token", $jellyfinTokenDraft, help: "Stored in Keychain. Leave blank and save to remove.", save: { _ = JellyfinKeychain.save(jellyfinTokenDraft) }),
+                    ],
+                ],
+                error: coordinator.sourceErrors[.jellyfin]
+            )
+            SourceSection(
+                title: "Plexamp",
+                isOn: $settings.plexampEnabled,
+                help: "Talk to the running Plexamp app on this Mac (127.0.0.1:32500). Queue details are read from its local PlayQueue file.",
+                rows: [
+                    [
+                        .secure("Plex token (cover art)", $plexampTokenDraft, help: "Stored in Keychain. Your Plex server token, needed to fetch cover art. Leave blank and save to remove.", save: { _ = PlexampKeychain.save(plexampTokenDraft) }),
+                    ],
+                ],
+                error: coordinator.sourceErrors[.plexamp]
+            )
+            SourceSection(
+                title: "IINA",
+                isOn: $settings.iinaEnabled,
+                help: "Talk to IINA over the mpv IPC socket. In IINA, open Preferences > Advanced and add the mpv option --input-ipc-server with the socket path below.",
+                rows: [
+                    [.text("Socket path", $settings.iinaSocketPath)],
+                ],
+                error: coordinator.sourceErrors[.iina]
+            )
+            SourceSection(
+                title: "Swinsian",
+                isOn: $settings.swinsianEnabled,
+                help: "Control Swinsian over AppleScript, including its playback queue (display-only).",
+                error: coordinator.sourceErrors[.swinsian]
+            )
+            SourceSection(
+                title: "Kodi",
+                isOn: $settings.kodiEnabled,
+                help: "Control Kodi over its JSON-RPC HTTP interface. Enable remote control over HTTP in Kodi settings; set a username/password there if required.",
+                rows: [
+                    [
+                        .text("Host", $settings.kodiHost, width: 160),
+                        .port("Port", $settings.kodiPort, width: 70),
+                        .text("Username", $settings.kodiUsername, width: 110),
+                    ],
+                    [
+                        .secure("Password (blank for none)", $kodiPasswordDraft, help: "Stored in Keychain. Leave blank and save to remove.", save: { _ = KodiKeychain.save(kodiPasswordDraft) }),
+                    ],
+                ],
+                error: coordinator.sourceErrors[.kodi]
+            )
+            SourceSection(
+                title: "JRiver",
+                isOn: $settings.jriverEnabled,
+                help: "Control JRiver Media Center over its web interface (MCWS). Enable Media Network in JRiver; credentials are only needed if you set them there.",
+                rows: [
+                    [
+                        .text("Host", $settings.jriverHost, width: 160),
+                        .port("Port", $settings.jriverPort, width: 70),
+                        .text("Username", $settings.jriverUsername, width: 110),
+                    ],
+                    [
+                        .secure("Password (blank for none)", $jriverPasswordDraft, help: "Stored in Keychain. Leave blank and save to remove.", save: { _ = JRiverKeychain.save(jriverPasswordDraft) }),
+                    ],
+                ],
+                error: coordinator.sourceErrors[.jriver]
+            )
+            SourceSection(
+                title: "Beefweb",
+                toggleLabel: "Beefweb (foobar2000/DeaDBeeF)",
+                isOn: $settings.foobarEnabled,
+                help: "Control foobar2000 or DeaDBeeF over the Beefweb plugin's HTTP API. Install Beefweb in your player, or use the button below to install the bundled foobar2000 build (built from upstream master; restart foobar2000 after installing).",
+                rows: [
+                    [
+                        .text("Host", $settings.foobarHost, width: 160),
+                        .port("Port", $settings.foobarPort, width: 70),
+                    ],
+                ],
+                error: coordinator.sourceErrors[.foobar],
+                extra: Group {
+                    Button("Install Beefweb into foobar2000") {
+                        beefwebInstallMessage = FoobarSource.installBundledComponent() ?? "Installed. Restart foobar2000 to load Beefweb."
+                    }
+                    if let beefwebInstallMessage {
+                        Text(beefwebInstallMessage).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                HStack {
-                    SecureField("Password (blank for none)", text: $mpdPasswordDraft)
-                    Button("Save") { _ = MPDKeychain.save(mpdPasswordDraft) }
-                        .help("Stored in Keychain. Leave blank and save to remove. Applies on next reconnect.")
-                }
-                if mpdConfigProblem {
-                    Label(mpdConfigProblemText, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                }
-            }
-            sourceError(.mpd)
-            }
-            Section(header: Text("mpv")) {
-            Toggle("mpv", isOn: $settings.mpvEnabled)
-                .help("Connect to a running mpv over its IPC socket. Start mpv with --input-ipc-server=<path>.")
-            if settings.mpvEnabled {
-                TextField("Socket path", text: $settings.mpvSocketPath)
-            }
-            sourceError(.mpv)
-            }
-            Section(header: Text("VLC")) {
-            Toggle("VLC", isOn: $settings.vlcEnabled)
-                .help("Connect to VLC over its HTTP web interface. Enable the web interface in VLC and set its password here.")
-            if settings.vlcEnabled {
-                HStack {
-                    TextField("Host", text: $settings.vlcHost)
-                        .frame(width: 160)
-                    TextField("Port", value: $settings.vlcPort, format: .number.grouping(.never))
-                        .frame(width: 70)
-                }
-                HStack {
-                    SecureField("Password (blank for none)", text: $vlcPasswordDraft)
-                    Button("Save") { _ = VLCKeychain.save(vlcPasswordDraft) }
-                        .help("Stored in Keychain. Leave blank and save to remove.")
-                }
-            }
-            sourceError(.vlc)
-            }
-            Section(header: Text("Jellyfin")) {
-            Toggle("Jellyfin", isOn: $settings.jellyfinEnabled)
-                .help("Connect to a Jellyfin server. Create an access token in Jellyfin and paste it here.")
-            if settings.jellyfinEnabled {
-                TextField("Server URL", text: $settings.jellyfinBaseURL)
-                HStack {
-                    SecureField("Access token", text: $jellyfinTokenDraft)
-                    Button("Save") { _ = JellyfinKeychain.save(jellyfinTokenDraft) }
-                        .help("Stored in Keychain. Leave blank and save to remove.")
-                }
-            }
-            sourceError(.jellyfin)
-            }
-            Section(header: Text("Plexamp")) {
-            Toggle("Plexamp", isOn: $settings.plexampEnabled)
-                .help("Talk to the running Plexamp app on this Mac (127.0.0.1:32500). Queue details are read from its local PlayQueue file.")
-            if settings.plexampEnabled {
-                HStack {
-                    SecureField("Plex token (cover art)", text: $plexampTokenDraft)
-                    Button("Save") { _ = PlexampKeychain.save(plexampTokenDraft) }
-                        .help("Stored in Keychain. Your Plex server token, needed to fetch cover art. Leave blank and save to remove.")
-                }
-            }
-            sourceError(.plexamp)
-            }
-            Section(header: Text("IINA")) {
-            Toggle("IINA", isOn: $settings.iinaEnabled)
-                .help("Talk to IINA over the mpv IPC socket. In IINA, open Preferences > Advanced and add the mpv option --input-ipc-server with the socket path below.")
-            if settings.iinaEnabled {
-                TextField("Socket path", text: $settings.iinaSocketPath)
-            }
-            sourceError(.iina)
-            }
-            Section(header: Text("Swinsian")) {
-            Toggle("Swinsian", isOn: $settings.swinsianEnabled)
-                .help("Control Swinsian over AppleScript, including its playback queue (display-only).")
-            sourceError(.swinsian)
-            }
-            Section(header: Text("Kodi")) {
-            Toggle("Kodi", isOn: $settings.kodiEnabled)
-                .help("Control Kodi over its JSON-RPC HTTP interface. Enable remote control over HTTP in Kodi settings; set a username/password there if required.")
-            if settings.kodiEnabled {
-                HStack {
-                    TextField("Host", text: $settings.kodiHost).frame(width: 160)
-                    TextField("Port", value: $settings.kodiPort, format: .number).frame(width: 70)
-                    TextField("Username", text: $settings.kodiUsername).frame(width: 110)
-                }
-                HStack {
-                    SecureField("Password (blank for none)", text: $kodiPasswordDraft)
-                    Button("Save") { _ = KodiKeychain.save(kodiPasswordDraft) }
-                        .help("Stored in Keychain. Leave blank and save to remove.")
-                }
-            }
-            sourceError(.kodi)
-            }
-            Section(header: Text("JRiver")) {
-            Toggle("JRiver", isOn: $settings.jriverEnabled)
-                .help("Control JRiver Media Center over its web interface (MCWS). Enable Media Network in JRiver; credentials are only needed if you set them there.")
-            if settings.jriverEnabled {
-                HStack {
-                    TextField("Host", text: $settings.jriverHost).frame(width: 160)
-                    TextField("Port", value: $settings.jriverPort, format: .number).frame(width: 70)
-                    TextField("Username", text: $settings.jriverUsername).frame(width: 110)
-                }
-                HStack {
-                    SecureField("Password (blank for none)", text: $jriverPasswordDraft)
-                    Button("Save") { _ = JRiverKeychain.save(jriverPasswordDraft) }
-                        .help("Stored in Keychain. Leave blank and save to remove.")
-                }
-            }
-            sourceError(.jriver)
-            }
-            Section(header: Text("Beefweb")) {
-            Toggle("Beefweb (foobar2000/DeaDBeeF)", isOn: $settings.foobarEnabled)
-                .help("Control foobar2000 or DeaDBeeF over the Beefweb plugin's HTTP API. Install Beefweb in your player, or use the button below to install the bundled foobar2000 build (built from upstream master; restart foobar2000 after installing).")
-            if settings.foobarEnabled {
-                HStack {
-                    TextField("Host", text: $settings.foobarHost).frame(width: 160)
-                    TextField("Port", value: $settings.foobarPort, format: .number).frame(width: 70)
-                }
-                Button("Install Beefweb into foobar2000") {
-                    beefwebInstallMessage = FoobarSource.installBundledComponent() ?? "Installed. Restart foobar2000 to load Beefweb."
-                }
-                if let beefwebInstallMessage {
-                    Text(beefwebInstallMessage).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            sourceError(.foobar)
-            }
-            Section(header: Text("Lyrion")) {
-            Toggle("Lyrion", isOn: $settings.lyrionEnabled)
-                .help("Control players on a Lyrion Media Server (formerly Logitech Media Server) over its JSON-RPC API.")
-            if settings.lyrionEnabled {
-                HStack {
-                    TextField("Host", text: $settings.lyrionHost).frame(width: 160)
-                    TextField("Port", value: $settings.lyrionPort, format: .number).frame(width: 70)
-                }
-            }
-            sourceError(.lyrion)
-            }
-            Section(header: Text("Emby")) {
-            Toggle("Emby", isOn: $settings.embyEnabled)
-                .help("Control playback on Emby clients over the Emby server API. Paste an API key from Dashboard > Advanced > Security.")
-            if settings.embyEnabled {
-                TextField("Server URL", text: $settings.embyBaseURL)
-                    .help("Enter the full Emby server URL, for example http://host:8096 (the default port gets /emby added) or the full path shown behind your reverse proxy.")
-                Text("API URL: \(EmbySource.normalizedBaseURL(settings.embyBaseURL))")
+            )
+            SourceSection(
+                title: "Lyrion",
+                isOn: $settings.lyrionEnabled,
+                help: "Control players on a Lyrion Media Server (formerly Logitech Media Server) over its JSON-RPC API.",
+                rows: [
+                    [
+                        .text("Host", $settings.lyrionHost, width: 160),
+                        .port("Port", $settings.lyrionPort, width: 70),
+                    ],
+                ],
+                error: coordinator.sourceErrors[.lyrion]
+            )
+            SourceSection(
+                title: "Emby",
+                isOn: $settings.embyEnabled,
+                help: "Control playback on Emby clients over the Emby server API. Paste an API key from Dashboard > Advanced > Security.",
+                rows: [
+                    [
+                        .text("Server URL", $settings.embyBaseURL, help: "Enter the full Emby server URL, for example http://host:8096 (the default port gets /emby added) or the full path shown behind your reverse proxy."),
+                    ],
+                    [
+                        .secure("API key", $embyTokenDraft, save: { _ = EmbyKeychain.save(embyTokenDraft) }),
+                    ],
+                ],
+                error: coordinator.sourceErrors[.emby],
+                extra: Text("API URL: \(EmbySource.normalizedBaseURL(settings.embyBaseURL))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                HStack {
-                    SecureField("API key", text: $embyTokenDraft)
-                    Button("Save") { _ = EmbyKeychain.save(embyTokenDraft) }
-                }
-            }
-            sourceError(.emby)
-            }
+                    .textSelection(.enabled),
+                extraAfterRow: 1
+            )
             Section(header: Text("Diagnostics")) {
             Button("Copy diagnostics") { copyDiagnostics() }
                 .help("Copies app version, source states and toggles — paste into a bug report.")
@@ -704,16 +697,6 @@ struct SettingsView: View {
         NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
     }
 
-    @ViewBuilder
-    private func sourceError(_ id: SourceID) -> some View {
-        if let message = coordinator.sourceErrors[id] {
-            Label(message, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
     private var mpdConfigProblem: Bool {
         settings.mpdHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !(1...65535).contains(settings.mpdPort)
@@ -724,5 +707,128 @@ struct SettingsView: View {
             return "Host is empty: the MPD source stays idle until a host is set."
         }
         return "Port must be between 1 and 65535."
+    }
+}
+
+private enum SourceField {
+    case text(_ label: String, _ binding: Binding<String>, width: CGFloat? = nil, help: String? = nil)
+    case port(_ label: String, _ binding: Binding<Int>, grouping: Bool = false, width: CGFloat)
+    case secure(_ label: String, _ binding: Binding<String>, help: String? = nil, save: () -> Void)
+}
+
+private struct SourceSection<Extra: View>: View {
+    let title: String
+    var toggleLabel: String? = nil
+    let isOn: Binding<Bool>
+    var help: String? = nil
+    var toggleAccessory: AnyView? = nil
+    var rows: [[SourceField]] = []
+    var error: String? = nil
+    let extra: Extra
+    var extraAfterRow: Int? = nil
+
+    var body: some View {
+        Section(header: Text(title)) {
+            if let toggleAccessory {
+                HStack {
+                    Text(toggleLabel ?? title)
+                    toggleAccessory
+                    Spacer()
+                    Toggle("", isOn: isOn)
+                        .labelsHidden()
+                        .accessibilityLabel(toggleLabel ?? title)
+                }
+            } else {
+                Toggle(toggleLabel ?? title, isOn: isOn)
+                    .helpIfPresent(help)
+            }
+            if isOn.wrappedValue {
+                let cut = extraAfterRow ?? rows.count
+                ForEach(Array(rows.prefix(cut).enumerated()), id: \.offset) { _, row in
+                    rowView(row)
+                }
+                extra
+                ForEach(Array(rows.dropFirst(cut).enumerated()), id: \.offset) { _, row in
+                    rowView(row)
+                }
+            }
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rowView(_ row: [SourceField]) -> some View {
+        if row.count == 1 {
+            fieldView(row[0])
+        } else {
+            HStack {
+                ForEach(Array(row.enumerated()), id: \.offset) { _, field in
+                    fieldView(field)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func fieldView(_ field: SourceField) -> some View {
+        switch field {
+        case .text(let label, let binding, let width, let help):
+            TextField(label, text: binding)
+                .widthIfPresent(width)
+                .helpIfPresent(help)
+        case .port(let label, let binding, let grouping, let width):
+            if grouping {
+                TextField(label, value: binding, format: .number.grouping(.never))
+                    .frame(width: width)
+            } else {
+                TextField(label, value: binding, format: .number)
+                    .frame(width: width)
+            }
+        case .secure(let label, let binding, let help, let save):
+            HStack {
+                SecureField(label, text: binding)
+                Button("Save") { save() }
+                    .helpIfPresent(help)
+            }
+        }
+    }
+}
+
+private extension SourceSection where Extra == EmptyView {
+    init(
+        title: String,
+        toggleLabel: String? = nil,
+        isOn: Binding<Bool>,
+        help: String? = nil,
+        toggleAccessory: AnyView? = nil,
+        rows: [[SourceField]] = [],
+        error: String? = nil
+    ) {
+        self.init(title: title, toggleLabel: toggleLabel, isOn: isOn, help: help, toggleAccessory: toggleAccessory, rows: rows, error: error, extra: EmptyView())
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func widthIfPresent(_ width: CGFloat?) -> some View {
+        if let width {
+            self.frame(width: width)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func helpIfPresent(_ help: String?) -> some View {
+        if let help {
+            self.help(help)
+        } else {
+            self
+        }
     }
 }

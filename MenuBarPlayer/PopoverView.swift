@@ -90,8 +90,7 @@ struct PopoverView: View {
 
     @State private var artworkImage: NSImage?
     @State private var seekValue: Double?
-    @State private var anchorPos: Double = 0
-    @State private var anchorDate: Date = .now
+    @State private var anchor = PositionAnchor()
     @State private var volumeResolved = false
     @State private var gearHovered = false
     @State private var powerHovered = false
@@ -426,26 +425,6 @@ struct PopoverView: View {
     }
 
 
-    private func isSourceEnabled(_ id: SourceID) -> Bool {
-        switch id {
-        case .mediaRemote: return settings.mediaRemoteEnabled
-        case .spotify: return settings.spotifyEnabled
-        case .appleMusic: return settings.musicEnabled
-        case .mpd: return settings.mpdEnabled
-        case .mpv: return settings.mpvEnabled
-        case .vlc: return settings.vlcEnabled
-        case .jellyfin: return settings.jellyfinEnabled
-        case .plexamp: return settings.plexampEnabled
-        case .iina: return settings.iinaEnabled
-        case .swinsian: return settings.swinsianEnabled
-        case .kodi: return settings.kodiEnabled
-        case .jriver: return settings.jriverEnabled
-        case .foobar: return settings.foobarEnabled
-        case .lyrion: return settings.lyrionEnabled
-        case .emby: return settings.embyEnabled
-        }
-    }
-
     @ViewBuilder
     private var artworkView: some View {
         Group {
@@ -488,15 +467,13 @@ struct PopoverView: View {
     }
 
     private func resetAnchor() {
-        anchorPos = coordinator.state.position
-        anchorDate = Date()
+        anchor = PositionAnchor(position: coordinator.state.position, date: Date())
     }
 
     private func resyncAnchor(to newPos: Double) {
-        let predicted = anchorPos + (coordinator.state.isPlaying ? Date().timeIntervalSince(anchorDate) : 0)
+        let predicted = anchor.predicted(isPlaying: coordinator.state.isPlaying)
         if abs(newPos - predicted) > 1.5 || !coordinator.state.isPlaying {
-            anchorPos = newPos
-            anchorDate = Date()
+            anchor = PositionAnchor(position: newPos, date: Date())
         }
     }
 
@@ -510,7 +487,7 @@ struct PopoverView: View {
                 .background(popFrameReader("popProgress"))
                 .tint(settings.accentColor)
             TimelineView(.periodic(from: Date.now, by: 0.25)) { context in
-                let predicted = anchorPos + (coordinator.state.isPlaying ? context.date.timeIntervalSince(anchorDate) : 0)
+                let predicted = anchor.predicted(isPlaying: coordinator.state.isPlaying, at: context.date)
                 let shown = displayedPosition(predicted: predicted, duration: resolvedDuration)
                 progressTimes(duration: resolvedDuration, shown: shown)
                     .font(.caption2)
@@ -522,8 +499,8 @@ struct PopoverView: View {
     }
 
     private func progressBarTimeline(duration: Double?) -> some View {
-        VisualizerTickView(active: coordinator.state.isPlaying, framesPerSecond: 60) { date in
-            let predicted = anchorPos + (coordinator.state.isPlaying ? date.timeIntervalSince(anchorDate) : 0)
+        VisualizerTickView(active: coordinator.state.isPlaying && duration != nil, framesPerSecond: reduceMotion ? 4 : 60) { date in
+            let predicted = anchor.predicted(isPlaying: coordinator.state.isPlaying, at: date)
             progressBar(duration: duration, shown: displayedPosition(predicted: predicted, duration: duration))
         }
     }
@@ -749,125 +726,85 @@ struct PopoverView: View {
         }
     }
 
-    @ViewBuilder
-    private func controlButton(_ control: TransportControl, playSize: CGFloat, otherFrame: CGFloat, glyph: CGFloat, smallGlyph: CGFloat) -> some View {
+    private struct ControlSpec {
+        var icon: String
+        var size: CGFloat
+        var active = false
+        var tint: Color?
+        var help: String
+        var label: String
+        var value: String?
+        var selected = false
+        var action: () -> Void
+    }
+
+    private func controlSpec(_ control: TransportControl, playSize: CGFloat, glyph: CGFloat, smallGlyph: CGFloat) -> ControlSpec {
         switch control {
         case .previous:
-            Button { triggerControl(.previous) { coordinator.send(.previous) } } label: {
-                styledControlLabel(control, frame: otherFrame) {
-                    Image(systemName: "backward.fill").font(.system(size: glyph))
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(!coordinator.canUse(control))
-            .help("Previous")
-            .accessibilityLabel("Previous track")
-            .background(popFrameReader("ctl-" + control.rawValue))
+            return ControlSpec(icon: "backward.fill", size: glyph, help: "Previous", label: "Previous track") { coordinator.send(.previous) }
         case .playPause:
-            Button { triggerControl(.playPause) { coordinator.send(.playPause) } } label: {
-                styledControlLabel(control, frame: playSize) {
-                    Image(systemName: coordinator.state.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: playSize))
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(!coordinator.canUse(control))
-            .help(coordinator.state.isPlaying ? "Pause" : "Play")
-            .accessibilityLabel(coordinator.state.isPlaying ? "Pause" : "Play")
-            .background(popFrameReader("ctl-" + control.rawValue))
+            return ControlSpec(
+                icon: coordinator.state.isPlaying ? "pause.circle.fill" : "play.circle.fill",
+                size: playSize,
+                help: coordinator.state.isPlaying ? "Pause" : "Play",
+                label: coordinator.state.isPlaying ? "Pause" : "Play"
+            ) { coordinator.send(.playPause) }
         case .next:
-            Button { triggerControl(.next) { coordinator.send(.next) } } label: {
-                styledControlLabel(control, frame: otherFrame) {
-                    Image(systemName: "forward.fill").font(.system(size: glyph))
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(!coordinator.canUse(control))
-            .help("Next")
-            .accessibilityLabel("Next track")
-            .background(popFrameReader("ctl-" + control.rawValue))
+            return ControlSpec(icon: "forward.fill", size: glyph, help: "Next", label: "Next track") { coordinator.send(.next) }
         case .stop:
-            Button { triggerControl(.stop) { coordinator.send(.stop) } } label: {
-                styledControlLabel(control, frame: otherFrame) {
-                    Image(systemName: "stop.fill").font(.system(size: glyph))
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(!coordinator.canUse(control))
-            .help("Stop")
-            .accessibilityLabel("Stop")
-            .background(popFrameReader("ctl-" + control.rawValue))
+            return ControlSpec(icon: "stop.fill", size: glyph, help: "Stop", label: "Stop") { coordinator.send(.stop) }
         case .skipBack:
-            Button { triggerControl(.skipBack) { coordinator.send(.seekRelative(-10)) } } label: {
-                styledControlLabel(control, frame: otherFrame) {
-                    Image(systemName: "gobackward.10").font(.system(size: glyph))
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(!coordinator.canUse(control))
-            .help("Skip back 10 seconds")
-            .accessibilityLabel("Skip back 10 seconds")
-            .background(popFrameReader("ctl-" + control.rawValue))
+            return ControlSpec(icon: "gobackward.10", size: glyph, help: "Skip back 10 seconds", label: "Skip back 10 seconds") { coordinator.send(.seekRelative(-10)) }
         case .skipForward:
-            Button { triggerControl(.skipForward) { coordinator.send(.seekRelative(10)) } } label: {
-                styledControlLabel(control, frame: otherFrame) {
-                    Image(systemName: "goforward.10").font(.system(size: glyph))
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(!coordinator.canUse(control))
-            .help("Skip forward 10 seconds")
-            .accessibilityLabel("Skip forward 10 seconds")
-            .background(popFrameReader("ctl-" + control.rawValue))
+            return ControlSpec(icon: "goforward.10", size: glyph, help: "Skip forward 10 seconds", label: "Skip forward 10 seconds") { coordinator.send(.seekRelative(10)) }
         case .shuffle:
-            Button { triggerControl(.shuffle) { if let on = coordinator.state.shuffle { coordinator.send(.setShuffle(!on)) } } } label: {
-                styledControlLabel(control, frame: otherFrame, active: coordinator.state.shuffle == true) {
-                    Image(systemName: "shuffle").font(.system(size: smallGlyph))
-                        .foregroundStyle(coordinator.state.shuffle == true ? settings.accentColor : Color.secondary)
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(!coordinator.canUse(control))
-            .help(coordinator.state.shuffle.map { $0 ? "Shuffle on" : "Shuffle off" } ?? "Shuffle not available")
-            .accessibilityLabel("Shuffle")
-            .accessibilityValue(coordinator.state.shuffle.map { $0 ? "On" : "Off" } ?? "Not available")
-            .accessibilityAddTraits(coordinator.state.shuffle == true ? .isSelected : [])
-            .background(popFrameReader("ctl-" + control.rawValue))
+            let on = coordinator.state.shuffle == true
+            return ControlSpec(
+                icon: "shuffle",
+                size: smallGlyph,
+                active: on,
+                tint: on ? settings.accentColor : Color.secondary,
+                help: coordinator.state.shuffle.map { $0 ? "Shuffle on" : "Shuffle off" } ?? "Shuffle not available",
+                label: "Shuffle",
+                value: coordinator.state.shuffle.map { $0 ? "On" : "Off" } ?? "Not available",
+                selected: on
+            ) { if let on = coordinator.state.shuffle { coordinator.send(.setShuffle(!on)) } }
         case .toggleRepeat:
-            Button {
-                triggerControl(.toggleRepeat) {
-                    let cur = coordinator.state.repeatMode ?? .off
-                    coordinator.send(.setRepeat(AppleScriptSource.nextRepeatMode(cur, id: coordinator.activeSource)))
-                }
-            } label: {
-                styledControlLabel(control, frame: otherFrame, active: coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off) {
-                    Image(systemName: coordinator.state.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: smallGlyph))
-                        .foregroundStyle(coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off ? settings.accentColor : Color.secondary)
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(!coordinator.canUse(control))
-            .help(coordinator.state.repeatMode.map { $0 == .one ? "Repeat one" : $0 == .all ? "Repeat all" : "Repeat off" } ?? "Repeat not available")
-            .accessibilityLabel("Repeat")
-            .accessibilityValue(coordinator.state.repeatMode.map { $0 == .one ? "One" : $0 == .all ? "All" : "Off" } ?? "Not available")
-            .accessibilityAddTraits(coordinator.state.repeatMode != nil && coordinator.state.repeatMode != .off ? .isSelected : [])
-            .background(popFrameReader("ctl-" + control.rawValue))
+            let mode = coordinator.state.repeatMode
+            let on = mode != nil && mode != .off
+            return ControlSpec(
+                icon: mode == .one ? "repeat.1" : "repeat",
+                size: smallGlyph,
+                active: on,
+                tint: on ? settings.accentColor : Color.secondary,
+                help: mode.map { $0 == .one ? "Repeat one" : $0 == .all ? "Repeat all" : "Repeat off" } ?? "Repeat not available",
+                label: "Repeat",
+                value: mode.map { $0 == .one ? "One" : $0 == .all ? "All" : "Off" } ?? "Not available",
+                selected: on
+            ) { coordinator.send(.setRepeat(AppleScriptSource.nextRepeatMode(mode ?? .off, id: coordinator.activeSource))) }
         case .queue:
-            Button {
-                triggerControl(.queue) {
-                    if coordinator.activeQueueAvailable { settings.popoverQueuePage = true }
-                }
-            } label: {
-                styledControlLabel(control, frame: otherFrame) {
-                    Image(systemName: "list.bullet").font(.system(size: smallGlyph))
-                }
+            return ControlSpec(icon: "list.bullet", size: smallGlyph, help: "Show up next tracks", label: "Up next") {
+                if coordinator.activeQueueAvailable { settings.popoverQueuePage = true }
             }
-            .buttonStyle(.plain)
-            .disabled(!coordinator.canUse(control))
-            .help("Show up next tracks")
-            .accessibilityLabel("Up next")
-            .background(popFrameReader("ctl-" + control.rawValue))
         }
+    }
+
+    private func controlButton(_ control: TransportControl, playSize: CGFloat, otherFrame: CGFloat, glyph: CGFloat, smallGlyph: CGFloat) -> some View {
+        let spec = controlSpec(control, playSize: playSize, glyph: glyph, smallGlyph: smallGlyph)
+        return Button { triggerControl(control, action: spec.action) } label: {
+            styledControlLabel(control, frame: control == .playPause ? playSize : otherFrame, active: spec.active) {
+                Image(systemName: spec.icon)
+                    .font(.system(size: spec.size))
+                    .foregroundStyle(spec.tint ?? Color.primary)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(!coordinator.canUse(control))
+        .help(spec.help)
+        .accessibilityLabel(spec.label)
+        .accessibilityValue(spec.value ?? "")
+        .accessibilityAddTraits(spec.selected ? .isSelected : [])
+        .background(popFrameReader("ctl-" + control.rawValue))
     }
 
     private func reloadQueue() {
