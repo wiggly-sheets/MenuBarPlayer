@@ -68,7 +68,7 @@ struct MenuBarViewTests {
         raw[0] = 255; raw[1] = 0; raw[2] = 0; raw[3] = 255
         let cg = rep.cgImage!
         let image = NSImage(cgImage: cg, size: NSSize(width: 1, height: 1))
-        let dimmed = MenuBarView.dimmedArtwork(image)
+        let dimmed = StatusItemContentView.dimmedArtwork(image)
         #expect(dimmed != nil)
         guard let dimmed,
               let dimmedCG = dimmed.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }

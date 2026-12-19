@@ -36,7 +36,7 @@ final class StatusItemController {
         button.setAccessibilityLabel("MenuBarPlayer")
         button.image = NSImage()
 
-        let view = MenuBarView(
+        let view = StatusItemContentView(
             onControlFrames: { [weak self] frames in
                 Task { @MainActor in
                     self?.controlFrames = frames

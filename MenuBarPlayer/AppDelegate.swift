@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var cancellables: Set<AnyCancellable> = []
     private var keyMonitor: Any?
     private var resignCloseWork: DispatchWorkItem?
-    private let popoverHotKey = PopoverHotKey()
+    private let globalHotKeys = GlobalHotKeys()
     private var popoverCloseObserver: Any?
     private var displayObserver: Any?
     private var screenObserver: Any?
@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusItem()
-        applyPopoverHotKey()
+        applyGlobalHotKeys()
         applyTransportHotKeys()
         popoverCloseObserver = NotificationCenter.default.addObserver(
             forName: NSPopover.didCloseNotification, object: nil, queue: .main
@@ -124,7 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for id in SourceID.allCases { coordinator.detach(id) }
         analyzer.stop()
         sleepTimerController.invalidateTimer()
-        popoverHotKey.shutdown()
+        globalHotKeys.shutdown()
         if let popoverCloseObserver {
             NotificationCenter.default.removeObserver(popoverCloseObserver)
             self.popoverCloseObserver = nil
@@ -175,17 +175,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusController.setup(menu: menu, menuDelegate: self)
     }
 
-    private func applyPopoverHotKey() {
+    private func applyGlobalHotKeys() {
         guard settings.hotKeyKeyCode >= 0 else {
-            popoverHotKey.unregister(id: 1)
+            globalHotKeys.unregister(id: 1)
             settings.hotKeyError = nil
             return
         }
         let flags = NSEvent.ModifierFlags(rawValue: UInt(settings.hotKeyModifiers))
-        let ok = popoverHotKey.register(
+        let ok = globalHotKeys.register(
             id: 1,
             keyCode: UInt32(settings.hotKeyKeyCode),
-            carbonModifiers: PopoverHotKey.carbonModifiers(from: flags)
+            carbonModifiers: GlobalHotKeys.carbonModifiers(from: flags)
         ) { [weak self] in
             Task { @MainActor in self?.popoverController.togglePopover() }
         }
@@ -196,11 +196,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var failed = false
         func apply(id: UInt32, keyCode: Int, modifiers: Int, command: PlaybackCommand) -> Bool {
             guard keyCode >= 0 else {
-                popoverHotKey.unregister(id: id)
+                globalHotKeys.unregister(id: id)
                 return true
             }
             let flags = NSEvent.ModifierFlags(rawValue: UInt(modifiers))
-            return popoverHotKey.register(id: id, keyCode: UInt32(keyCode), carbonModifiers: PopoverHotKey.carbonModifiers(from: flags)) { [weak self] in
+            return globalHotKeys.register(id: id, keyCode: UInt32(keyCode), carbonModifiers: GlobalHotKeys.carbonModifiers(from: flags)) { [weak self] in
                 Task { @MainActor in self?.coordinator.send(command) }
             }
         }
@@ -385,7 +385,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .combineLatest(settings.$hotKeyModifiers)
             .dropFirst()
             .sink { [weak self] _ in
-                Task { @MainActor in self?.applyPopoverHotKey() }
+                Task { @MainActor in self?.applyGlobalHotKeys() }
             }
             .store(in: &cancellables)
 

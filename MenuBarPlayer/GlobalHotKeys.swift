@@ -4,7 +4,7 @@ import Carbon
 /// Global shortcuts via Carbon RegisterEventHotKey: no Accessibility
 /// permission needed, unlike an NSEvent global monitor. Multiple
 /// hotkeys keyed by id; the handler dispatches on EventHotKeyID.
-final class PopoverHotKey {
+final class GlobalHotKeys {
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var actions: [UInt32: () -> Void] = [:]
     private var handlerRef: EventHandlerRef?
@@ -25,7 +25,7 @@ final class PopoverHotKey {
         let spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let handler: EventHandlerUPP = { _, event, userData in
             guard let userData, let event else { return OSStatus(eventNotHandledErr) }
-            let manager = Unmanaged<PopoverHotKey>.fromOpaque(userData).takeUnretainedValue()
+            let manager = Unmanaged<GlobalHotKeys>.fromOpaque(userData).takeUnretainedValue()
             var hkID = EventHotKeyID()
             let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &hkID)
             guard status == noErr else { return OSStatus(eventNotHandledErr) }

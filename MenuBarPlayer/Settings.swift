@@ -96,7 +96,6 @@ final class AppSettings: ObservableObject, UserDefaultsContainer {
     @UserDefault("hoverShowArtist", default: true) var hoverShowArtist: Bool
     @UserDefault("marquee", default: false) var marquee: Bool
     @UserDefault("showControls", default: false) var showControls: Bool
-    @UserDefault("showVisualizer", default: false) var showVisualizer: Bool
     @UserDefault("menuBarVisualizer", default: true, read: { d, k in d.object(forKey: k) != nil ? d.bool(forKey: k) : (d.object(forKey: "showVisualizer") != nil ? d.bool(forKey: "showVisualizer") : nil) }, write: { d, k, v in d.set(v, forKey: k) }) var menuBarVisualizer: Bool
     @UserDefault("popoverVisualizer", default: true, read: { d, k in d.object(forKey: k) != nil ? d.bool(forKey: k) : (d.object(forKey: "showVisualizer") != nil ? d.bool(forKey: "showVisualizer") : nil) }, write: { d, k, v in d.set(v, forKey: k) }) var popoverVisualizer: Bool
     @UserDefault("popoverMarquee", default: false) var popoverMarquee: Bool

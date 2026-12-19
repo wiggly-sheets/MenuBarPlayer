@@ -10,10 +10,10 @@
 | `MenuBarPlayer/Model.swift` | `SourceID`, `Track`, `PlaybackState`, `QueueItem`, `PlaybackCommand`, `RepeatMode`, `TransportControl`, `VisualizerStyle`, `SeekBarStyle`, enums |
 | `MenuBarPlayer/PlaybackSource.swift` | Source protocol: `id`, `onUpdate`/`onError`, `start`/`stop`, `send`, `supportsQueue`, `supportsQueueJump`, `fetchQueue` (defaults: no queue) |
 | `MenuBarPlayer/PopoverView.swift` | Popover UI: artwork, title/artist/album, transport row, flat/waveform/blocks seek bar, volume, output/source pickers, queue panel |
-| `MenuBarPlayer/MenuBarView.swift` | Menu bar item content and `VisualizerView` (single Canvas) |
-| `MenuBarPlayer/Settings.swift` | `AppSettings` ObservableObject; every persisted setting needs Key + registered default + init parse with fallback |
+| `MenuBarPlayer/StatusItemContentView.swift` | Status item SwiftUI content, shared 60 fps `VisualizerClock`/`VisualizerTickView`, and `PopoverVisualizerView` |
+| `MenuBarPlayer/Settings.swift` | `AppSettings` ObservableObject; each persisted setting is one `@UserDefault` property with its default and any parse fallback in the wrapper |
 | `MenuBarPlayer/SettingsView.swift` | Settings UI; Sources tab is one `Section(header:)` per source plus Priority and Diagnostics |
-| `MenuBarPlayer/Spectrum.swift` | Spectrum tap (system output), `WaveformBuckets` (160 buckets), session-recorded peaks, precompute decode + central file resolver |
+| `MenuBarPlayer/Spectrum*.swift` | Spectrum tap (system output), FFT precompute, display state, `WaveformBuckets` (160 buckets) and central file resolver; split into `SpectrumBands`, `SpectrumAnalyzer`, `SpectrumDisplay`, `WaveformBuckets`, `SampleBox`, `BoundedDownloadDelegate` |
 | `MenuBarPlayer/SystemVolume.swift` | CoreAudio default-output volume; tries HAL elements [1, 2, 0] (built-in speakers expose volume only on element 0) |
 | `MenuBarPlayer/ArtworkStore.swift` | Image loading/caching for `Track.artworkURL` values (http/https/file/synthetic schemes); no auth headers — sources must embed any needed token in the URL in memory |
 | `MenuBarPlayer/OutputDevices.swift` | Output device enumeration for pickers |
@@ -34,7 +34,7 @@
    - Before publishing, if the winner has no `artworkURL` or no `localPath`, it borrows from another candidate reporting the same track (title + artist match, compatible `sourceBundleIdentifier`). This is how Apple Music gets cover art and how Plexamp-through-MediaRemote pre-populates waveforms.
    - Publishes `state` and `activeSource`; the menu bar, popover, notifications, and spectrum gate all observe these.
 3. Transport sends go through `Coordinator.send`, which converts `.seekRelative` to a clamped absolute `.seek` and gates `.playAtPosition` on `supportsQueueJump`. Sources that cannot do a command must no-op honestly, never fake it.
-4. Spectrum/visualizer runs only while the winning state is playing (AppDelegate gate); `VisualizerView` is one Canvas driven by a 1/60 main-run-loop timer (paused for reduced motion or when not playing), matching the menu bar overlay painter.
+4. Spectrum/visualizer runs only while the winning state is playing (AppDelegate gate); the menu bar overlay and the popover both draw with the shared `MenuBarVisualizerPainter` on a 1/60 main-run-loop timer (paused for reduced motion or when not playing).
 
 ## Seek and volume drag paths (read before touching sliders)
 
@@ -61,7 +61,7 @@ Shared state lives in `PopoverDragState` (AppDelegate): `volume`, `seek`, `settl
 
 ## Visualizers
 
-Styles: Spectrum, Retro, Wave, Mirror, Orbit, Scope, Aurora, Lava Lamp, Fireflies, Vinyl, Helix, Shell, Orb. All are cases in `VisualizerView.draw(...)` plus a `canvasWidth` entry; Settings pickers iterate `VisualizerStyle.allCases` minus hidden styles. Spectrum bands are sampled across bars with linear interpolation via `VisualizerGeometry.sample`; Scope drives X from low bands and Y from high bands via `VisualizerGeometry.scopeAverages`, keeping the middle level in the low half for odd bar counts. FFT analysis normalizes amplitudes with a Hann window matching short buffer length, and band bin ranges partition the bins without overlap.
+Styles: Spectrum, Retro, Wave, Mirror, Orbit, Scope, Aurora, Lava Lamp, Fireflies, Vinyl, Helix, Shell, Orb. All are cases in `MenuBarVisualizerPainter`'s draw switch plus a `canvasWidth` entry; Settings pickers iterate `VisualizerStyle.allCases` minus hidden styles. Spectrum bands are sampled across bars with linear interpolation via `VisualizerGeometry.sample`; Scope drives X from low bands and Y from high bands via `VisualizerGeometry.scopeAverages`, keeping the middle level in the low half for odd bar counts. FFT analysis normalizes amplitudes with a Hann window matching short buffer length, and band bin ranges partition the bins without overlap.
 
 - Orbit: wide ellipse filling its footprint (rx from width, ry from height), tapered solar-flare spikes at two points per arc, length driven by band level, clamped at the ellipse edge.
 - Helix: two phase-opposed sine strands scrolling continuously; rungs must travel in the same direction as the strands (subtract travel, wrap fraction).

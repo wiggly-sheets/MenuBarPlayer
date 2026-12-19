@@ -31,7 +31,6 @@ struct SettingsTests {
         #expect(settings.hoverShowArtist)
         #expect(!settings.marquee)
         #expect(!settings.showControls)
-        #expect(!settings.showVisualizer)
         #expect(settings.menuBarVisualizer)
         #expect(settings.popoverVisualizer)
         #expect(!settings.popoverMarquee)

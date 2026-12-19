@@ -142,7 +142,7 @@ struct PopoverView: View {
                 .padding(.top, 14)
 
                 if settings.popoverVisualizer {
-                    VisualizerView(style: settings.popoverVisualizerStyle, playing: coordinator.state.isPlaying, barCount: 24, height: 30, tint: settings.popoverTintColor, framesPerSecond: 60)
+                    PopoverVisualizerView(style: settings.popoverVisualizerStyle, playing: coordinator.state.isPlaying, barCount: 24, height: 30, tint: settings.popoverTintColor, framesPerSecond: 60)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
                 }
@@ -492,7 +492,7 @@ struct PopoverView: View {
         let resolvedDuration: Double? = track.duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         let seekable = coordinator.canSeek && resolvedDuration != nil
         return VStack(spacing: 2) {
-            progressBarTimeline(duration: resolvedDuration)
+            seekBar(duration: resolvedDuration)
                 .allowsHitTesting(seekable)
                 .accessibilityHidden(!seekable)
                 .background(popFrameReader("popProgress"))
@@ -509,7 +509,7 @@ struct PopoverView: View {
         }
     }
 
-    private func progressBarTimeline(duration: Double?) -> some View {
+    private func seekBar(duration: Double?) -> some View {
         VisualizerTickView(active: coordinator.state.isPlaying && duration != nil, framesPerSecond: reduceMotion ? 4 : 60) { date in
             let predicted = anchor.predicted(isPlaying: coordinator.state.isPlaying, at: date)
             progressBar(duration: duration, shown: displayedPosition(predicted: predicted, duration: duration))

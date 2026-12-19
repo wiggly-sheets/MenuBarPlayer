@@ -58,7 +58,7 @@ struct VisualizerTickView<Content: View>: View {
 /// Rendered by the shared CGContext painter into one image per frame.
 /// The timer is not created when playback stops, so an idle menu bar
 /// item costs no wakeups for a static frame.
-struct VisualizerView: View {
+struct PopoverVisualizerView: View {
     var style: VisualizerStyle
     var playing: Bool
     var barCount: Int = 5
@@ -180,7 +180,7 @@ struct SettingsOpenCapture: View {
     }
 }
 
-struct MenuBarView: View {
+struct StatusItemContentView: View {
     @EnvironmentObject private var coordinator: Coordinator
     @EnvironmentObject private var settings: AppSettings
 
