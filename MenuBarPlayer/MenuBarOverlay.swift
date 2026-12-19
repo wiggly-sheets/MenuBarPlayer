@@ -78,13 +78,17 @@ enum VisualizerGeometry {
 /// Draws the menu bar visualizer into a small bitmap outside SwiftUI.
 /// Animating inside the status item's NSHostingView forces the whole host
 /// to snapshot and lay out every frame; direct CALayer contents do not.
+struct VisualizerPalette {
+    var tint: NSColor = .labelColor
+    var labelColor: NSColor = .labelColor
+    var dimmed = false
+}
+
 final class MenuBarVisualizerPainter {
     var style: VisualizerStyle = .spectrum
     var barCount = 5
     var height: CGFloat = 14
-    var tint: NSColor = .labelColor
-    var labelColor: NSColor = .labelColor
-    var dimmed = false
+    var palette = VisualizerPalette()
 
     private var peaks: [CGFloat] = []
     private var peakDates: [Date] = []
@@ -120,7 +124,7 @@ final class MenuBarVisualizerPainter {
         var c = color
         let baseAlpha = color.alphaComponent * alpha
         let rgb = color.usingColorSpace(.sRGB) ?? color
-        if dimmed {
+        if palette.dimmed {
             let r = rgb.redComponent, g = rgb.greenComponent, b = rgb.blueComponent
             let l = 0.2126 * r + 0.7152 * g + 0.0722 * b
             c = NSColor(srgbRed: l, green: l, blue: l, alpha: baseAlpha * 0.45)
@@ -154,14 +158,14 @@ final class MenuBarVisualizerPainter {
                 let h = barHeight(levels[index])
                 let rect = CGRect(x: CGFloat(index) * (barWidth + 2), y: size.height - h, width: barWidth, height: h)
                 let radius = min(barWidth / 2, h / 2)
-                fill(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil), tint, in: ctx)
+                fill(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil), palette.tint, in: ctx)
             }
         case .mirror:
             for index in levels.indices {
                 let h = barHeight(levels[index])
                 let rect = CGRect(x: CGFloat(index) * (barWidth + 2), y: (size.height - h) / 2, width: barWidth, height: h)
                 let radius = min(barWidth / 2, h / 2)
-                fill(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil), tint, in: ctx)
+                fill(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil), palette.tint, in: ctx)
             }
         case .retro:
             let segmentHeight = max(1, (height - 3) / 4)
@@ -191,7 +195,7 @@ final class MenuBarVisualizerPainter {
                 let point = CGPoint(x: CGFloat(fraction) * size.width, y: y)
                 if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
-            stroke(path, tint, width: 1.5, in: ctx)
+            stroke(path, palette.tint, width: 1.5, in: ctx)
         case .orbit:
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let rx = size.width / 2 - 1
@@ -202,7 +206,7 @@ final class MenuBarVisualizerPainter {
             let segments = barCount * 3
             let rotation = date.timeIntervalSinceReferenceDate * 0.9
             let baseRing = CGPath(ellipseIn: CGRect(x: center.x - ringRX, y: center.y - ringRY, width: ringRX * 2, height: ringRY * 2), transform: nil)
-            stroke(baseRing, tint, width: 1.5, alpha: 0.25, in: ctx)
+            stroke(baseRing, palette.tint, width: 1.5, alpha: 0.25, in: ctx)
             for segment in 0..<segments {
                 let fraction = Double(segment) / Double(segments)
                 let index = min(barCount - 1, Int(fraction * Double(barCount)))
@@ -215,7 +219,7 @@ final class MenuBarVisualizerPainter {
                     let point = CGPoint(x: center.x + CGFloat(cos(angle)) * ringRX, y: center.y + CGFloat(sin(angle)) * ringRY)
                     if step == 0 { arc.move(to: point) } else { arc.addLine(to: point) }
                 }
-                stroke(arc, tint, width: 3, in: ctx)
+                stroke(arc, palette.tint, width: 3, in: ctx)
                 for flareFraction in [0.3, 0.7] {
                     let flareAngle = start + sweep * flareFraction
                     let flareScale = min(1.0, ringScale + (1 - ringScale) * (0.1 + 1.8 * Double(levels[index])))
@@ -230,7 +234,7 @@ final class MenuBarVisualizerPainter {
                     flare.addLine(to: CGPoint(x: inner.x - perp.x * baseHalf, y: inner.y - perp.y * baseHalf))
                     flare.addLine(to: tip)
                     flare.closeSubpath()
-                    fill(flare, tint, in: ctx)
+                    fill(flare, palette.tint, in: ctx)
                 }
             }
         case .scope:
@@ -252,10 +256,10 @@ final class MenuBarVisualizerPainter {
                 )
                 if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
-            stroke(path, tint, width: 1.5, in: ctx)
+            stroke(path, palette.tint, width: 1.5, in: ctx)
         case .aurora:
             let now = date.timeIntervalSinceReferenceDate
-            let palette: [NSColor] = [
+            let auroraColors: [NSColor] = [
                 NSColor(srgbRed: 0.35, green: 0.95, blue: 0.55, alpha: 1),
                 NSColor(srgbRed: 0.25, green: 0.75, blue: 0.85, alpha: 1),
                 NSColor(srgbRed: 0.65, green: 0.4, blue: 0.95, alpha: 1),
@@ -277,7 +281,7 @@ final class MenuBarVisualizerPainter {
                 path.addLine(to: CGPoint(x: size.width, y: size.height))
                 path.addLine(to: CGPoint(x: 0, y: size.height))
                 path.closeSubpath()
-                let colors = [cgColor(palette[layer], alpha: 0.55), cgColor(palette[layer], alpha: 0)] as CFArray
+                let colors = [cgColor(auroraColors[layer], alpha: 0.55), cgColor(auroraColors[layer], alpha: 0)] as CFArray
                 if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: nil) {
                     ctx.saveGState()
                     ctx.addPath(path)
@@ -339,7 +343,7 @@ final class MenuBarVisualizerPainter {
             let discColor = NSColor(srgbRed: 0.1, green: 0.1, blue: 0.11, alpha: 1)
             let record = CGPath(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2), transform: nil)
             fill(record, discColor, in: ctx)
-            stroke(record, tint, width: 1.25, alpha: 0.6, in: ctx)
+            stroke(record, palette.tint, width: 1.25, alpha: 0.6, in: ctx)
             for groove in 0..<3 {
                 let grooveRadius = radius * (0.55 + 0.13 * CGFloat(groove))
                 let ring = CGPath(ellipseIn: CGRect(x: center.x - grooveRadius, y: center.y - grooveRadius, width: grooveRadius * 2, height: grooveRadius * 2), transform: nil)
@@ -354,7 +358,7 @@ final class MenuBarVisualizerPainter {
             ctx.restoreGState()
             let labelRadius = radius * 0.38
             let label = CGPath(ellipseIn: CGRect(x: center.x - labelRadius, y: center.y - labelRadius, width: labelRadius * 2, height: labelRadius * 2), transform: nil)
-            fill(label, tint, in: ctx)
+            fill(label, palette.tint, in: ctx)
             let marker = CGPoint(x: center.x + cos(CGFloat(rotation)) * labelRadius * 0.7, y: center.y + sin(CGFloat(rotation)) * labelRadius * 0.7)
             fill(CGPath(ellipseIn: CGRect(x: marker.x - 0.8, y: marker.y - 0.8, width: 1.6, height: 1.6), transform: nil), .white, alpha: 0.55, in: ctx)
             let holeRadius = max(1, radius * 0.09)
@@ -368,8 +372,8 @@ final class MenuBarVisualizerPainter {
             arm.move(to: counterweight)
             arm.addLine(to: pivot)
             arm.addLine(to: needle)
-            stroke(arm, tint, width: 1.25, in: ctx)
-            fill(CGPath(ellipseIn: CGRect(x: pivot.x - 1.6, y: pivot.y - 1.6, width: 3.2, height: 3.2), transform: nil), tint, in: ctx)
+            stroke(arm, palette.tint, width: 1.25, in: ctx)
+            fill(CGPath(ellipseIn: CGRect(x: pivot.x - 1.6, y: pivot.y - 1.6, width: 3.2, height: 3.2), transform: nil), palette.tint, in: ctx)
             fill(CGPath(ellipseIn: CGRect(x: needle.x - 0.9, y: needle.y - 0.9, width: 1.8, height: 1.8), transform: nil), .white, alpha: 0.9, in: ctx)
         case .pulsar:
             let rows = max(8, min(24, Int((size.height / 1.55).rounded())))
@@ -421,7 +425,7 @@ final class MenuBarVisualizerPainter {
                     let point = CGPoint(x: CGFloat(fraction) * size.width, y: baseline - CGFloat(disp))
                     if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
                 }
-                stroke(path, tint, width: lineWidth, alpha: CGFloat(0.6 + 0.4 * rowT), in: ctx)
+                stroke(path, palette.tint, width: lineWidth, alpha: CGFloat(0.6 + 0.4 * rowT), in: ctx)
             }
         case .helix:
             let now = date.timeIntervalSinceReferenceDate
@@ -442,7 +446,7 @@ final class MenuBarVisualizerPainter {
                     let point = strandPoint(Double(step) / Double(steps), phase)
                     if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
                 }
-                stroke(path, tint, width: 1.5, in: ctx)
+                stroke(path, palette.tint, width: 1.5, in: ctx)
             }
             let travel = (twist / (Double.pi * 4)).truncatingRemainder(dividingBy: 1)
             var rung = 0
@@ -454,7 +458,7 @@ final class MenuBarVisualizerPainter {
                 let rungPath = CGMutablePath()
                 rungPath.move(to: a)
                 rungPath.addLine(to: b)
-                stroke(rungPath, tint, width: 1, alpha: 0.45, in: ctx)
+                stroke(rungPath, palette.tint, width: 1, alpha: 0.45, in: ctx)
                 rung += 1
             }
         case .shell:
@@ -487,7 +491,7 @@ final class MenuBarVisualizerPainter {
                     let segment = CGMutablePath()
                     segment.move(to: pointAt(t0))
                     segment.addLine(to: pointAt(t1))
-                    stroke(segment, tint, width: lineWidth, alpha: CGFloat(opacity), cap: .round, in: ctx)
+                    stroke(segment, palette.tint, width: lineWidth, alpha: CGFloat(opacity), cap: .round, in: ctx)
                 }
             }
         case .orb:
@@ -570,7 +574,7 @@ final class MenuBarVisualizerPainter {
     }
 
     private func segmentColor(_ segment: Int, lit: Bool, isPeak: Bool) -> NSColor {
-        guard lit else { return labelColor.withAlphaComponent(0.15) }
+        guard lit else { return palette.labelColor.withAlphaComponent(0.15) }
         let base: NSColor = segment < 2 ? .systemGreen : (segment == 2 ? .systemYellow : .systemRed)
         return isPeak ? base : base.withAlphaComponent(0.65)
     }
@@ -696,9 +700,7 @@ final class VisualizerOverlayView: NSView {
         painter.style = style
         painter.barCount = 5
         painter.height = 14
-        painter.tint = tint
-        painter.labelColor = labelColor
-        painter.dimmed = dimmed
+        painter.palette = VisualizerPalette(tint: tint, labelColor: labelColor, dimmed: dimmed)
         self.playing = playing
         self.reduceMotion = reduceMotion
         self.spectrum = spectrum
@@ -719,7 +721,7 @@ final class VisualizerOverlayView: NSView {
     private func start() {
         guard timer == nil else { return }
         let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.renderFrame() }
+            MainActor.assumeIsolated { self?.renderFrame() }
         }
         t.tolerance = 0.002
         RunLoop.main.add(t, forMode: .common)
