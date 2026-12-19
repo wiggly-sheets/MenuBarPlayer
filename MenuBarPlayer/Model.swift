@@ -195,7 +195,7 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         case .plexamp: "play.circle.fill"
         case .iina: "play.tv"
         case .swinsian: "music.note.list"
-        case .kodi: "tv.badge.play"
+        case .kodi: "play.tv.fill"
         case .jriver: "music.note.tv"
         case .foobar: "globe"
         case .lyrion: "radio"
