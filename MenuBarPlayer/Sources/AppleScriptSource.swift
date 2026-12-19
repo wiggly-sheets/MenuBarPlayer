@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 import UniformTypeIdentifiers
 
 /// Reads and drives Spotify or Apple Music through AppleScript.
@@ -22,6 +23,10 @@ final class AppleScriptSource: PollingSource {
 
     private let queue = DispatchQueue(label: "com.zm.menubarplayer.applescript")
     private var watchdog: Timer?
+    private var retryTimer: Timer?
+    private var pollGeneration = 0
+    /// Script executions still running or queued on the serial queue.
+    private let scriptRuns = OSAllocatedUnfairLock(initialState: 0)
 
     private var bundleID: String {
         switch id {
@@ -58,6 +63,8 @@ final class AppleScriptSource: PollingSource {
     override func didStop() {
         watchdog?.invalidate()
         watchdog = nil
+        retryTimer?.invalidate()
+        retryTimer = nil
     }
 
     override func send(_ command: PlaybackCommand) {
@@ -243,31 +250,65 @@ final class AppleScriptSource: PollingSource {
         }
         let script = readScript(for: target)
         // A hung target app must not wedge polling forever: after 8s
-        // publish idle but hold single-flight, so polls cannot pile up
-        // behind the blocked script on the serial queue.
+        // publish idle and release single-flight, then retry once shortly
+        // after so a finished hung script does not leave the source stuck.
+        pollGeneration += 1
+        let generation = pollGeneration
         watchdog?.invalidate()
-        let watchdog = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in
+        retryTimer?.invalidate()
+        retryTimer = nil
+        let watchdog = Timer(timeInterval: 8, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.isActive(token) else { return }
+                guard let self, self.isActive(token), self.pollGeneration == generation else { return }
+                self.watchdog = nil
                 self.publish(nil)
                 self.reportError("\(self.id.displayName) is not responding.")
+                self.releaseInFlightPoll(token: token)
+                self.scheduleRetry(token: token)
             }
         }
+        RunLoop.main.add(watchdog, forMode: .common)
         self.watchdog = watchdog
+        scriptRuns.withLock { $0 += 1 }
+        let runs = scriptRuns
         let (output, errorCode) = await withCheckedContinuation { continuation in
             queue.async {
-                continuation.resume(returning: AppleScriptSource.executeDetailed(script))
+                let result = AppleScriptSource.executeDetailed(script)
+                runs.withLock { $0 -= 1 }
+                continuation.resume(returning: result)
             }
         }
-        guard isActive(token) else { return }
+        guard isActive(token), pollGeneration == generation else { return }
         watchdog.invalidate()
         self.watchdog = nil
+        retryTimer?.invalidate()
+        retryTimer = nil
         report(errorCode: errorCode)
         if errorCode == nil {
             consume(output)
         } else {
             publish(nil)
         }
+    }
+
+    private func scheduleRetry(token: Int) {
+        retryTimer?.invalidate()
+        let timer = Timer(timeInterval: 2, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isActive(token) else { return }
+                // Never queue a retry behind two scripts that may still be
+                // hung; check again instead of piling up on the serial queue.
+                guard self.scriptRuns.withLock({ $0 }) < 2 else {
+                    self.scheduleRetry(token: token)
+                    return
+                }
+                self.retryTimer = nil
+                self.poll()
+            }
+        }
+        timer.tolerance = 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        retryTimer = timer
     }
 
     private func run(_ script: String, then completion: @escaping (String?, Int?) -> Void) {

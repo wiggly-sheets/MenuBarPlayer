@@ -20,6 +20,7 @@ class PollingSource: PlaybackSource {
     private var timer: Timer?
     private var pollingInFlight = false
     private var pollRequestedWhileInFlight = false
+    private var pollAttempt = 0
     private var lastErrorText: String?
 
     var pollInterval: TimeInterval = 2
@@ -106,17 +107,29 @@ class PollingSource: PlaybackSource {
         }
         pollingInFlight = true
         pollRequestedWhileInFlight = false
+        pollAttempt += 1
+        let attempt = pollAttempt
         let token = lifecycle
         Task { @MainActor [weak self] in
-            guard let self, self.isActive(token) else { return }
+            guard let self, self.isActive(token), self.pollAttempt == attempt else { return }
             await self.pollOnce(token: token)
-            guard self.lifecycle == token else { return }
+            guard self.lifecycle == token, self.pollAttempt == attempt else { return }
             self.pollingInFlight = false
             if self.pollRequestedWhileInFlight {
                 self.pollRequestedWhileInFlight = false
                 self.poll()
             }
         }
+    }
+
+    /// Releases single-flight after a watchdog has declared the current poll
+    /// hung, so a retry can start while the old attempt is ignored when it
+    /// eventually returns.
+    func releaseInFlightPoll(token: Int) {
+        guard isActive(token), pollingInFlight else { return }
+        pollingInFlight = false
+        pollRequestedWhileInFlight = false
+        pollAttempt += 1
     }
 
     /// Requests a poll after a command round trip when the lifecycle that

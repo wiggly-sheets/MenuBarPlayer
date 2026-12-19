@@ -56,6 +56,50 @@ struct AudioOutputDevice: Identifiable, Hashable {
 /// Enumerates output devices and switches the system default output,
 /// the same change the Control Center sound picker makes.
 enum AudioOutputDevices {
+    static let didChangeNotification = Notification.Name("MenuBarPlayerAudioOutputDevicesDidChange")
+
+    private final class ChangeObserver {
+        private var listeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
+
+        init() {
+            let selectors = [
+                kAudioHardwarePropertyDevices,
+                kAudioHardwarePropertyDefaultOutputDevice,
+            ]
+            for selector in selectors {
+                var address = AudioObjectPropertyAddress(
+                    mSelector: selector,
+                    mScope: kAudioObjectPropertyScopeGlobal,
+                    mElement: kAudioObjectPropertyElementMain
+                )
+                let block: AudioObjectPropertyListenerBlock = { _, _ in
+                    NotificationCenter.default.post(name: AudioOutputDevices.didChangeNotification, object: nil)
+                }
+                let status = AudioObjectAddPropertyListenerBlock(
+                    AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main, block
+                )
+                if status == noErr {
+                    listeners.append((address, block))
+                }
+            }
+        }
+
+        deinit {
+            for (storedAddress, block) in listeners {
+                var address = storedAddress
+                AudioObjectRemovePropertyListenerBlock(
+                    AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main, block
+                )
+            }
+        }
+    }
+
+    private static let changeObserver = ChangeObserver()
+
+    static func observeChanges() {
+        _ = changeObserver
+    }
+
     static func outputs() -> [AudioOutputDevice] {
         let systemObject = AudioObjectID(kAudioObjectSystemObject)
         var address = AudioObjectPropertyAddress(

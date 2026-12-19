@@ -254,9 +254,6 @@ struct PopoverView: View {
         }
         .task {
             while !Task.isCancelled {
-                outputDevices = AudioOutputDevices.outputs()
-                currentOutputID = AudioOutputDevices.currentID
-                volumeResolved = true
                 let track = coordinator.state.track
                 let trackKey = track.map { "\($0.title)|\($0.artist)" } ?? ""
                 analyzer.notePlayback(trackKey: trackKey, position: coordinator.state.position, duration: track?.duration)
@@ -273,7 +270,15 @@ struct PopoverView: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
-        .onAppear { resetAnchor(); coordinator.refreshQueueProbe() }
+        .onAppear {
+            AudioOutputDevices.observeChanges()
+            refreshOutputDevices()
+            resetAnchor()
+            coordinator.refreshQueueProbe()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AudioOutputDevices.didChangeNotification)) { _ in
+            refreshOutputDevices()
+        }
         .onChange(of: coordinator.state.track.map { "\($0.title)|\($0.artist)|\($0.duration ?? -1)" } ?? "") { _, _ in resetAnchor() }
         .onChange(of: coordinator.state.position) { _, newPos in
             resyncAnchor(to: newPos)
@@ -376,6 +381,12 @@ struct PopoverView: View {
         dragState.settledVolume = clamped
         dragState.volumeHoldUntil = Date().addingTimeInterval(3)
         SystemVolume.set(clamped)
+    }
+
+    private func refreshOutputDevices() {
+        outputDevices = AudioOutputDevices.outputs()
+        currentOutputID = AudioOutputDevices.currentID
+        volumeResolved = true
     }
 
     private var attachedSources: [SourceID] {

@@ -95,11 +95,13 @@ final class PopoverContainerView: NSView {
         guard trackDragLoop, let window else { return }
         var iterations = 0
         var finished = false
-        while iterations < 600, window.isVisible {
+        var idleDeadline = Date().addingTimeInterval(2)
+        while iterations < 600, window.isVisible, Date() < idleDeadline {
             iterations += 1
             let ev = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: Date(timeIntervalSinceNow: 0.05), inMode: .default, dequeue: true)
                 ?? window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: Date(timeIntervalSinceNow: 0.05), inMode: .eventTracking, dequeue: true)
             guard let ev else { continue }
+            idleDeadline = Date().addingTimeInterval(2)
             if ev.type == .leftMouseUp {
                 onMouseUp?(ev)
                 finished = true
@@ -108,7 +110,9 @@ final class PopoverContainerView: NSView {
             onMouseDragged?(ev)
         }
         trackDragLoop = false
-        if !finished { onDragCancelled?() }
+        // Leaving after an idle stretch is not a cancel: normal event
+        // dispatch continues the drag. Only a hidden window drops it.
+        if !finished, !window.isVisible { onDragCancelled?() }
     }
     override func mouseDragged(with event: NSEvent) { onMouseDragged?(event) }
     override func mouseUp(with event: NSEvent) { onMouseUp?(event) }
