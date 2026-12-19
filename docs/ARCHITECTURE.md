@@ -19,7 +19,7 @@
 | `MenuBarPlayer/OutputDevices.swift` | Output device enumeration for pickers |
 | `MenuBarPlayer/Sources/*Source.swift` | One source per player/server (see SOURCES.md) |
 | `MenuBarPlayer/Sources/*Wire` (inside source files) | Pure parse/build functions (`MPDWire`, `MPVWire`, `VLCWire`, `JellyfinWire`, `PlexampWire`, `KodiWire`, `JRiverWire`, `FoobarWire`, `LyrionWire`, `EmbyWire`, `MediaRemoteWire`) — unit-tested with fixtures |
-| `MenuBarPlayer/Sources/*Keychain.swift` | Keychain credential stores, copied from the MPDKeychain pattern |
+| `MenuBarPlayer/Sources/Keychain.swift` | One KeychainItem plus per-source credential facades |
 | `Vendor/mediaremote-adapter` | Vendored Now Playing helper (BSD-3), built by cmake; forked for queue jump (command 131 with offset+content-id) and 100-item queue reads |
 | `Vendor/beefweb` | Bundled upstream-master Beefweb component for foobar2000 (MIT); Settings install button copies it into foobar2000 user-components |
 | `scripts/changelog.sh` | Changelog shape check + release notes extraction (`make test` runs `check`) |
@@ -71,12 +71,13 @@ Styles: Spectrum, Retro, Wave, Mirror, Orbit, Scope, Aurora, Lava Lamp, Fireflie
 
 ## Settings model
 
-`AppSettings` is `@MainActor ObservableObject`. Every persisted setting follows the same recipe:
+`AppSettings` is `@MainActor ObservableObject`. Every persisted setting is one property:
 
-1. `Key` string constant.
-2. `@Published var x { didSet { defaults.set(x, forKey: Key.x) } }`.
-3. Registered default in `register(defaults:)`.
-4. Init assignment parsed from defaults with a fallback (never assume the key exists).
+```swift
+@UserDefault("key", default: value) var x: T
+```
+
+The `UserDefault` wrapper reads and writes `UserDefaults`, sends `objectWillChange` and republishes through Combine. A setting with a legacy key, a parsed list or a clamped value passes custom `read`/`write` closures; a parse fallback always covers a missing or invalid stored value.
 
 `hiddenPopoverControls` is the one list-valued setting: absent key means the fresh-install hidden set `[.skipBack, .skipForward, .stop]` (basic transport only). Existing installs keep their saved choice. Source priority parsing appends any missing `SourceID` cases so new sources slot in without breaking saved orders.
 
@@ -84,10 +85,10 @@ Styles: Spectrum, Retro, Wave, Mirror, Orbit, Scope, Aurora, Lava Lamp, Fireflie
 
 1. `Model.SourceID` case + `displayName` + `symbolName` (unique SF Symbol).
 2. `Sources/<Name>Source.swift` with a pure Wire enum; Keychain file if it needs credentials.
-3. `Settings`: Key(s), `@Published` property(ies), registered default(s), init assignment(s), `parsePriority` fallback append.
+3. `Settings`: `@UserDefault` property(ies) with key and default (custom read/write for server-specific parsing), `parsePriority` fallback append.
 4. `Coordinator`: `sourcePriority` default append, `activeSourceBundleID` case (or nil group), recompute visible-filter case.
-5. `AppDelegate`: config var, `isSourceEnabled` case, observeSettings sink(s) (enabled toggles dropFirst; config strings debounced 800 ms — never merge publishers of different element types), `reconcileSources` attach/detach block mirroring the MPD config-string pattern (port 0 clamps to the default).
-6. `PopoverView.isSourceEnabled` case; `AppleScriptSource.readScript` case returning `""` for non-AppleScript sources.
+5. `AppDelegate`: config var, `observeSettings` sink(s) (enabled toggles dropFirst; config strings debounced 800 ms — never merge publishers of different element types), `SourceReconciler` attach/detach block mirroring the MPD config-string pattern (port 0 clamps to the default). Enabled state lives in `AppSettings.isSourceEnabled`.
+6. `AppleScriptSource.readScript` case returning `""` for non-AppleScript sources.
 7. `SettingsView`: section header, toggle, fields/password Save (draft `@State` loaded in `onAppear`), `sourceError(.x)`, copy-diagnostics line.
 8. `docs/SOURCES.md` row, README bullet, CHANGELOG bullet.
 9. Wire unit tests with fixtures (fake tokens only), then `make test`.
