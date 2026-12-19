@@ -95,39 +95,25 @@ enum KodiWire {
 
 /// Kodi over its JSON-RPC HTTP interface (POST /jsonrpc).
 @MainActor
-final class KodiSource: PlaybackSource {
-    let id: SourceID = .kodi
-    var onUpdate: ((PlaybackState?) -> Void)?
-    var onError: ((String?) -> Void)?
-    var supportsQueue: Bool { true }
-    var supportsQueueJump: Bool { true }
+final class KodiSource: PollingSource {
+    override var supportsQueue: Bool { true }
+    override var supportsQueueJump: Bool { true }
 
     private let host: String
     private let port: Int
     private let username: String
-    private var timer: Timer?
-    private var running = false
-    private var generation = 0
-    private var lifecycle = 0
-    private var pollingInFlight = false
-    private var pollRequestedWhileInFlight = false
     private var requestID = 1
-    private var lastState = PlaybackState.idle
-    private var lastErrorText: String?
     private var playerID: Int?
     private var playlistID: Int?
     private var playlistPosition = -1
     private var lastHTTPStatus: Int?
-    private var artworkCache: [String: URL] = [:]
-    private var artworkOrder: [String] = []
-    private var failedArtwork: [String: Date] = [:]
-    private let artworkRetryInterval: TimeInterval = 60
-    private let artworkCacheLimit = 16
+    private let artworkCache = ArtworkFileCache()
 
     init(host: String, port: Int, username: String) {
         self.host = host
         self.port = port
         self.username = username.isEmpty ? "kodi" : username
+        super.init(id: .kodi)
     }
 
     private var unreachableMessage: String {
@@ -141,43 +127,23 @@ final class KodiSource: PlaybackSource {
 
     // MARK: - Lifecycle
 
-    func start() {
-        guard !running else { return }
-        running = true
-        lifecycle += 1
-        pollingInFlight = false
-        pollRequestedWhileInFlight = false
-        poll()
-        timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.poll() }
-        }
-        timer?.tolerance = 0.3
-    }
-
-    func stop() {
-        running = false
-        generation += 1
-        lifecycle += 1
-        pollingInFlight = false
-        pollRequestedWhileInFlight = false
-        timer?.invalidate()
-        timer = nil
-        reportError(nil)
-        publish(nil)
+    override func didStop() {
+        artworkCache.reset(deleteFiles: true)
     }
 
     // MARK: - Transport
 
-    func send(_ command: PlaybackCommand) {
+    override func send(_ command: PlaybackCommand) {
         guard running else { return }
-        generation += 1
-        let gen = generation
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard let playerID = await self.resolvePlayerID() else {
+                guard self.isActive(token) else { return }
                 self.reportError(self.unreachableMessage)
                 return
             }
+            guard self.isActive(token) else { return }
             self.playerID = playerID
             var call: (String, KodiWire.JSONDict)?
             switch command {
@@ -231,10 +197,8 @@ final class KodiSource: PlaybackSource {
             if let (method, params) = call {
                 _ = await self.rpc(method, params: params)
             }
-            guard self.running, self.generation == gen else { return }
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard self.running, self.generation == gen else { return }
-            self.poll()
+            guard self.isActive(token) else { return }
+            self.pollSoon(token: token)
         }
     }
 
@@ -329,71 +293,45 @@ final class KodiSource: PlaybackSource {
         return nil
     }
 
-    private func poll() {
-        guard running else { return }
-        if pollingInFlight {
-            pollRequestedWhileInFlight = true
+    override func pollOnce(token: Int) async {
+        let active = await rpc("Player.GetActivePlayers", params: [:])
+        guard isActive(token) else { return }
+        guard let active else {
+            reportError(lastHTTPStatus == 401 || lastHTTPStatus == 403 ? authMessage : unreachableMessage)
+            publish(nil)
             return
         }
-        pollingInFlight = true
-        pollRequestedWhileInFlight = false
-        let token = lifecycle
-        Task { @MainActor [weak self] in
-            defer {
-                if let self, self.lifecycle == token {
-                    self.pollingInFlight = false
-                    if self.pollRequestedWhileInFlight {
-                        self.pollRequestedWhileInFlight = false
-                        self.poll()
-                    }
-                }
-            }
-            guard let self else { return }
-            let active = await self.rpc("Player.GetActivePlayers", params: [:])
-            guard self.running, self.lifecycle == token else { return }
-            guard let active else {
-                self.reportError(self.lastHTTPStatus == 401 || self.lastHTTPStatus == 403 ? self.authMessage : self.unreachableMessage)
-                self.publish(nil)
-                return
-            }
-            guard let playerID = KodiWire.audioPlayerID(activePlayers: active) else {
-                self.reportError(nil)
-                self.playerID = nil
-                self.publish(nil)
-                return
-            }
-            self.playerID = playerID
-            guard let properties = await self.rpc("Player.GetProperties", params: [
-                "playerid": playerID,
-                "properties": ["speed", "time", "totaltime", "playlistid", "position", "repeat", "shuffled", "canshuffle", "canrepeat", "canseek"],
-            ]) as? KodiWire.JSONDict,
-                  let itemResult = await self.rpc("Player.GetItem", params: [
-                      "playerid": playerID,
-                      "properties": ["title", "artist", "album", "duration", "file", "art"],
-                  ]) as? KodiWire.JSONDict,
-                  let item = itemResult["item"] as? KodiWire.JSONDict else {
-                guard self.running, self.lifecycle == token else { return }
-                self.publish(nil)
-                return
-            }
-            guard self.running, self.lifecycle == token else { return }
-            if let playlistID = (properties["playlistid"] as? NSNumber)?.intValue {
-                self.playlistID = playlistID
-            }
-            if let position = (properties["position"] as? NSNumber)?.intValue {
-                self.playlistPosition = position
-            }
-            let artworkURL = await self.resolveArtworkURL(for: item)
-            guard self.running, self.lifecycle == token else { return }
-            self.reportError(nil)
-            self.publish(KodiWire.state(properties: properties, item: item, artworkURL: artworkURL))
+        guard let playerID = KodiWire.audioPlayerID(activePlayers: active) else {
+            reportError(nil)
+            self.playerID = nil
+            publish(nil)
+            return
         }
-    }
-
-    private func isSameOrigin(_ url: URL) -> Bool {
-        guard let urlHost = url.host?.lowercased(), urlHost == host.lowercased() else { return false }
-        let urlPort = url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
-        return urlPort == port
+        self.playerID = playerID
+        guard let properties = await rpc("Player.GetProperties", params: [
+            "playerid": playerID,
+            "properties": ["speed", "time", "totaltime", "playlistid", "position", "repeat", "shuffled", "canshuffle", "canrepeat", "canseek"],
+        ]) as? KodiWire.JSONDict,
+              let itemResult = await rpc("Player.GetItem", params: [
+                  "playerid": playerID,
+                  "properties": ["title", "artist", "album", "duration", "file", "art"],
+              ]) as? KodiWire.JSONDict,
+              let item = itemResult["item"] as? KodiWire.JSONDict else {
+            guard isActive(token) else { return }
+            publish(nil)
+            return
+        }
+        guard isActive(token) else { return }
+        if let playlistID = (properties["playlistid"] as? NSNumber)?.intValue {
+            self.playlistID = playlistID
+        }
+        if let position = (properties["position"] as? NSNumber)?.intValue {
+            self.playlistPosition = position
+        }
+        let artworkURL = await resolveArtworkURL(for: item)
+        guard isActive(token) else { return }
+        reportError(nil)
+        publish(KodiWire.state(properties: properties, item: item, artworkURL: artworkURL))
     }
 
     private func unresolvedArtworkPath(item: KodiWire.JSONDict) -> String? {
@@ -412,15 +350,16 @@ final class KodiSource: PlaybackSource {
     }
 
     private func resolveArtworkURL(for item: KodiWire.JSONDict) async -> URL? {
-        if let direct = KodiWire.kodiArtworkURL(item) { return direct }
+        if let direct = KodiWire.kodiArtworkURL(item) {
+            return direct.isFileURL || direct.isSameOrigin(host: host, port: port) ? direct : nil
+        }
         guard let thumb = unresolvedArtworkPath(item: item) else { return nil }
-        if let cached = artworkCache[thumb] { return cached }
-        if let failed = failedArtwork[thumb], Date().timeIntervalSince(failed) < artworkRetryInterval { return nil }
-        failedArtwork.removeValue(forKey: thumb)
+        if let cached = artworkCache.cached(thumb) { return cached }
+        guard artworkCache.shouldRetry(thumb) else { return nil }
         guard let result = await rpc("Files.PrepareDownload", params: ["path": thumb]) as? KodiWire.JSONDict,
               let details = result["details"] as? KodiWire.JSONDict,
               let path = details["path"] as? String, !path.isEmpty else {
-            failedArtwork[thumb] = Date()
+            artworkCache.markFailed(thumb)
             return nil
         }
         let url: URL?
@@ -430,8 +369,8 @@ final class KodiSource: PlaybackSource {
             let cleaned = path.hasPrefix("/") ? String(path.dropFirst()) : path
             url = URL(string: cleaned, relativeTo: URL(string: "http://\(host):\(port)/"))?.absoluteURL
         }
-        guard let url, isSameOrigin(url) else {
-            failedArtwork[thumb] = Date()
+        guard let url, url.isSameOrigin(host: host, port: port) else {
+            artworkCache.markFailed(thumb)
             return nil
         }
         var request = URLRequest(url: url)
@@ -441,43 +380,10 @@ final class KodiSource: PlaybackSource {
         request.setValue("Basic \(credential)", forHTTPHeaderField: "Authorization")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else {
-            failedArtwork[thumb] = Date()
+            artworkCache.markFailed(thumb)
             return nil
         }
-        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("kodi-art-\(abs(thumb.hashValue)).img")
-        guard (try? data.write(to: fileURL, options: .atomic)) != nil else {
-            failedArtwork[thumb] = Date()
-            return nil
-        }
-        artworkCache[thumb] = fileURL
-        artworkOrder.removeAll { $0 == thumb }
-        artworkOrder.append(thumb)
-        while artworkOrder.count > artworkCacheLimit {
-            let oldKey = artworkOrder.removeFirst()
-            if let oldURL = artworkCache.removeValue(forKey: oldKey) {
-                try? FileManager.default.removeItem(at: oldURL)
-            }
-        }
-        return fileURL
+        return artworkCache.store(thumb, data: data)
     }
 
-    // MARK: - Publishing
-
-    private func reportError(_ message: String?) {
-        guard message != lastErrorText else { return }
-        lastErrorText = message
-        onError?(message)
-    }
-
-    private func publish(_ state: PlaybackState?) {
-        if let state {
-            if state != lastState {
-                lastState = state
-                onUpdate?(state)
-            }
-        } else if lastState != .idle {
-            lastState = .idle
-            onUpdate?(nil)
-        }
-    }
 }

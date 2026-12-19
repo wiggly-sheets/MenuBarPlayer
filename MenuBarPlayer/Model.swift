@@ -202,6 +202,29 @@ enum SourceID: String, CaseIterable, Identifiable, Sendable {
         case .emby: "hifispeaker.fill"
         }
     }
+
+    /// Fixed bundle id for sources that are one app; nil when the app is
+    /// discovered from Now Playing or the source has no app.
+    var bundleIdentifier: String? {
+        switch self {
+        case .spotify: "com.spotify.client"
+        case .appleMusic: "com.apple.Music"
+        case .swinsian: "com.swinsian.Swinsian"
+        case .iina: "com.colliderli.iina"
+        case .vlc: "org.videolan.vlc"
+        case .plexamp: "tv.plex.plexamp"
+        default: nil
+        }
+    }
+
+    var isAppSource: Bool { bundleIdentifier != nil }
+
+    /// Order sources win in automatic mode when strict priority is on.
+    static let defaultPriority: [SourceID] = [
+        .mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc,
+        .jellyfin, .plexamp, .iina, .swinsian, .kodi, .jriver,
+        .foobar, .lyrion, .emby,
+    ]
 }
 
 enum PopoverMaterial: String, CaseIterable, Identifiable {
@@ -324,5 +347,34 @@ extension Track {
         case .artistOnly:
             return artist
         }
+    }
+}
+
+extension URL {
+    /// Same host and effective port as a server, so artwork URLs from
+    /// player metadata cannot point the app at arbitrary services.
+    func isSameOrigin(host: String, port: Int) -> Bool {
+        guard let urlHost = self.host?.lowercased(), urlHost == host.lowercased() else { return false }
+        let urlPort = self.port ?? (scheme?.lowercased() == "https" ? 443 : 80)
+        return urlPort == port
+    }
+}
+
+extension PlaybackState {
+    /// Position extrapolated to a date while playing, else the last known one.
+    func predictedPosition(at date: Date = Date()) -> TimeInterval {
+        status == .playing ? position + date.timeIntervalSince(updatedAt) : position
+    }
+}
+
+/// A position sampled at a moment, extrapolated while playback runs.
+/// The popover anchors to its own clock so display updates stay smooth
+/// between source polls.
+struct PositionAnchor: Equatable, Sendable {
+    var position: Double = 0
+    var date: Date = .now
+
+    func predicted(isPlaying: Bool, at date: Date = Date()) -> Double {
+        position + (isPlaying ? date.timeIntervalSince(self.date) : 0)
     }
 }

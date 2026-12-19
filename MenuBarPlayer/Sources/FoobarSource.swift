@@ -149,7 +149,7 @@ enum FoobarWire {
 /// upstream (v0.11); the API is implemented from its documentation
 /// and parser-tested.
 @MainActor
-final class FoobarSource: PlaybackSource {
+final class FoobarSource: PollingSource {
     /// Copies the bundled Beefweb component (built from upstream master,
     /// MIT licensed) into foobar2000's user-components folder.
     /// Returns nil on success, an error message otherwise.
@@ -175,24 +175,12 @@ final class FoobarSource: PlaybackSource {
         }
     }
 
-    let id: SourceID = .foobar
-    var onUpdate: ((PlaybackState?) -> Void)?
-    var onError: ((String?) -> Void)?
-
-    var supportsQueue: Bool { true }
-    var supportsQueueJump: Bool { true }
+    override var supportsQueue: Bool { true }
+    override var supportsQueueJump: Bool { true }
 
     private let host: String
     private let port: Int
-    private var timer: Timer?
-    private var generation = 0
-    private var lifecycle = 0
-    private var running = false
-    private var polling = false
-    private var pollRequestedWhileInFlight = false
     private var queuePlaylistID: String?
-    private var lastState: PlaybackState?
-    private var lastErrorText: String?
     private var lastPlaylistID: String?
     private var lastPlaylistIndex = -1
     private var lastActiveIndex = -1
@@ -202,6 +190,7 @@ final class FoobarSource: PlaybackSource {
     init(host: String, port: Int) {
         self.host = host
         self.port = port
+        super.init(id: .foobar)
     }
 
     private var columnsQuery: String { "columns=%25title%25,%25artist%25,%25album%25,%25path%25" }
@@ -210,32 +199,7 @@ final class FoobarSource: PlaybackSource {
         "Beefweb unreachable at \(host):\(port). Install the Beefweb plugin in foobar2000 or DeaDBeeF and set host and port in Settings."
     }
 
-    func start() {
-        running = true
-        lifecycle += 1
-        polling = false
-        pollRequestedWhileInFlight = false
-        timer?.invalidate()
-        poll()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll() }
-        }
-        timer?.tolerance = 0.3
-    }
-
-    func stop() {
-        running = false
-        polling = false
-        pollRequestedWhileInFlight = false
-        lifecycle += 1
-        timer?.invalidate()
-        timer = nil
-        generation += 1
-        reportError(nil)
-        publish(nil)
-    }
-
-    func send(_ command: PlaybackCommand) {
+    override func send(_ command: PlaybackCommand) {
         let request: (path: String, body: Data?)?
         switch command {
         case .playPause: request = ("player/play-pause", Data("{}".utf8))
@@ -276,13 +240,11 @@ final class FoobarSource: PlaybackSource {
             request = ("player/play/\(playlistID)/\(position)", Data("{}".utf8))
         }
         guard let request else { return }
-        let gen = generation
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { return }
             _ = await self.fetch(request.path, method: "POST", body: request.body)
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard gen == self.generation else { return }
-            self.poll()
+            self.pollSoon(token: token)
         }
     }
 
@@ -364,61 +326,25 @@ final class FoobarSource: PlaybackSource {
         }
     }
 
-    private func poll() {
-        guard running else { return }
-        if polling {
-            pollRequestedWhileInFlight = true
+    override func pollOnce(token: Int) async {
+        guard let data = await fetch("player?\(columnsQuery)", method: "GET", body: nil),
+              let root = FoobarWire.dict(data),
+              let player = FoobarWire.player(in: root) else {
+            guard isActive(token) else { return }
+            reportError(unreachableMessage)
+            publish(nil)
             return
         }
-        polling = true
-        pollRequestedWhileInFlight = false
-        generation += 1
-        let gen = generation
-        let token = lifecycle
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            defer {
-                if self.generation == gen {
-                    self.polling = false
-                    if self.pollRequestedWhileInFlight {
-                        self.pollRequestedWhileInFlight = false
-                        self.poll()
-                    }
-                }
-            }
-            guard let data = await self.fetch("player?\(self.columnsQuery)", method: "GET", body: nil),
-                  let root = FoobarWire.dict(data),
-                  let player = FoobarWire.player(in: root) else {
-                guard self.running, self.lifecycle == token, gen == self.generation else { return }
-                self.reportError(self.unreachableMessage)
-                self.publish(nil)
-                return
-            }
-            guard self.running, self.lifecycle == token, gen == self.generation else { return }
-            self.lastPlaylistID = FoobarWire.playlistID(in: player)
-            self.lastPlaylistIndex = FoobarWire.playlistIndex(in: player)
-            self.lastActiveIndex = FoobarWire.activeIndex(in: player)
-            if let mode = FoobarWire.playbackMode(in: player) {
-                self.lastEnumNames = mode.names
-                self.lastModeIndex = mode.index
-            }
-            self.reportError(nil)
-            let artworkURL = FoobarWire.artworkURL(host: self.host, port: self.port, player: player)
-            self.publish(FoobarWire.state(player: player, now: Date(), artworkURL: artworkURL))
+        guard isActive(token) else { return }
+        lastPlaylistID = FoobarWire.playlistID(in: player)
+        lastPlaylistIndex = FoobarWire.playlistIndex(in: player)
+        lastActiveIndex = FoobarWire.activeIndex(in: player)
+        if let mode = FoobarWire.playbackMode(in: player) {
+            lastEnumNames = mode.names
+            lastModeIndex = mode.index
         }
-    }
-
-    private func publish(_ state: PlaybackState?) {
-        if state != lastState {
-            lastState = state
-            onUpdate?(state)
-        }
-    }
-
-    private func reportError(_ text: String?) {
-        if text != lastErrorText {
-            lastErrorText = text
-            onError?(text)
-        }
+        reportError(nil)
+        let artworkURL = FoobarWire.artworkURL(host: host, port: port, player: player)
+        publish(FoobarWire.state(player: player, now: Date(), artworkURL: artworkURL))
     }
 }

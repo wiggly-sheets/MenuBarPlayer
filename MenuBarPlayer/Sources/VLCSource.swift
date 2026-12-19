@@ -196,25 +196,13 @@ private final class PlaylistXMLParser: NSObject, XMLParserDelegate {
 /// Playback source for VLC over its HTTP interface. Requires the web
 /// interface enabled in VLC; its password lives in the Keychain.
 @MainActor
-final class VLCSource: PlaybackSource {
-    let id: SourceID = .vlc
-    var onUpdate: ((PlaybackState?) -> Void)?
-    var onError: ((String?) -> Void)?
-
-    var supportsQueue: Bool { true }
-    var supportsQueueJump: Bool { true }
+final class VLCSource: PollingSource {
+    override var supportsQueue: Bool { true }
+    override var supportsQueueJump: Bool { true }
 
     private let host: String
     private let port: Int
     private let isLocalHost: Bool
-    private var timer: Timer?
-    private var running = false
-    private var polling = false
-    private var pollRequestedWhileInFlight = false
-    private var generation = 0
-    private var lifecycle = 0
-    private var lastState = PlaybackState.idle
-    private var lastErrorText: String?
     private var lastStatusString: String?
     private var lastRandom: Bool?
     private var lastLoop: Bool?
@@ -231,35 +219,10 @@ final class VLCSource: PlaybackSource {
         self.host = host
         self.port = port
         self.isLocalHost = VLCWire.isLoopback(host: host)
+        super.init(id: .vlc)
     }
 
-    func start() {
-        guard timer == nil else { return }
-        running = true
-        lifecycle += 1
-        polling = false
-        pollRequestedWhileInFlight = false
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll() }
-        }
-        timer?.tolerance = 0.3
-        poll()
-    }
-
-    func stop() {
-        timer?.invalidate()
-        timer = nil
-        running = false
-        polling = false
-        pollRequestedWhileInFlight = false
-        generation += 1
-        lifecycle += 1
-        lastErrorText = nil
-        onError?(nil)
-        publish(nil)
-    }
-
-    func send(_ command: PlaybackCommand) {
+    override func send(_ command: PlaybackCommand) {
         guard running else { return }
         var paths: [String] = []
         switch command {
@@ -310,11 +273,9 @@ final class VLCSource: PlaybackSource {
             guard let self else { return }
             for path in paths {
                 _ = await self.fetch(path)
-                guard self.running, self.lifecycle == token else { return }
+                guard self.isActive(token) else { return }
             }
-            try? await Task.sleep(for: .milliseconds(300))
-            guard self.running, self.lifecycle == token else { return }
-            self.poll()
+            self.pollSoon(token: token)
         }
     }
 
@@ -350,76 +311,42 @@ final class VLCSource: PlaybackSource {
 
     // MARK: - Polling
 
-    private func poll() {
-        guard running else { return }
-        if polling {
-            pollRequestedWhileInFlight = true
+    override func pollOnce(token: Int) async {
+        guard let statusXML = await fetch("status.xml") else {
+            guard isActive(token) else { return }
+            reportError(unreachableMessage)
+            publish(nil)
             return
         }
-        polling = true
-        pollRequestedWhileInFlight = false
-        generation += 1
-        let gen = generation
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            defer {
-                if self.generation == gen {
-                    self.polling = false
-                    if self.pollRequestedWhileInFlight {
-                        self.pollRequestedWhileInFlight = false
-                        self.poll()
-                    }
-                }
-            }
-            guard let statusXML = await self.fetch("status.xml") else {
-                guard self.running, self.generation == gen else { return }
-                self.reportError(self.unreachableMessage)
-                self.publish(nil)
-                return
-            }
-            let (scalars, meta) = VLCWire.parseStatus(statusXML)
-            self.lastStatusString = scalars["state"]?.lowercased()
-            self.lastRandom = scalars["random"].map { $0 == "true" }
-            self.lastLoop = scalars["loop"].map { $0 == "true" }
-            self.lastRepeat = scalars["repeat"].map { $0 == "true" }
-            let currentLeafID = scalars["currentplid"].flatMap { Int($0) }
-            var currentName: String?
-            var currentURI: String?
-            if let playlistXML = await self.fetch("playlist.xml") {
-                let leaves = VLCWire.parsePlaylist(playlistXML)
-                self.leafIDByPosition = Dictionary(
-                    uniqueKeysWithValues: leaves.enumerated().map { ($0.offset, $0.element.id) })
-                currentName = leaves.first { $0.id == currentLeafID }?.name
-                currentURI = leaves.first { $0.id == currentLeafID }?.uri
-            }
-            guard self.running, self.generation == gen else { return }
-            self.reportError(nil)
-            var nextState = VLCWire.state(
-                scalars: scalars, meta: meta, currentName: currentName, isLocalHost: self.isLocalHost)
-            if let uri = currentURI, let path = VLCWire.localFilePath(uri, isLocalHost: self.isLocalHost) {
-                nextState?.track?.localPath = path
-            }
-            self.publish(nextState)
+        guard isActive(token) else { return }
+        let (scalars, parsedMeta) = VLCWire.parseStatus(statusXML)
+        var meta = parsedMeta
+        if let raw = meta["arturl"], let url = URL(string: raw), !url.isFileURL,
+           !url.isSameOrigin(host: host, port: port) {
+            meta["arturl"] = nil
         }
-    }
-
-    private func reportError(_ message: String?) {
-        guard message != lastErrorText else { return }
-        lastErrorText = message
-        onError?(message)
-    }
-
-    private func publish(_ state: PlaybackState?) {
-        guard let state else {
-            if lastState != .idle {
-                lastState = .idle
-                onUpdate?(nil)
-            }
-            return
+        lastStatusString = scalars["state"]?.lowercased()
+        lastRandom = scalars["random"].map { $0 == "true" }
+        lastLoop = scalars["loop"].map { $0 == "true" }
+        lastRepeat = scalars["repeat"].map { $0 == "true" }
+        let currentLeafID = scalars["currentplid"].flatMap { Int($0) }
+        var currentName: String?
+        var currentURI: String?
+        if let playlistXML = await fetch("playlist.xml") {
+            let leaves = VLCWire.parsePlaylist(playlistXML)
+            leafIDByPosition = Dictionary(
+                uniqueKeysWithValues: leaves.enumerated().map { ($0.offset, $0.element.id) })
+            currentName = leaves.first { $0.id == currentLeafID }?.name
+            currentURI = leaves.first { $0.id == currentLeafID }?.uri
         }
-        let changed = state != lastState
-        lastState = state
-        if changed { onUpdate?(state) }
+        guard isActive(token) else { return }
+        reportError(nil)
+        var nextState = VLCWire.state(
+            scalars: scalars, meta: meta, currentName: currentName, isLocalHost: isLocalHost)
+        if let uri = currentURI, let path = VLCWire.localFilePath(uri, isLocalHost: isLocalHost) {
+            nextState?.track?.localPath = path
+        }
+        publish(nextState)
     }
 
     // MARK: - HTTP

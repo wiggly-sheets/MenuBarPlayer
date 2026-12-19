@@ -113,7 +113,7 @@ enum MPVWire {
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 600, height: 600)
         guard let image = try? generator.copyCGImage(at: CMTime(seconds: 1, preferredTimescale: 600), actualTime: nil) else { return nil }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mpv-cover-\(abs(path.hashValue)).jpg")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mpv-cover-\(ArtworkFileCache.stableHash(path)).jpg")
         guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { return nil }
@@ -162,25 +162,14 @@ enum MPVWire {
 /// Each poll/send opens a short-lived connection, sends request_id-tagged
 /// commands and collects replies until all arrive or a 3s timeout hits.
 @MainActor
-final class MPVSource: PlaybackSource {
-    let id: SourceID
+final class MPVSource: PollingSource {
     private let displayName: String
-    var onUpdate: ((PlaybackState?) -> Void)?
-    var onError: ((String?) -> Void)?
 
-    var supportsQueue: Bool { true }
-    var supportsQueueJump: Bool { true }
+    override var supportsQueue: Bool { true }
+    override var supportsQueueJump: Bool { true }
 
     private let socketPath: String
     private let connQueue = DispatchQueue(label: "com.zm.menubarplayer.mpv")
-    private var timer: Timer?
-    private var running = false
-    private var generation = 0
-    private var lifecycle = 0
-    private var pollingInFlight = false
-    private var pollRequestedWhileInFlight = false
-    private var lastState = PlaybackState.idle
-    private var lastErrorText: String?
     /// Touched only on connQueue.
     private nonisolated(unsafe) var inflight: [NWConnection] = []
 
@@ -192,46 +181,27 @@ final class MPVSource: PlaybackSource {
 
     init(socketPath: String, id: SourceID = .mpv, displayName: String = "mpv") {
         self.socketPath = socketPath
-        self.id = id
         self.displayName = displayName
+        super.init(id: id)
     }
 
-    func start() {
-        guard timer == nil else { return }
-        running = true
-        lifecycle += 1
-        pollingInFlight = false
-        pollRequestedWhileInFlight = false
-        if socketPath.isEmpty {
+    override func canStart() -> Bool {
+        guard !socketPath.isEmpty else {
             reportError("\(displayName) socket path is empty. Set it in Settings.")
-            return
+            return false
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll() }
-        }
-        timer?.tolerance = 0.3
-        poll()
+        return true
     }
 
-    func stop() {
-        timer?.invalidate()
-        timer = nil
-        running = false
-        generation += 1
-        lifecycle += 1
-        pollingInFlight = false
-        pollRequestedWhileInFlight = false
+    override func didStop() {
         connQueue.async { [weak self] in
             guard let self else { return }
             for connection in inflight { connection.cancel() }
             inflight.removeAll()
         }
-        lastErrorText = nil
-        onError?(nil)
-        publish(nil)
     }
 
-    func send(_ command: PlaybackCommand) {
+    override func send(_ command: PlaybackCommand) {
         guard running else { return }
         var objects: [[String: Any]] = []
         func obj(_ command: [Any], id: Int) {
@@ -271,13 +241,9 @@ final class MPVSource: PlaybackSource {
         case .playAtPosition(let position):
             obj(["playlist-play-index", position], id: 1)
         }
+        let token = lifecycle
         request(objects) { _ in }
-        let gen = generation
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(300))
-            guard let self, self.running, self.generation == gen else { return }
-            self.poll()
-        }
+        pollSoon(after: .milliseconds(300), token: token)
     }
 
     func fetchQueue(completion: @escaping ([QueueItem]) -> Void) {
@@ -318,50 +284,34 @@ final class MPVSource: PlaybackSource {
         return url
     }
 
-    private func poll() {
-        guard running else { return }
-        if pollingInFlight {
-            pollRequestedWhileInFlight = true
-            return
-        }
-        pollingInFlight = true
-        pollRequestedWhileInFlight = false
-        let token = lifecycle
+    override func pollOnce(token: Int) async {
         let objects: [[String: Any]] = Self.pollProperties.enumerated().map { index, name -> [String: Any] in
             ["command": ["get_property", name], "request_id": index + 1]
         }
-        request(objects) { [weak self] results in
-            Task { @MainActor in
-                defer {
-                    if let self, self.lifecycle == token {
-                        self.pollingInFlight = false
-                        if self.pollRequestedWhileInFlight {
-                            self.pollRequestedWhileInFlight = false
-                            self.poll()
-                        }
-                    }
-                }
-                guard let self, self.running, self.lifecycle == token else { return }
-                if results.isEmpty {
-                    self.reportUnreachable()
-                    self.publish(nil)
-                    return
-                }
-                self.reportError(nil)
-                var props: [String: Any] = [:]
-                for (index, name) in Self.pollProperties.enumerated() {
-                    if let value = results[index + 1] {
-                        props[name] = value
-                    }
-                }
-                var state = MPVWire.state(properties: props)
-                if let localPath = state?.track?.localPath {
-                    state?.track?.artworkURL = await self.embeddedArtworkURL(path: localPath)
-                    guard self.running, self.lifecycle == token else { return }
-                }
-                self.publish(state)
+        let results: [Int: Any] = await withCheckedContinuation { continuation in
+            request(objects) { results in
+                continuation.resume(returning: results)
             }
         }
+        guard isActive(token) else { return }
+        if results.isEmpty {
+            reportUnreachable()
+            publish(nil)
+            return
+        }
+        reportError(nil)
+        var props: [String: Any] = [:]
+        for (index, name) in Self.pollProperties.enumerated() {
+            if let value = results[index + 1] {
+                props[name] = value
+            }
+        }
+        var state = MPVWire.state(properties: props)
+        if let localPath = state?.track?.localPath {
+            state?.track?.artworkURL = await embeddedArtworkURL(path: localPath)
+            guard isActive(token) else { return }
+        }
+        publish(state)
     }
 
     private func reportUnreachable() {
@@ -370,25 +320,6 @@ final class MPVSource: PlaybackSource {
         } else {
             reportError("\(displayName) socket not found at \(socketPath). Start \(displayName) with --input-ipc-server=\(socketPath).")
         }
-    }
-
-    private func reportError(_ message: String?) {
-        guard message != lastErrorText else { return }
-        lastErrorText = message
-        onError?(message)
-    }
-
-    private func publish(_ state: PlaybackState?) {
-        guard let state else {
-            if lastState != .idle {
-                lastState = .idle
-                onUpdate?(nil)
-            }
-            return
-        }
-        let changed = state != lastState
-        lastState = state
-        if changed { onUpdate?(state) }
     }
 
     // MARK: - One-shot IPC requests (connQueue)

@@ -16,21 +16,12 @@ import UniformTypeIdentifiers
 /// user grants once in the automation prompt. Denial is reported through
 /// onError instead of failing silently.
 @MainActor
-final class AppleScriptSource: PlaybackSource {
-    let id: SourceID
-    var onUpdate: ((PlaybackState?) -> Void)?
-    var onError: ((String?) -> Void)?
-    var supportsQueue: Bool { id == .swinsian }
+final class AppleScriptSource: PollingSource {
+    override var supportsQueue: Bool { id == .swinsian }
+    override var usesRepeatingPollTimer: Bool { false }
 
     private let queue = DispatchQueue(label: "com.zm.menubarplayer.applescript")
-    private var timer: Timer?
     private var watchdog: Timer?
-    private var polling = false
-    private var running = false
-    private var generation = 0
-    private var lifecycle = 0
-    private var lastState = PlaybackState.idle
-    private var pollInterval: TimeInterval = 2
 
     private var bundleID: String {
         switch id {
@@ -60,42 +51,16 @@ final class AppleScriptSource: PlaybackSource {
     /// so the native routes cannot miss it.
     private var storedPathKey: String? { id == .spotify ? "spotifyAppPath" : nil }
 
-    init(id: SourceID) {
-        self.id = id
+    override init(id: SourceID) {
+        super.init(id: id)
     }
 
-    func start() {
-        guard !running else { return }
-        running = true
-        lifecycle += 1
-        schedulePoll(after: 0)
-    }
-
-    private func schedulePoll(after delay: TimeInterval? = nil) {
-        timer?.invalidate()
-        let timer = Timer.scheduledTimer(withTimeInterval: delay ?? pollInterval, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.running else { return }
-                self.poll()
-                self.schedulePoll()
-            }
-        }
-        timer.tolerance = 0.3
-        self.timer = timer
-    }
-
-    func stop() {
-        running = false
-        lifecycle += 1
-        generation += 1
-        timer?.invalidate()
-        timer = nil
+    override func didStop() {
         watchdog?.invalidate()
         watchdog = nil
-        polling = false
     }
 
-    func send(_ command: PlaybackCommand) {
+    override func send(_ command: PlaybackCommand) {
         guard running, isAppRunning, let target = resolveTarget() else { return }
         var script: String
         switch command {
@@ -128,17 +93,13 @@ final class AppleScriptSource: PlaybackSource {
             script = Self.repeatScript(mode: mode, id: id, target: target)
         }
         script = "with timeout of 5 seconds\n" + script + "\nend timeout"
-        let gen = generation
+        let token = lifecycle
         run(script) { [weak self] output, errorCode in
-            guard let self, self.running, self.generation == gen else { return }
+            guard let self, self.isActive(token) else { return }
             self.report(errorCode: errorCode)
             _ = output
         }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard running, generation == gen else { return }
-            poll()
-        }
+        pollSoon(after: .milliseconds(400), token: token)
     }
 
     // MARK: - Locating the app
@@ -271,8 +232,7 @@ final class AppleScriptSource: PlaybackSource {
 
     // MARK: - Reading
 
-    private func poll() {
-        guard running, !polling else { return }
+    override func pollOnce(token: Int) async {
         guard let target = resolveTarget() else {
             publish(nil)
             return
@@ -281,35 +241,32 @@ final class AppleScriptSource: PlaybackSource {
             publish(nil)
             return
         }
-        polling = true
-        generation += 1
-        let gen = generation
         let script = readScript(for: target)
-        queue.async { [weak self] in
-            let (output, errorCode) = AppleScriptSource.executeDetailed(script)
-            Task { @MainActor in
-                guard let self, self.running, self.generation == gen else { return }
-                self.polling = false
-                self.watchdog?.invalidate()
-                self.watchdog = nil
-                self.report(errorCode: errorCode)
-                if errorCode == nil {
-                    self.consume(output)
-                } else {
-                    self.publish(nil)
-                }
-            }
-        }
         // A hung target app must not wedge polling forever: after 8s
         // publish idle but hold single-flight, so polls cannot pile up
         // behind the blocked script on the serial queue.
         watchdog?.invalidate()
-        watchdog = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.generation == gen else { return }
+        let watchdog = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isActive(token) else { return }
                 self.publish(nil)
-                self.onError?("\(self.id.displayName) is not responding.")
+                self.reportError("\(self.id.displayName) is not responding.")
             }
+        }
+        self.watchdog = watchdog
+        let (output, errorCode) = await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(returning: AppleScriptSource.executeDetailed(script))
+            }
+        }
+        guard isActive(token) else { return }
+        watchdog.invalidate()
+        self.watchdog = nil
+        report(errorCode: errorCode)
+        if errorCode == nil {
+            consume(output)
+        } else {
+            publish(nil)
         }
     }
 
@@ -322,13 +279,13 @@ final class AppleScriptSource: PlaybackSource {
 
     private func report(errorCode: Int?) {
         guard let errorCode else {
-            onError?(nil)
+            reportError(nil)
             return
         }
         if errorCode == -1743 {
-            onError?("Automation permission denied. Allow MenuBarPlayer in System Settings > Privacy & Security > Automation.")
+            reportError("Automation permission denied. Allow MenuBarPlayer in System Settings > Privacy & Security > Automation.")
         } else {
-            onError?("\(displayNameForError) isn't responding (error \(errorCode)).")
+            reportError("\(displayNameForError) isn't responding (error \(errorCode)).")
         }
     }
 
@@ -385,8 +342,15 @@ final class AppleScriptSource: PlaybackSource {
         return items
     }
 
-    nonisolated private static let musicArtworkDirectory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("MenuBarPlayerMusicArtwork", isDirectory: true)
+    // Wiped once per launch: Music writes one artwork file per track and
+    // never removes them, so a persistent directory grows without bound.
+    nonisolated private static let musicArtworkDirectory: URL = {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MenuBarPlayerMusicArtwork", isDirectory: true)
+        try? FileManager.default.removeItem(at: directory)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }()
 
     nonisolated static func appleScriptLiteral(_ value: String) -> String {
         "\"" + value
@@ -406,10 +370,7 @@ final class AppleScriptSource: PlaybackSource {
     }
 
     private func readScript(for target: String) -> String {
-        if id == .appleMusic {
-            try? FileManager.default.createDirectory(at: Self.musicArtworkDirectory, withIntermediateDirectories: true)
-        }
-        return Self.readScript(id: id, target: target)
+        Self.readScript(id: id, target: target)
     }
 
     nonisolated static let cleanTextHandler = """
@@ -613,18 +574,12 @@ final class AppleScriptSource: PlaybackSource {
         return state
     }
 
-    private func publish(_ state: PlaybackState?) {
+    override func stateForPublication(_ state: PlaybackState?) -> PlaybackState? {
         guard let state else {
             pollInterval = 5
-            if lastState != .idle {
-                lastState = .idle
-                onUpdate?(nil)
-            }
-            return
+            return nil
         }
         pollInterval = state.track == nil ? 5 : 2
-        let changed = state != lastState
-        lastState = state
-        if changed { onUpdate?(state) }
+        return state
     }
 }

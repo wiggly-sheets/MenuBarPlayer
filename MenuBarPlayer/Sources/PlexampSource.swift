@@ -15,7 +15,6 @@ enum PlexampWire {
         var artPath: String? = nil
         var thumbPath: String? = nil
         var parentRatingKey: String? = nil
-        var grandparentRatingKey: String? = nil
     }
 
     struct QueueFile {
@@ -228,7 +227,7 @@ enum PlexampWire {
                 artist: (raw["grandparentTitle"] as? String) ?? "",
                 album: (raw["parentTitle"] as? String) ?? "",
                 artPath: raw["art"] as? String,
-                thumbPath: raw["thumb"] as? String, parentRatingKey: stringID(raw["parentRatingKey"]), grandparentRatingKey: stringID(raw["grandparentRatingKey"]) ))
+                thumbPath: raw["thumb"] as? String, parentRatingKey: stringID(raw["parentRatingKey"]) ))
         }
         return QueueFile(
             entries: entries,
@@ -262,12 +261,13 @@ enum PlexampWire {
 /// No token needed on 127.0.0.1:32500. Queue metadata comes from the
 /// local PlayQueue.json file; the timeline poll supplies state.
 @MainActor
-final class PlexampSource: PlaybackSource {
-    let id: SourceID = .plexamp
-    var onUpdate: ((PlaybackState?) -> Void)?
-    var onError: ((String?) -> Void)?
-    var supportsQueue: Bool { true }
-    var supportsQueueJump: Bool { true }
+final class PlexampSource: PollingSource {
+    override var supportsQueue: Bool { true }
+    override var supportsQueueJump: Bool { true }
+
+    init() {
+        super.init(id: .plexamp)
+    }
 
     static let baseURL = "http://127.0.0.1:32500"
     static var playQueuePath: String {
@@ -279,7 +279,7 @@ final class PlexampSource: PlaybackSource {
     var session: URLSession = .shared
     var requestTimeout: TimeInterval = 5
     var queueFilePath: String = PlexampSource.playQueuePath
-    var tokenProvider: () -> String? = {
+    var tokenProvider: @Sendable () -> String? = {
         if let manual = PlexampKeychain.token(), !manual.isEmpty { return manual }
         return PlexampSource.storedToken(asyncStoragePath: PlexampSource.asyncStoragePath)
     }
@@ -295,15 +295,7 @@ final class PlexampSource: PlaybackSource {
         return token
     }
 
-    private var timer: Timer?
-    var running = false
-    private var generation = 0
-    private var lifecycle = 0
-    private var pollingInFlight = false
-    private var pollRequestedWhileInFlight = false
     private var commandID = 1
-    private var lastState = PlaybackState.idle
-    private var lastErrorText: String?
     private var lastEntries: [PlexampWire.Entry] = []
     private var lastTimeline: PlexampWire.Attrs?
     private var lastSelectedItemID: String?
@@ -316,48 +308,23 @@ final class PlexampSource: PlaybackSource {
 
     // MARK: - Lifecycle
 
-    func start() {
-        guard !running else { return }
-        lifecycle += 1
-        running = true
-        pollingInFlight = false
-        pollRequestedWhileInFlight = false
-        poll()
-        timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.poll() }
-        }
-        timer?.tolerance = 0.3
-    }
-
-    func stop() {
-        running = false
-        generation += 1
-        lifecycle += 1
-        pollingInFlight = false
-        pollRequestedWhileInFlight = false
-        timer?.invalidate()
-        timer = nil
+    override func didStop() {
         invalidateStreams()
-        reportError(nil)
-        publish(nil)
     }
 
     // MARK: - Transport
 
-    func send(_ command: PlaybackCommand) {
+    override func send(_ command: PlaybackCommand) {
         guard running else { return }
-        generation += 1
-        let gen = generation
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { return }
             let path = await self.commandPath(for: command)
             if let path {
                 _ = await self.get(path)
             }
-            guard self.running, self.generation == gen else { return }
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard self.running, self.generation == gen else { return }
-            self.poll()
+            guard self.isActive(token) else { return }
+            self.pollSoon(token: token)
         }
     }
 
@@ -393,9 +360,6 @@ final class PlexampSource: PlaybackSource {
             }
             return "/player/playback/setParameters?commandID=\(nextCommandID())&repeat=\(value)&type=music"
         case .playAtPosition(let position):
-            if let queueFile = readQueueFile() {
-                refresh(from: queueFile)
-            }
             guard lastEntries.indices.contains(position), !lastEntries[position].key.isEmpty else { return nil }
             let key = lastEntries[position].key
                 .replacingOccurrences(of: "&", with: "%26")
@@ -416,7 +380,7 @@ final class PlexampSource: PlaybackSource {
                 if let timeline { self.lastTimeline = timeline }
             }
             guard self.running, self.lifecycle == token else { completion([]); return }
-            if let queueFile = self.readQueueFile() {
+            if let queueFile = await self.readQueueFile() {
                 self.refresh(from: queueFile)
             }
             completion(PlexampWire.queueItems(
@@ -429,9 +393,21 @@ final class PlexampSource: PlaybackSource {
 
     // MARK: - Polling / HTTP
 
-    private func readQueueFile() -> PlexampWire.QueueFile? {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: queueFilePath)) else { return nil }
+    private func readQueueFile() async -> PlexampWire.QueueFile? {
+        let path = queueFilePath
+        return await Task.detached(priority: .utility) {
+            PlexampSource.readQueueFile(path: path)
+        }.value
+    }
+
+    nonisolated static func readQueueFile(path: String) -> PlexampWire.QueueFile? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return nil }
         return PlexampWire.parseQueueFile(data)
+    }
+
+    private func resolvedToken() async -> String? {
+        let provider = tokenProvider
+        return await Task.detached(priority: .utility) { provider() }.value
     }
 
     private func refresh(from queueFile: PlexampWire.QueueFile) {
@@ -522,84 +498,66 @@ final class PlexampSource: PlaybackSource {
         return handle
     }
 
-    private func poll() {
-        guard running else { return }
-        if pollingInFlight {
-            pollRequestedWhileInFlight = true
+    override func pollOnce(token: Int) async {
+        guard let data = await get("/player/timeline/poll?commandID=\(nextCommandID())&wait=0") else {
+            guard isActive(token) else { return }
+            reportError(Self.unreachableMessage)
+            lastTimeline = nil
+            publish(nil)
             return
         }
-        pollingInFlight = true
-        pollRequestedWhileInFlight = false
-        let token = lifecycle
-        Task { @MainActor [weak self] in
-            defer {
-                if let self, self.lifecycle == token {
-                    self.pollingInFlight = false
-                    if self.pollRequestedWhileInFlight {
-                        self.pollRequestedWhileInFlight = false
-                        self.poll()
-                    }
-                }
-            }
-            guard let self else { return }
-            guard let data = await self.get("/player/timeline/poll?commandID=\(self.nextCommandID())&wait=0") else {
-                guard self.running, self.lifecycle == token else { return }
-                self.reportError(Self.unreachableMessage)
-                self.lastTimeline = nil
-                self.publish(nil)
-                return
-            }
-            guard let timeline = PlexampWire.pickTimeline(PlexampWire.parseTimelines(data)) else {
-                guard self.running, self.lifecycle == token else { return }
-                self.reportError(nil)
-                self.lastTimeline = nil
-                self.publish(nil)
-                return
-            }
-            guard self.running, self.lifecycle == token else { return }
-            if let queueFile = self.readQueueFile() {
-                self.refresh(from: queueFile)
-            }
-            self.lastTimeline = timeline
-            self.reportError(nil)
-            let tokenValue = self.tokenProvider()
-            let key = tokenValue.flatMap { PlexampWire.streamCacheKey(timeline: timeline, token: $0) }
-            if key == nil { self.invalidateStreams() }
-            var state = PlexampWire.state(timeline: timeline, entries: self.lastEntries, artworkToken: tokenValue)
-            let resolvedTrack = state?.track
-            if var current = state {
-                if let key, let cached = self.streamCache, cached.key == key {
-                    current.track?.localPath = cached.handle
-                }
-                if let artwork = current.track?.artworkURL {
-                    let registered = WaveformStreamRegistry.shared.register(artwork)
-                    if self.artworkHandle != registered {
-                        if let old = self.artworkHandle {
-                            WaveformStreamRegistry.shared.unregister(old)
-                        }
-                        self.artworkHandle = registered
-                    }
-                    current.track?.artworkURL = URL(string: registered)
-                }
-                state = current
-                if let key, self.streamCache?.key != key, self.streamResolution?.key != key {
-                    self.resolveStreamInBackground(
-                        timeline: timeline, token: tokenValue, track: resolvedTrack, lifecycle: self.lifecycle)
-                }
-            }
-            guard self.running, self.lifecycle == token else { return }
-            self.publish(state)
+        guard let timeline = PlexampWire.pickTimeline(PlexampWire.parseTimelines(data)) else {
+            guard isActive(token) else { return }
+            reportError(nil)
+            lastTimeline = nil
+            publish(nil)
+            return
         }
+        guard isActive(token) else { return }
+        if let queueFile = await readQueueFile() {
+            guard isActive(token) else { return }
+            refresh(from: queueFile)
+        }
+        lastTimeline = timeline
+        reportError(nil)
+        let tokenValue = await resolvedToken()
+        guard isActive(token) else { return }
+        let key = tokenValue.flatMap { PlexampWire.streamCacheKey(timeline: timeline, token: $0) }
+        if key == nil { invalidateStreams() }
+        var state = PlexampWire.state(timeline: timeline, entries: lastEntries, artworkToken: tokenValue)
+        let resolvedTrack = state?.track
+        if var current = state {
+            if let key, let cached = streamCache, cached.key == key {
+                current.track?.localPath = cached.handle
+            }
+            if let artwork = current.track?.artworkURL {
+                let registered = WaveformStreamRegistry.shared.register(artwork)
+                if artworkHandle != registered {
+                    if let old = artworkHandle {
+                        WaveformStreamRegistry.shared.unregister(old)
+                    }
+                    artworkHandle = registered
+                }
+                current.track?.artworkURL = URL(string: registered)
+            }
+            state = current
+            if let key, streamCache?.key != key, streamResolution?.key != key {
+                resolveStreamInBackground(
+                    timeline: timeline, token: tokenValue, track: resolvedTrack, lifecycle: token)
+            }
+        }
+        guard isActive(token) else { return }
+        publish(state)
     }
 
     private func resolveStreamInBackground(
-        timeline: PlexampWire.Attrs, token: String?, track: Track?, lifecycle: Int
+        timeline: PlexampWire.Attrs, token: String?, track: Track?, lifecycle lifecycleToken: Int
     ) {
         guard let track else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard let handle = await self.streamURL(timeline: timeline, token: token) else { return }
-            guard self.running, self.lifecycle == lifecycle,
+            guard self.isActive(lifecycleToken),
                   let current = self.lastState.track,
                   current.title == track.title,
                   current.artist == track.artist,
@@ -609,26 +567,6 @@ final class PlexampSource: PlaybackSource {
             var patched = self.lastState
             patched.track?.localPath = handle
             self.publish(patched)
-        }
-    }
-
-    // MARK: - Publishing
-
-    private func reportError(_ message: String?) {
-        guard message != lastErrorText else { return }
-        lastErrorText = message
-        onError?(message)
-    }
-
-    private func publish(_ state: PlaybackState?) {
-        if let state {
-            if state != lastState {
-                lastState = state
-                onUpdate?(state)
-            }
-        } else if lastState != .idle {
-            lastState = .idle
-            onUpdate?(nil)
         }
     }
 }

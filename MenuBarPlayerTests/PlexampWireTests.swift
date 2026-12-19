@@ -122,7 +122,7 @@ struct PlexampAlbumCoverTests {
             title: "Song", artist: "Artist", album: "Album",
             artPath: "/library/metadata/119875/art/1",
             thumbPath: "/library/metadata/119914/thumb/2",
-            parentRatingKey: "119914", grandparentRatingKey: "119875")
+            parentRatingKey: "119914")
         let timeline: [String: String] = ["protocol": "https", "address": "example.plex.direct", "port": "32400"]
         let url = PlexampWire.artworkURL(entry: entry, timeline: timeline, token: "TEST")
         #expect(url?.absoluteString == "https://example.plex.direct:32400/library/metadata/119914/thumb/2?X-Plex-Token=TEST")

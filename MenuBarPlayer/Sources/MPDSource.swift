@@ -8,12 +8,9 @@ import Network
 /// misbehaving server cannot grow memory without bound. Failures surface
 /// through onError instead of failing silently.
 @MainActor
-final class MPDSource: PlaybackSource {
-    var supportsQueue: Bool { true }
-    var supportsQueueJump: Bool { true }
-    let id: SourceID = .mpd
-    var onUpdate: ((PlaybackState?) -> Void)?
-    var onError: ((String?) -> Void)?
+final class MPDSource: PollingSource {
+    override var supportsQueue: Bool { true }
+    override var supportsQueueJump: Bool { true }
 
     private let host: String
     private let port: UInt16
@@ -24,13 +21,10 @@ final class MPDSource: PlaybackSource {
     private var lines: [String] = []
     private var pending: [(handler: ([String], Data?) -> Void, deadline: Date, quietError: Bool, onAbort: (() -> Void)?)] = []
     private var connected = false
-    private var pollTimer: Timer?
     private var reconnect: Timer?
     private var watchdog: Timer?
     private var connectTimeout: Timer?
     private var awaitingAuth = false
-    private var lastErrorText: String?
-    private var lastState = PlaybackState.idle
     private var lastStatus: [String: String]?
     /// Consume suspension state while repeat-one is active (consume
     /// deletes the looping song from the playlist; see setRepeat).
@@ -59,6 +53,7 @@ final class MPDSource: PlaybackSource {
         if let saved = UserDefaults.standard.string(forKey: Self.suspendedConsumeKey), saved != "0" {
             consumeState.saved = saved
         }
+        super.init(id: .mpd)
     }
 
     private func persistSuspendedConsume(_ value: String) {
@@ -69,22 +64,19 @@ final class MPDSource: PlaybackSource {
         UserDefaults.standard.removeObject(forKey: Self.suspendedConsumeKey)
     }
 
-    func start() {
-        guard pollTimer == nil else { return }
+    override func canStart() -> Bool {
         guard !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             reportError("MPD host is empty. Set a host in Settings.")
-            return
+            return false
         }
-        connect()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll() }
-        }
-        pollTimer?.tolerance = 0.3
+        return true
     }
 
-    func stop() {
-        pollTimer?.invalidate()
-        pollTimer = nil
+    override func didStart() {
+        connect()
+    }
+
+    override func didStop() {
         reconnect?.invalidate()
         reconnect = nil
         watchdog?.invalidate()
@@ -98,10 +90,16 @@ final class MPDSource: PlaybackSource {
         artFetchFile = nil
         connection?.cancel()
         connection = nil
-        reportError(nil)
     }
 
-    func send(_ command: PlaybackCommand) {
+    override func shouldPublish(_ next: PlaybackState, comparedTo previous: PlaybackState) -> Bool {
+        var comparable = next
+        comparable.updatedAt = previous.updatedAt
+        return comparable != previous
+    }
+
+    override func send(_ command: PlaybackCommand) {
+        let token = lifecycle
         switch command {
         case .playPause:
             request(lastState.isPlaying ? "pause 1" : "play")
@@ -149,7 +147,7 @@ final class MPDSource: PlaybackSource {
         case .playAtPosition(let pos):
             request("play \(pos)") { _, _ in }
         }
-        scheduleQuickPoll()
+        pollSoon(token: token)
     }
 
     private func restoreConsume() {
@@ -200,6 +198,7 @@ final class MPDSource: PlaybackSource {
         self.connection = connection
         buffer.removeAll()
         lines.removeAll()
+        resetBinaryState()
         cancelPending()
 
         connection.stateUpdateHandler = { [weak self] newState in
@@ -245,6 +244,7 @@ final class MPDSource: PlaybackSource {
     private func disconnected(message: String? = nil) {
         connected = false
         awaitingAuth = false
+        resetBinaryState()
         connectTimeout?.invalidate()
         connectTimeout = nil
         cancelPending()
@@ -254,8 +254,7 @@ final class MPDSource: PlaybackSource {
         watchdog = nil
         connection?.cancel()
         connection = nil
-        lastState = .idle
-        onUpdate?(nil)
+        publish(nil)
         reportError(message ?? "Cannot reach MPD at \(host):\(port). Retrying every 15 seconds.")
         guard reconnect == nil else { return }
         reconnect = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
@@ -264,6 +263,13 @@ final class MPDSource: PlaybackSource {
                 self?.connect()
             }
         }
+    }
+
+    private func resetBinaryState() {
+        binaryRemaining = 0
+        binaryData.removeAll()
+        binaryOverflow = false
+        expectBinaryNewline = false
     }
 
     private func receive() {
@@ -417,14 +423,20 @@ final class MPDSource: PlaybackSource {
         }
     }
 
-    private func poll() {
-        guard connected, !awaitingAuth, pending.isEmpty else { return }
-        request("status") { [weak self] statusLines, _ in
-            guard let self else { return }
-            self.request("currentsong") { [weak self] songLines, _ in
-                guard let self else { return }
-                self.apply(status: MPDWire.parse(statusLines), song: MPDWire.parse(songLines))
-            }
+    override func pollOnce(token: Int) async {
+        guard let statusLines = await pollLines("status"), isActive(token) else { return }
+        guard let songLines = await pollLines("currentsong"), isActive(token) else { return }
+        apply(status: MPDWire.parse(statusLines), song: MPDWire.parse(songLines))
+    }
+
+    private func pollLines(_ command: String) async -> [String]? {
+        guard connected, !awaitingAuth, pending.isEmpty else { return nil }
+        return await withCheckedContinuation { continuation in
+            request(command, then: { lines, _ in
+                continuation.resume(returning: lines)
+            }, onAbort: {
+                continuation.resume(returning: nil)
+            })
         }
     }
 
@@ -433,49 +445,11 @@ final class MPDSource: PlaybackSource {
     /// then every mounted volume (root and /Music), then ~/Music.
     /// Returns the first existing path, or nil (session peaks fallback).
     private static func resolveMusicFile(_ file: String) -> String? {
-        var roots: [String] = []
-        if let configured = configuredMusicDirectory() {
-            roots.append(configured)
-        }
         let fm = FileManager.default
-        if let volumes = try? fm.contentsOfDirectory(atPath: "/Volumes") {
-            for volume in volumes.sorted() {
-                let base = "/Volumes/" + volume
-                roots.append(base)
-                roots.append(base + "/Music")
-            }
-        }
-        roots.append(fm.homeDirectoryForCurrentUser.path + "/Music")
-        for root in roots {
+        for root in MusicLibrary.baseSearchRoots() {
             let candidate = root + "/" + file
             if fm.fileExists(atPath: candidate) {
                 return candidate
-            }
-        }
-        return nil
-    }
-
-    private static func configuredMusicDirectory() -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let candidates = [
-            home + "/.mpdconf",
-            home + "/.config/mpd/mpd.conf",
-            "/opt/homebrew/etc/mpd.conf",
-            "/usr/local/etc/mpd.conf",
-            "/etc/mpd.conf"
-        ]
-        for path in candidates {
-            guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
-            for line in text.components(separatedBy: "\n") {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                guard trimmed.hasPrefix("music_directory") else { continue }
-                var value = trimmed.dropFirst("music_directory".count).trimmingCharacters(in: .whitespaces)
-                if value.hasPrefix("\"") { value = String(value.dropFirst()) }
-                if value.hasSuffix("\"") { value = String(value.dropLast()) }
-                guard !value.isEmpty else { continue }
-                if value == "~" { return home }
-                if value.hasPrefix("~/") { return home + String(value.dropFirst()) }
-                return value.hasPrefix("/") ? value : nil
             }
         }
         return nil
@@ -500,12 +474,13 @@ final class MPDSource: PlaybackSource {
         if host != "127.0.0.1", host != "localhost" {
             state.track?.localPath = nil
         }
-        // Compare ignoring updatedAt: a fresh timestamp alone is not a
-        // change, and must not steal arbitration from other sources.
-        guard let published = MPDWire.publishedState(previous: lastState, candidate: state) else { return }
-        state = published
-        lastState = state
-        onUpdate?(state.track == nil && state.status == .stopped ? nil : state)
+        // Compare ignoring updatedAt (see shouldPublish): a fresh timestamp
+        // alone is not a change and must not steal arbitration.
+        if state.track == nil && state.status == .stopped {
+            publish(nil)
+        } else {
+            publish(state)
+        }
     }
 
     // MARK: - Album art (readpicture, then albumart)
@@ -559,11 +534,7 @@ final class MPDSource: PlaybackSource {
 
     private static func writeArtwork(_ data: Data, forFile file: String) -> URL? {
         guard let ext = MPDWire.artworkExtension(for: data) else { return nil }
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in file.utf8 {
-            hash ^= UInt64(byte)
-            hash &*= 0x0000_0100_0000_01b3
-        }
+        let hash = ArtworkFileCache.stableHash(file)
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("MenuBarPlayerArtwork", isDirectory: true)
         do {
@@ -605,16 +576,4 @@ final class MPDSource: PlaybackSource {
         })
     }
 
-    private func scheduleQuickPoll() {
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(300))
-            self.poll()
-        }
-    }
-
-    private func reportError(_ message: String?) {
-        guard message != lastErrorText else { return }
-        lastErrorText = message
-        onError?(message)
-    }
 }

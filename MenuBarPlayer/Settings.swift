@@ -286,7 +286,7 @@ final class AppSettings: ObservableObject {
     }
 
     static func parsePriority(_ raw: String?) -> [SourceID] {
-        let fallback: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin, .plexamp, .iina, .swinsian, .kodi, .jriver, .foobar, .lyrion, .emby]
+        let fallback = SourceID.defaultPriority
         guard let raw, !raw.isEmpty else { return fallback }
         var parsed = raw.split(separator: ",").compactMap { SourceID(rawValue: String($0)) }
         for id in fallback where !parsed.contains(id) { parsed.append(id) }
@@ -530,4 +530,24 @@ final class AppSettings: ObservableObject {
     }
     @Published var accentModeRaw: String { didSet { defaults.set(accentModeRaw, forKey: Key.accentMode) } }
     @Published var accentHex: String { didSet { defaults.set(accentHex, forKey: Key.accentHex) } }
+
+    func isSourceEnabled(_ id: SourceID) -> Bool {
+        switch id {
+        case .mediaRemote: mediaRemoteEnabled
+        case .spotify: spotifyEnabled
+        case .appleMusic: musicEnabled
+        case .mpd: mpdEnabled
+        case .mpv: mpvEnabled
+        case .vlc: vlcEnabled
+        case .jellyfin: jellyfinEnabled
+        case .plexamp: plexampEnabled
+        case .iina: iinaEnabled
+        case .swinsian: swinsianEnabled
+        case .kodi: kodiEnabled
+        case .jriver: jriverEnabled
+        case .foobar: foobarEnabled
+        case .lyrion: lyrionEnabled
+        case .emby: embyEnabled
+        }
+    }
 }

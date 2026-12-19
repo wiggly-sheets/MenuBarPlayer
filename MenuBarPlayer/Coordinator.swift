@@ -89,7 +89,7 @@ final class Coordinator: ObservableObject {
     }
 
     /// Order sources win in automatic mode (first with a session wins).
-    var sourcePriority: [SourceID] = [.mediaRemote, .spotify, .appleMusic, .mpd, .mpv, .vlc, .jellyfin, .plexamp, .iina, .swinsian, .kodi, .jriver, .foobar, .lyrion, .emby]
+    var sourcePriority: [SourceID] = SourceID.defaultPriority
 
     func setSourcePriority(_ priority: [SourceID]) {
         sourcePriority = priority
@@ -143,11 +143,7 @@ final class Coordinator: ObservableObject {
     func send(_ command: PlaybackCommand) {
         guard canSend(command), let activeSource, let source = sources[activeSource] else { return }
         if case .seekRelative(let delta) = command {
-            var position = state.position
-            if state.status == .playing {
-                position += Date().timeIntervalSince(state.updatedAt)
-            }
-            let target = position + delta
+            let target = state.predictedPosition() + delta
             let clamped = state.track?.duration.map { min(max(target, 0), $0) } ?? max(target, 0)
             source.send(.seek(clamped))
             return
@@ -155,10 +151,6 @@ final class Coordinator: ObservableObject {
         if case .playAtPosition = command, !source.supportsQueueJump { return }
         source.send(command)
     }
-
-    /// Up-next queue items for the active source, via the source itself.
-    /// Sources without a queue API answer empty.
-    var hasMPDSource: Bool { sources[.mpd] != nil }
 
     /// Whether the active source can actually scrub right now. Now
     /// Playing must say so explicitly (command 24); other sources seek
@@ -204,22 +196,7 @@ final class Coordinator: ObservableObject {
     /// sources that do not include it. nil when the app is not identifiable.
     private func sourceBundleID(for id: SourceID, state: PlaybackState) -> String? {
         if let bundleID = state.sourceBundleIdentifier, !bundleID.isEmpty { return bundleID }
-        switch id {
-        case .spotify: return "com.spotify.client"
-        case .appleMusic: return "com.apple.Music"
-        case .swinsian: return "com.swinsian.Swinsian"
-        case .iina: return "com.colliderli.iina"
-        case .vlc: return "org.videolan.vlc"
-        case .plexamp: return "tv.plex.plexamp"
-        case .mpd, .mediaRemote, .mpv, .jellyfin, .kodi, .jriver, .foobar, .lyrion, .emby: return nil
-        }
-    }
-
-    private func isKnownAppSource(_ id: SourceID) -> Bool {
-        switch id {
-        case .spotify, .appleMusic, .swinsian, .iina, .vlc, .plexamp: return true
-        case .mpd, .mediaRemote, .mpv, .jellyfin, .kodi, .jriver, .foobar, .lyrion, .emby: return false
-        }
+        return id.bundleIdentifier
     }
 
     /// Cross-source borrowing only across the same app identity. An
@@ -230,11 +207,11 @@ final class Coordinator: ObservableObject {
         let candidateBundle = sourceBundleID(for: candidateID, state: candidateState)
         if let targetBundle, let candidateBundle { return targetBundle == candidateBundle }
         if targetID == .mediaRemote, targetBundle == nil, candidateBundle != nil,
-           isKnownAppSource(candidateID) {
+           candidateID.isAppSource {
             return true
         }
         if candidateID == .mediaRemote, candidateBundle == nil, targetBundle != nil,
-           let targetID, isKnownAppSource(targetID) {
+           let targetID, targetID.isAppSource {
             return true
         }
         return false
@@ -273,11 +250,9 @@ final class Coordinator: ObservableObject {
                 let nowPlayingBundles = Set(candidates.filter { $0.id == .mediaRemote }
                     .compactMap { $0.state.sourceBundleIdentifier })
                 let visible = candidates.filter { candidate in
-                    switch candidate.id {
-                    case .spotify: return !nowPlayingBundles.contains("com.spotify.client")
-                    case .appleMusic: return !nowPlayingBundles.contains("com.apple.Music")
-                    case .mpd, .mediaRemote, .mpv, .vlc, .jellyfin, .plexamp, .iina, .swinsian, .kodi, .jriver, .foobar, .lyrion, .emby: return true
-                    }
+                    guard candidate.id == .spotify || candidate.id == .appleMusic,
+                          let bundle = candidate.id.bundleIdentifier else { return true }
+                    return !nowPlayingBundles.contains(bundle)
                 }
                 let bestRank = visible.map { rank($0.state) }.max() ?? 0
                 let contenders = visible.filter { rank($0.state) == bestRank }

@@ -98,23 +98,12 @@ enum JRiverWire {
 /// interface JRiver exposes locally; all calls are GETs. There is no
 /// verified jump-to-queue-item endpoint, so the queue is display-only.
 @MainActor
-final class JRiverSource: PlaybackSource {
-    let id: SourceID = .jriver
-    var onUpdate: ((PlaybackState?) -> Void)?
-    var onError: ((String?) -> Void)?
-
-    var supportsQueue: Bool { true }
+final class JRiverSource: PollingSource {
+    override var supportsQueue: Bool { true }
 
     private let host: String
     private let port: Int
     private let username: String
-    private var timer: Timer?
-    private var generation = 0
-    private var lifecycle = 0
-    private var pollingInFlight = false
-    private var running = false
-    private var lastState: PlaybackState?
-    private var lastErrorText: String?
     private var lastPlayingNowPosition = -1
     private var lastObservedPassword: String?
 
@@ -122,6 +111,7 @@ final class JRiverSource: PlaybackSource {
         self.host = host
         self.port = port
         self.username = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        super.init(id: .jriver)
     }
 
     private var zoneQuery: String { "Zone=-1&ZoneType=ID" }
@@ -130,33 +120,16 @@ final class JRiverSource: PlaybackSource {
         "JRiver unreachable at \(host):\(port). Enable the web interface (Media Network) in JRiver and set host, port and credentials in Settings."
     }
 
-    func start() {
-        running = true
-        lifecycle += 1
-        pollingInFlight = false
+    override func didStart() {
         lastObservedPassword = nil
-        resetArtworkCache(deleteFiles: true)
-        timer?.invalidate()
-        poll()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll() }
-        }
-        timer?.tolerance = 0.3
+        artworkCache.reset(deleteFiles: true)
     }
 
-    func stop() {
-        running = false
-        lifecycle += 1
-        pollingInFlight = false
-        resetArtworkCache(deleteFiles: true)
-        timer?.invalidate()
-        timer = nil
-        generation += 1
-        reportError(nil)
-        publish(nil)
+    override func didStop() {
+        artworkCache.reset(deleteFiles: true)
     }
 
-    func send(_ command: PlaybackCommand) {
+    override func send(_ command: PlaybackCommand) {
         let path: String
         switch command {
         case .playPause: path = "Playback/PlayPause?\(zoneQuery)"
@@ -177,13 +150,11 @@ final class JRiverSource: PlaybackSource {
             }
             path = "Playback/Repeat?Mode=\(value)&\(zoneQuery)"
         }
-        let gen = generation
+        let token = lifecycle
         Task { @MainActor [weak self] in
             guard let self else { return }
             _ = await self.fetch(path)
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard gen == self.generation else { return }
-            self.poll()
+            self.pollSoon(token: token)
         }
     }
 
@@ -198,17 +169,11 @@ final class JRiverSource: PlaybackSource {
         }
     }
 
-    private func isSameOrigin(_ url: URL) -> Bool {
-        guard let urlHost = url.host?.lowercased(), urlHost == host.lowercased() else { return false }
-        let urlPort = url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
-        return urlPort == port
-    }
-
     private func fetchURL(_ url: URL) async -> (Data, HTTPURLResponse?)? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 5
         let password = JRiverKeychain.password() ?? ""
-        if isSameOrigin(url), !username.isEmpty || !password.isEmpty {
+        if url.isSameOrigin(host: host, port: port), !username.isEmpty || !password.isEmpty {
             let credentials = "\(username):\(password)"
             if let data = credentials.data(using: .utf8) {
                 request.setValue("Basic \(data.base64EncodedString())", forHTTPHeaderField: "Authorization")
@@ -228,20 +193,7 @@ final class JRiverSource: PlaybackSource {
         return data
     }
 
-    private var artworkCache: [String: URL] = [:]
-    private var artworkOrder: [String] = []
-    private var failedArtwork: [String: Date] = [:]
-    private let artworkRetryInterval: TimeInterval = 60
-    private let artworkCacheLimit = 16
-
-    private func resetArtworkCache(deleteFiles: Bool) {
-        if deleteFiles {
-            for url in artworkCache.values { try? FileManager.default.removeItem(at: url) }
-        }
-        artworkCache.removeAll()
-        artworkOrder.removeAll()
-        failedArtwork.removeAll()
-    }
+    private let artworkCache = ArtworkFileCache()
 
     private func resolvedImageURL(info: [String: String]) -> URL? {
         guard let raw = info["ImageURL"]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
@@ -252,7 +204,7 @@ final class JRiverSource: PlaybackSource {
             let base = URL(string: "http://\(host):\(port)/")
             url = URL(string: raw, relativeTo: base)?.absoluteURL
         }
-        guard let url, isSameOrigin(url) else { return nil }
+        guard let url, url.isSameOrigin(host: host, port: port) else { return nil }
         return url
     }
 
@@ -283,89 +235,49 @@ final class JRiverSource: PlaybackSource {
 
     private func cachedArtworkURL(info: [String: String]) async -> URL? {
         guard let source = artworkSource(info: info) else { return nil }
-        if let cached = artworkCache[source.key] { return cached }
-        if let failed = failedArtwork[source.key] {
-            if Date().timeIntervalSince(failed) < artworkRetryInterval { return nil }
-            failedArtwork.removeValue(forKey: source.key)
-        }
+        if let cached = artworkCache.cached(source.key) { return cached }
+        guard artworkCache.shouldRetry(source.key) else { return nil }
         guard let (data, response) = await fetchURL(source.url),
               response?.statusCode == 200,
               isImageData(data) else {
-            failedArtwork[source.key] = Date()
+            artworkCache.markFailed(source.key)
             return nil
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("jriver-art-\(UUID().uuidString).jpg")
-        guard (try? data.write(to: url)) != nil else {
-            failedArtwork[source.key] = Date()
-            return nil
-        }
-        artworkCache[source.key] = url
-        artworkOrder.removeAll { $0 == source.key }
-        artworkOrder.append(source.key)
-        while artworkOrder.count > artworkCacheLimit {
-            let oldKey = artworkOrder.removeFirst()
-            if let oldURL = artworkCache.removeValue(forKey: oldKey) {
-                try? FileManager.default.removeItem(at: oldURL)
-            }
-        }
-        return url
+        return artworkCache.store(source.key, data: data, fileExtension: "jpg")
     }
 
-    private func poll() {
-        guard running, !pollingInFlight else { return }
-        pollingInFlight = true
-        let token = lifecycle
+    override func pollOnce(token: Int) async {
         let password = JRiverKeychain.password() ?? ""
         if let previous = lastObservedPassword, previous != password {
-            resetArtworkCache(deleteFiles: true)
+            artworkCache.reset(deleteFiles: true)
         }
         lastObservedPassword = password
-        Task { @MainActor [weak self] in
-            defer {
-                if let self, self.lifecycle == token { self.pollingInFlight = false }
-            }
-            guard let self else { return }
-            guard let data = await self.fetch("Playback/Info?\(self.zoneQuery)") else {
-                guard self.running, self.lifecycle == token else { return }
-                self.reportError(self.unreachableMessage)
-                self.publish(nil)
-                return
-            }
-            let info = JRiverWire.parseItems(data)
-            guard self.running, self.lifecycle == token else { return }
-            if info["Status"] == "Failure" || info["State"] == nil {
-                self.reportError(self.unreachableMessage)
-                self.publish(nil)
-                return
-            }
-            self.lastPlayingNowPosition = JRiverWire.playingNowPosition(info: info)
-            var shuffleMode: String?
-            if let shuffleData = await self.fetch("Playback/Shuffle?\(self.zoneQuery)") {
-                shuffleMode = JRiverWire.parseItems(shuffleData)["Mode"]
-            }
-            var repeatMode: String?
-            if let repeatData = await self.fetch("Playback/Repeat?\(self.zoneQuery)") {
-                repeatMode = JRiverWire.parseItems(repeatData)["Mode"]
-            }
-            guard self.running, self.lifecycle == token else { return }
-            self.reportError(nil)
-            let artwork = await self.cachedArtworkURL(info: info)
-            guard self.running, self.lifecycle == token else { return }
-            self.publish(JRiverWire.state(info: info, shuffleMode: shuffleMode, repeatMode: repeatMode, now: Date(), artworkURL: artwork))
+        guard let data = await fetch("Playback/Info?\(zoneQuery)") else {
+            guard isActive(token) else { return }
+            reportError(unreachableMessage)
+            publish(nil)
+            return
         }
-    }
-
-    private func publish(_ state: PlaybackState?) {
-        if state != lastState {
-            lastState = state
-            onUpdate?(state)
+        let info = JRiverWire.parseItems(data)
+        guard isActive(token) else { return }
+        if info["Status"] == "Failure" || info["State"] == nil {
+            reportError(unreachableMessage)
+            publish(nil)
+            return
         }
-    }
-
-    private func reportError(_ text: String?) {
-        if text != lastErrorText {
-            lastErrorText = text
-            onError?(text)
+        lastPlayingNowPosition = JRiverWire.playingNowPosition(info: info)
+        var shuffleMode: String?
+        if let shuffleData = await fetch("Playback/Shuffle?\(zoneQuery)") {
+            shuffleMode = JRiverWire.parseItems(shuffleData)["Mode"]
         }
+        var repeatMode: String?
+        if let repeatData = await fetch("Playback/Repeat?\(zoneQuery)") {
+            repeatMode = JRiverWire.parseItems(repeatData)["Mode"]
+        }
+        guard isActive(token) else { return }
+        reportError(nil)
+        let artwork = await cachedArtworkURL(info: info)
+        guard isActive(token) else { return }
+        publish(JRiverWire.state(info: info, shuffleMode: shuffleMode, repeatMode: repeatMode, now: Date(), artworkURL: artwork))
     }
 }

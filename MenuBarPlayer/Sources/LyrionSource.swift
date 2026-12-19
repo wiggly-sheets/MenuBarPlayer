@@ -100,29 +100,19 @@ enum LyrionWire {
 }
 
 @MainActor
-final class LyrionSource: PlaybackSource {
-    let id: SourceID = .lyrion
-    var onUpdate: ((PlaybackState?) -> Void)?
-    var onError: ((String?) -> Void)?
-
-    var supportsQueue: Bool { true }
-    var supportsQueueJump: Bool { true }
+final class LyrionSource: PollingSource {
+    override var supportsQueue: Bool { true }
+    override var supportsQueueJump: Bool { true }
 
     private let host: String
     private let port: Int
-    private var timer: Timer?
-    private var generation = 0
-    private var lifecycle = 0
-    private var running = false
     private var requestID = 0
     private var playerID: String?
-    private var polling = false
-    private var lastState: PlaybackState?
-    private var lastErrorText: String?
 
     init(host: String, port: Int) {
         self.host = host
         self.port = port
+        super.init(id: .lyrion)
     }
 
     private var baseURL: String { "http://\(host):\(port)" }
@@ -130,58 +120,39 @@ final class LyrionSource: PlaybackSource {
         "Lyrion unreachable at \(host):\(port). Make sure Lyrion Media Server is running and set host and port in Settings."
     }
 
-    func start() {
-        running = true
-        lifecycle += 1
-        timer?.invalidate()
-        poll()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll() }
-        }
-        timer?.tolerance = 0.3
-    }
-
-    func stop() {
-        running = false
-        lifecycle += 1
-        timer?.invalidate()
-        timer = nil
-        generation += 1
-        reportError(nil)
-        publish(nil)
-    }
-
-    func send(_ command: PlaybackCommand) {
-        Task { @MainActor in
-            var resolved = playerID
-            if resolved == nil { resolved = await resolvePlayerID() }
-            guard let resolved else { return }
+    override func send(_ command: PlaybackCommand) {
+        let token = lifecycle
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var resolved = self.playerID
+            if resolved == nil { resolved = await self.resolvePlayerID() }
+            guard self.isActive(token), let resolved else { return }
             switch command {
             case .playPause:
-                _ = await request(params: [resolved, ["pause"]])
+                _ = await self.request(params: [resolved, ["pause"]])
             case .play:
-                _ = await request(params: [resolved, ["play"]])
+                _ = await self.request(params: [resolved, ["play"]])
             case .pause:
-                _ = await request(params: [resolved, ["pause", "1"]])
+                _ = await self.request(params: [resolved, ["pause", "1"]])
             case .stop:
-                _ = await request(params: [resolved, ["stop"]])
+                _ = await self.request(params: [resolved, ["stop"]])
             case .next:
-                _ = await request(params: [resolved, ["playlist", "index", "+1"]])
+                _ = await self.request(params: [resolved, ["playlist", "index", "+1"]])
             case .previous:
-                _ = await request(params: [resolved, ["playlist", "index", "-1"]])
+                _ = await self.request(params: [resolved, ["playlist", "index", "-1"]])
             case .seek(let seconds):
-                _ = await request(params: [resolved, ["time", String(Int(max(0, seconds).rounded()))]])
+                _ = await self.request(params: [resolved, ["time", String(Int(max(0, seconds).rounded()))]])
             case .seekRelative:
                 return
             case .setShuffle(let on):
-                _ = await request(params: [resolved, ["playlist", "shuffle", on ? "1" : "0"]])
+                _ = await self.request(params: [resolved, ["playlist", "shuffle", on ? "1" : "0"]])
             case .setRepeat(let mode):
                 let value = mode == .one ? "1" : mode == .all ? "2" : "0"
-                _ = await request(params: [resolved, ["playlist", "repeat", value]])
+                _ = await self.request(params: [resolved, ["playlist", "repeat", value]])
             case .playAtPosition(let position):
-                _ = await request(params: [resolved, ["playlist", "index", String(position)]])
+                _ = await self.request(params: [resolved, ["playlist", "index", String(position)]])
             }
-            scheduleQuickPoll()
+            self.pollSoon(token: token)
         }
     }
 
@@ -203,39 +174,22 @@ final class LyrionSource: PlaybackSource {
         }
     }
 
-    private func poll() {
-        guard !polling else { return }
-        polling = true
-        generation += 1
-        let gen = generation
-        Task { @MainActor in
-            defer { polling = false }
-            guard let resolved = await resolvePlayerID() else {
-                guard gen == generation else { return }
-                reportError(unreachableMessage)
-                publish(nil)
-                return
-            }
-            guard let result = await request(params: [resolved, ["status", "-", "1", "tags:adtl"]]) else {
-                guard gen == generation else { return }
-                reportError(unreachableMessage)
-                publish(nil)
-                return
-            }
-            guard gen == generation else { return }
-            reportError(nil)
-            publish(LyrionWire.state(result: result, now: Date(), artworkURL: LyrionWire.coverID(result: result).flatMap { URL(string: "http://\(host):\(port)/music/\($0)/cover.jpg") }))
+    override func pollOnce(token: Int) async {
+        guard let resolved = await resolvePlayerID() else {
+            guard isActive(token) else { return }
+            reportError(unreachableMessage)
+            publish(nil)
+            return
         }
-    }
-
-    private func scheduleQuickPoll() {
-        let gen = generation
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            Task { @MainActor in
-                guard let self, self.generation == gen else { return }
-                self.poll()
-            }
+        guard let result = await request(params: [resolved, ["status", "-", "1", "tags:adtl"]]) else {
+            guard isActive(token) else { return }
+            reportError(unreachableMessage)
+            publish(nil)
+            return
         }
+        guard isActive(token) else { return }
+        reportError(nil)
+        publish(LyrionWire.state(result: result, now: Date(), artworkURL: LyrionWire.coverID(result: result).flatMap { URL(string: "http://\(host):\(port)/music/\($0)/cover.jpg") }))
     }
 
     private func resolvePlayerID() async -> String? {
@@ -261,17 +215,4 @@ final class LyrionSource: PlaybackSource {
         return result
     }
 
-    private func publish(_ state: PlaybackState?) {
-        if state != lastState {
-            lastState = state
-            onUpdate?(state)
-        }
-    }
-
-    private func reportError(_ text: String?) {
-        if text != lastErrorText {
-            lastErrorText = text
-            onError?(text)
-        }
-    }
 }
