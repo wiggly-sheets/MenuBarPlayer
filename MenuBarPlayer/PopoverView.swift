@@ -503,21 +503,28 @@ struct PopoverView: View {
     private func progressView(track: Track) -> some View {
         let resolvedDuration: Double? = track.duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         let seekable = coordinator.canSeek && resolvedDuration != nil
-        return TimelineView(.periodic(from: Date.now, by: 0.25)) { context in
-            let predicted = anchorPos + (coordinator.state.isPlaying ? context.date.timeIntervalSince(anchorDate) : 0)
-            let shown = displayedPosition(predicted: predicted, duration: resolvedDuration)
-            VStack(spacing: 2) {
-                progressBar(duration: resolvedDuration, shown: shown)
-                    .allowsHitTesting(seekable)
-                    .accessibilityHidden(!seekable)
-                    .background(popFrameReader("popProgress"))
-                    .tint(settings.accentColor)
+        return VStack(spacing: 2) {
+            progressBarTimeline(duration: resolvedDuration)
+                .allowsHitTesting(seekable)
+                .accessibilityHidden(!seekable)
+                .background(popFrameReader("popProgress"))
+                .tint(settings.accentColor)
+            TimelineView(.periodic(from: Date.now, by: 0.25)) { context in
+                let predicted = anchorPos + (coordinator.state.isPlaying ? context.date.timeIntervalSince(anchorDate) : 0)
+                let shown = displayedPosition(predicted: predicted, duration: resolvedDuration)
                 progressTimes(duration: resolvedDuration, shown: shown)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .background(popFrameReader("popTime"))
             }
+        }
+    }
+
+    private func progressBarTimeline(duration: Double?) -> some View {
+        VisualizerTickView(active: coordinator.state.isPlaying, framesPerSecond: 60) { date in
+            let predicted = anchorPos + (coordinator.state.isPlaying ? date.timeIntervalSince(anchorDate) : 0)
+            progressBar(duration: duration, shown: displayedPosition(predicted: predicted, duration: duration))
         }
     }
 

@@ -2,11 +2,58 @@ import AppKit
 import CoreImage
 import SwiftUI
 
+/// Main-run-loop timer driving the popover visualizer and seek bar at 60 fps
+/// in common run-loop modes, matching the menu bar overlay.
+@MainActor
+final class VisualizerClock: ObservableObject {
+    @Published private(set) var date = Date()
+    private var timer: Timer?
+
+    func start(framesPerSecond: Double) {
+        guard timer == nil else { return }
+        date = Date()
+        let t = Timer(timeInterval: 1.0 / max(1, framesPerSecond), repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.date = Date() }
+        }
+        t.tolerance = 0.002
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        date = Date()
+    }
+}
+
+struct VisualizerTickView<Content: View>: View {
+    let active: Bool
+    let framesPerSecond: Double
+    @ViewBuilder let content: (Date) -> Content
+    @StateObject private var clock = VisualizerClock()
+
+    var body: some View {
+        content(active ? clock.date : Date())
+            .onAppear { syncClock() }
+            .onChange(of: active) { _, _ in syncClock() }
+            .onDisappear { clock.stop() }
+    }
+
+    private func syncClock() {
+        if active {
+            clock.start(framesPerSecond: framesPerSecond)
+        } else {
+            clock.stop()
+        }
+    }
+}
+
 /// One visualizer, twelve styles. Live spectrum bands when the tap runs,
 /// synthesized motion otherwise.
 ///
 /// Drawn on a single Canvas while playing: one layer, no per-bar view
-/// diffing. The timeline is not created when playback stops, so an idle
+/// diffing. The timer is not created when playback stops, so an idle
 /// menu bar item costs no wakeups for a static frame.
 struct VisualizerView: View {
     var style: VisualizerStyle
@@ -18,6 +65,7 @@ struct VisualizerView: View {
 
     @EnvironmentObject private var spectrum: SpectrumDisplay
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var clock = VisualizerClock()
     @State private var peaks: [CGFloat] = []
     @State private var peakDates: [Date] = []
 
@@ -28,20 +76,34 @@ struct VisualizerView: View {
     private var barWidth: CGFloat { VisualizerGeometry.barWidth(style: style, height: height) }
     private var canvasWidth: CGFloat { VisualizerGeometry.canvasWidth(style: style, barCount: barCount, height: height) }
 
+    private var animating: Bool {
+        playing && !reduceMotion
+    }
+
     var body: some View {
         Group {
-            if reduceMotion || !playing {
-                canvas(date: .now)
+            if animating {
+                canvas(date: clock.date)
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / framesPerSecond)) { context in
-                    canvas(date: context.date)
-                }
+                canvas(date: .now)
             }
         }
         .frame(height: height)
         .accessibilityHidden(true)
+        .onAppear { syncClock() }
+        .onChange(of: playing) { _, _ in syncClock() }
+        .onChange(of: reduceMotion) { _, _ in syncClock() }
+        .onDisappear { clock.stop() }
         .onChange(of: spectrum.bands) { _, newBands in
             if style == .retro { updatePeaks(newBands) }
+        }
+    }
+
+    private func syncClock() {
+        if animating {
+            clock.start(framesPerSecond: framesPerSecond)
+        } else {
+            clock.stop()
         }
     }
 

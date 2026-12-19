@@ -34,7 +34,7 @@
    - Before publishing, if the winner has no `artworkURL` or no `localPath`, it borrows from another candidate reporting the same track (title + artist match, compatible `sourceBundleIdentifier`). This is how Apple Music gets cover art and how Plexamp-through-MediaRemote pre-populates waveforms.
    - Publishes `state` and `activeSource`; the menu bar, popover, notifications, and spectrum gate all observe these.
 3. Transport sends go through `Coordinator.send`, which converts `.seekRelative` to a clamped absolute `.seek` and gates `.playAtPosition` on `supportsQueueJump`. Sources that cannot do a command must no-op honestly, never fake it.
-4. Spectrum/visualizer runs only while the winning state is playing (AppDelegate gate); `VisualizerView` is one Canvas on a 1/60 TimelineView, paused for reduced motion or when not playing.
+4. Spectrum/visualizer runs only while the winning state is playing (AppDelegate gate); `VisualizerView` is one Canvas driven by a 1/60 main-run-loop timer (paused for reduced motion or when not playing), matching the menu bar overlay painter.
 
 ## Seek and volume drag paths (read before touching sliders)
 
