@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import MenuBarPlayer
@@ -34,6 +35,30 @@ struct ReviewRegressionTests {
     @Test func pickerColorRoundTripsStoredHex() {
         #expect(AppSettings.baseColor(fromHex: "0A84FF") != nil)
         #expect(AppSettings.hexString(AppSettings.pickerColor(fromHex: "0A84FF")) == "0A84FF")
+    }
+
+    @Test func noOpArtworkTintSyncDoesNotPublishSettingsChanges() {
+        let suite = "com.zm.menubarplayer.tests.tintloop.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = AppSettings(defaults: defaults)
+        let coordinator = Coordinator()
+        let controller = PopoverWindowController(
+            coordinator: coordinator,
+            settings: settings,
+            analyzer: SpectrumAnalyzer()
+        )
+        var changes = 0
+        let cancellable = settings.objectWillChange.sink { changes += 1 }
+        defer { cancellable.cancel() }
+
+        controller.updateVisualizerArtworkTint()
+        controller.updateVisualizerArtworkTint()
+        controller.updateVisualizerArtworkTint()
+
+        #expect(changes == 0)
     }
 
     @Test func kodiRemoteArtworkPathIsNotReturnedAsLocalFile() {

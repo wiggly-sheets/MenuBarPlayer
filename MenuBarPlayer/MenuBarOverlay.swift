@@ -629,7 +629,7 @@ final class MenuBarOverlayController {
             return
         }
         visualizerView.isHidden = false
-        visualizerView.frame = frame
+        if visualizerView.frame != frame { visualizerView.frame = frame }
         visualizerView.update(
             style: style,
             playing: playing,
@@ -656,7 +656,7 @@ final class MenuBarOverlayController {
             return
         }
         marqueeView.isHidden = false
-        marqueeView.frame = frame
+        if marqueeView.frame != frame { marqueeView.frame = frame }
         marqueeView.update(text: text, font: font, color: color, dimmed: dimmed, reduceMotion: reduceMotion)
     }
 }
@@ -671,6 +671,17 @@ final class VisualizerOverlayView: NSView {
     private var reduceMotion = false
     private var scale: CGFloat = 2
     private var spectrum: SpectrumDisplay?
+    private struct StaticRenderKey: Equatable {
+        var style: VisualizerStyle
+        var playing: Bool
+        var tint: NSColor
+        var labelColor: NSColor
+        var dimmed: Bool
+        var reduceMotion: Bool
+        var scale: CGFloat
+        var bounds: CGRect
+    }
+    private var staticRenderKey: StaticRenderKey?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -706,9 +717,22 @@ final class VisualizerOverlayView: NSView {
         self.spectrum = spectrum
         self.scale = scale
         if playing && !reduceMotion {
+            staticRenderKey = nil
             start()
         } else {
             stop()
+            let key = StaticRenderKey(
+                style: style,
+                playing: playing,
+                tint: tint,
+                labelColor: labelColor,
+                dimmed: dimmed,
+                reduceMotion: reduceMotion,
+                scale: scale,
+                bounds: bounds
+            )
+            guard key != staticRenderKey || imageLayer.contents == nil else { return }
+            staticRenderKey = key
             renderFrame()
         }
     }

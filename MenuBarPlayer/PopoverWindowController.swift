@@ -28,6 +28,7 @@ final class PopoverWindowController {
     private var lastPopoverTintColor: NSColor?
     private var lastVizArtURL: URL?
     private var vizArtComputed = false
+    private var vizArtLoading = false
     private var anchorWindow: NSWindow?
     private var outsideClickMonitors: [Any] = []
 
@@ -105,6 +106,7 @@ final class PopoverWindowController {
                     guard let self else { return }
                     self.lastVizArtURL = nil
                     self.vizArtComputed = false
+                    self.vizArtLoading = false
                     self.updateVisualizerArtworkTint()
                 }
             }
@@ -549,6 +551,11 @@ final class PopoverWindowController {
         }
     }
 
+    private func setArtworkTint(_ color: Color?) {
+        guard settings.artworkTint != color else { return }
+        settings.artworkTint = color
+    }
+
     /// Dominant cover color for artwork-tinted visualizers; mirrors
     /// updatePopoverTint but only runs in artwork mode.
     func updateVisualizerArtworkTint() {
@@ -556,26 +563,33 @@ final class PopoverWindowController {
                 || settings.accentModeRaw == "artwork" else {
             lastVizArtURL = nil
             vizArtComputed = false
-            settings.artworkTint = nil
+            vizArtLoading = false
+            setArtworkTint(nil)
             return
         }
         let url = coordinator.state.track?.artworkURL
-        guard url != lastVizArtURL || !vizArtComputed else { return }
-        lastVizArtURL = url
-        vizArtComputed = false
-        settings.artworkTint = nil
+        if url == lastVizArtURL {
+            guard !vizArtComputed && !vizArtLoading else { return }
+        } else {
+            lastVizArtURL = url
+            vizArtComputed = false
+        }
+        vizArtLoading = false
+        setArtworkTint(nil)
         guard let url else { vizArtComputed = true; return }
+        vizArtLoading = true
         Task { @MainActor in
+            defer { if lastVizArtURL == url { vizArtLoading = false } }
             guard let image = await ArtworkStore.shared.image(for: url),
                   coordinator.state.track?.artworkURL == url else { return }
             let color = await Task.detached { ArtworkStore.dominantColor(of: image) }.value
             guard coordinator.state.track?.artworkURL == url else { return }
             guard let color else {
-                settings.artworkTint = nil
+                setArtworkTint(nil)
                 vizArtComputed = true
                 return
             }
-            settings.artworkTint = Color(nsColor: color)
+            setArtworkTint(Color(nsColor: color))
             vizArtComputed = true
         }
     }
