@@ -73,6 +73,56 @@ struct ReviewRegressionTests {
         #expect((textLayers[0].string as? NSAttributedString)?.string == "A long title")
     }
 
+    @Test func visualizerOverlayFreezesPausedFrameAndResumesImmediately() {
+        let display = SpectrumDisplay()
+        display.isRunning = true
+        display.bands = [0.2, 0.4, 0.7, 0.9, 0.5, 0.3, 0.6, 0.8, 0.4, 0.2, 0.5, 0.7, 0.3, 0.6, 0.8, 0.1]
+        let view = VisualizerOverlayView(frame: NSRect(x: 0, y: 0, width: 40, height: 14))
+        view.layoutSubtreeIfNeeded()
+        let pixels: (CGImage) -> Data? = { image in
+            guard let data = image.dataProvider?.data else { return nil }
+            return data as Data
+        }
+        func image() -> CGImage? {
+            guard let contents = view.layer?.sublayers?.first?.contents else { return nil }
+            return (contents as! CGImage)
+        }
+
+        view.update(
+            style: .spectrum, playing: true, tint: .systemBlue, labelColor: .labelColor,
+            dimmed: false, reduceMotion: false, spectrum: display, scale: 2
+        )
+        view.stop()
+        guard let activeImage = image(), let activePixels = pixels(activeImage) else {
+            Issue.record("active visualizer image missing")
+            return
+        }
+
+        display.isRunning = false
+        display.bands = Array(repeating: 0, count: display.bands.count)
+        view.update(
+            style: .spectrum, playing: false, tint: .systemBlue, labelColor: .labelColor,
+            dimmed: false, reduceMotion: false, spectrum: display, scale: 2
+        )
+        guard let pausedImage = image() else {
+            Issue.record("paused visualizer image missing")
+            return
+        }
+        #expect(pixels(pausedImage) == activePixels)
+
+        display.isRunning = true
+        view.update(
+            style: .spectrum, playing: true, tint: .systemBlue, labelColor: .labelColor,
+            dimmed: false, reduceMotion: false, spectrum: display, scale: 2
+        )
+        view.stop()
+        guard let resumedImage = image() else {
+            Issue.record("resumed visualizer image missing")
+            return
+        }
+        #expect(pixels(resumedImage) == activePixels)
+    }
+
     @Test func kodiRemoteArtworkPathIsNotReturnedAsLocalFile() {
         let local: KodiWire.JSONDict = ["art": ["thumb": "image://%2Ftmp%2Fdefinitely-not-existing-cover.jpg"]]
         #expect(KodiWire.kodiArtworkURL(local) == nil)

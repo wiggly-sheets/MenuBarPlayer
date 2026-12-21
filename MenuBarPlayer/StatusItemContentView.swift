@@ -52,6 +52,24 @@ struct VisualizerTickView<Content: View>: View {
     }
 }
 
+private final class PopoverVisualizerCache {
+    struct Key: Equatable {
+        var style: VisualizerStyle
+        var barCount: Int
+        var height: CGFloat
+        var tint: NSColor
+        var scale: CGFloat
+    }
+    var image: CGImage?
+    var key: Key?
+    var date = Date()
+    var bands: [Float] = []
+    var wasPlaying = false
+    var pausedAt: Date?
+    var pausedDuration: TimeInterval = 0
+    var resumeGraceUntil: Date?
+}
+
 /// One visualizer, twelve styles. Live spectrum bands when the tap runs,
 /// synthesized motion otherwise.
 ///
@@ -70,6 +88,7 @@ struct PopoverVisualizerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var painter = MenuBarVisualizerPainter()
+    @State private var cache = PopoverVisualizerCache()
 
     private var canvasWidth: CGFloat { VisualizerGeometry.canvasWidth(style: style, barCount: barCount, height: height) }
 
@@ -97,13 +116,51 @@ struct PopoverVisualizerView: View {
         }
     }
 
-    private func snapshot(date: Date) -> CGImage? {
+    private func snapshot(date rawDate: Date) -> CGImage? {
         painter.style = style
         painter.barCount = barCount
         painter.height = height
         painter.palette = VisualizerPalette(tint: NSColor(tint), labelColor: .labelColor, dimmed: false)
-        let bands = spectrum.isRunning ? spectrum.bands : []
-        return painter.snapshot(levels: bands, playing: playing, date: date, scale: displayScale)
+        let key = PopoverVisualizerCache.Key(
+            style: style,
+            barCount: barCount,
+            height: height,
+            tint: NSColor(tint),
+            scale: displayScale
+        )
+        let now = Date()
+        if !playing {
+            if cache.wasPlaying {
+                cache.wasPlaying = false
+                cache.pausedAt = now
+            }
+            if let image = cache.image, let cachedKey = cache.key {
+                guard cachedKey != key else { return image }
+                let updated = painter.snapshot(levels: cache.bands, playing: true, date: cache.date, scale: displayScale)
+                cache.image = updated
+                cache.key = key
+                return updated
+            }
+            return painter.snapshot(levels: [], playing: false, date: rawDate, scale: displayScale)
+        }
+        if !cache.wasPlaying {
+            cache.wasPlaying = true
+            if let pausedAt = cache.pausedAt {
+                cache.pausedDuration += now.timeIntervalSince(pausedAt)
+                cache.pausedAt = nil
+            }
+            cache.resumeGraceUntil = now.addingTimeInterval(0.15)
+        }
+        let liveBands = spectrum.isRunning ? spectrum.bands : []
+        let inResumeGrace = cache.resumeGraceUntil.map { now < $0 } ?? false
+        let bands = inResumeGrace && liveBands.allSatisfy({ $0 == 0 }) && !cache.bands.isEmpty ? cache.bands : liveBands
+        let renderDate = rawDate.addingTimeInterval(-cache.pausedDuration)
+        guard let image = painter.snapshot(levels: bands, playing: true, date: renderDate, scale: displayScale) else { return nil }
+        cache.image = image
+        cache.key = key
+        cache.date = renderDate
+        cache.bands = bands
+        return image
     }
 }
 

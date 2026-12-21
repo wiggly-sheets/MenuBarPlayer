@@ -671,6 +671,11 @@ final class VisualizerOverlayView: NSView {
     private var reduceMotion = false
     private var scale: CGFloat = 2
     private var spectrum: SpectrumDisplay?
+    private var lastActiveDate: Date?
+    private var lastActiveBands: [Float] = []
+    private var pausedDuration: TimeInterval = 0
+    private var pauseStarted: Date?
+    private var resumeGraceUntil: Date?
     private struct StaticRenderKey: Equatable {
         var style: VisualizerStyle
         var playing: Bool
@@ -708,6 +713,7 @@ final class VisualizerOverlayView: NSView {
         spectrum: SpectrumDisplay,
         scale: CGFloat
     ) {
+        let wasPlaying = self.playing
         painter.style = style
         painter.barCount = 5
         painter.height = 14
@@ -716,6 +722,16 @@ final class VisualizerOverlayView: NSView {
         self.reduceMotion = reduceMotion
         self.spectrum = spectrum
         self.scale = scale
+        if wasPlaying && !playing {
+            pauseStarted = Date()
+        }
+        if !wasPlaying && playing {
+            if let pauseStarted {
+                pausedDuration += Date().timeIntervalSince(pauseStarted)
+                self.pauseStarted = nil
+            }
+            resumeGraceUntil = Date().addingTimeInterval(0.15)
+        }
         if playing && !reduceMotion {
             staticRenderKey = nil
             start()
@@ -733,7 +749,11 @@ final class VisualizerOverlayView: NSView {
             )
             guard key != staticRenderKey || imageLayer.contents == nil else { return }
             staticRenderKey = key
-            renderFrame()
+            if !playing, let frozen = lastActiveDate {
+                renderFrame(date: frozen, bands: lastActiveBands, playingOverride: true)
+            } else {
+                renderFrame()
+            }
         }
     }
 
@@ -753,9 +773,20 @@ final class VisualizerOverlayView: NSView {
         renderFrame()
     }
 
-    private func renderFrame() {
-        let bands = spectrum.map { $0.isRunning ? $0.bands : [] } ?? []
-        guard let image = painter.snapshot(levels: bands, playing: playing, date: Date(), scale: scale) else { return }
+    private func renderFrame(date: Date? = nil, bands: [Float]? = nil, playingOverride: Bool? = nil) {
+        let renderPlaying = playingOverride ?? playing
+        let renderDate = date ?? Date().addingTimeInterval(-pausedDuration)
+        let liveBands = spectrum.map { $0.isRunning ? $0.bands : [] } ?? []
+        let inResumeGrace = resumeGraceUntil.map { Date() < $0 } ?? false
+        let currentBands = bands ?? (
+            renderPlaying && inResumeGrace && liveBands.allSatisfy({ $0 == 0 }) && !lastActiveBands.isEmpty
+                ? lastActiveBands : liveBands
+        )
+        guard let image = painter.snapshot(levels: currentBands, playing: renderPlaying, date: renderDate, scale: scale) else { return }
+        if renderPlaying {
+            lastActiveDate = renderDate
+            lastActiveBands = currentBands
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         imageLayer.frame = bounds

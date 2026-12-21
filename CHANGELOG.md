@@ -12,6 +12,7 @@ All notable changes to MenuBarPlayer are documented here.
 ### Fixed
 
 - Fixed two menu bar idle feedback loops: an artwork tint settings loop and a hidden text field in the marquee overlay that re-dirtied the status item during every snapshot, causing high CPU and memory use while idle.
+- Paused visualizers now keep the frame they were showing and resume from that frame when playback starts again.
 - Popover visualizer and seek bars now animate at 60 fps while playing instead of stepping slowly.
 - Popover control buttons in Settings no longer show the blue focus box.
 - Spectrum visualizers now normalize FFT amplitudes so full-scale audio fills the bands, including short analysis buffers, use a higher-resolution transform with contiguous non-overlapping bands, and interpolate bands smoothly across bars in both popover and menu bar. Scope now scales X and Y from low and high bands separately, keeps the middle bar for odd bar counts, and Orb fills its wide footprint without clipping.
