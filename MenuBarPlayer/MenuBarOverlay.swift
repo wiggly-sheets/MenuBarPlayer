@@ -767,23 +767,20 @@ final class VisualizerOverlayView: NSView {
 @MainActor
 final class MarqueeOverlayView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    private let staticLabel = NSTextField(labelWithString: "")
+    private let staticTextLayer = CATextLayer()
     private let clipLayer = CALayer()
     private var textLayers: [CATextLayer] = []
     private var signature = ""
+    private var staticLineHeight: CGFloat = 0
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        staticLabel.isHidden = true
-        staticLabel.lineBreakMode = .byTruncatingTail
-        staticLabel.maximumNumberOfLines = 1
-        staticLabel.cell?.wraps = false
-        staticLabel.cell?.isScrollable = false
-        staticLabel.cell?.truncatesLastVisibleLine = true
-        staticLabel.drawsBackground = false
-        staticLabel.isBordered = false
-        addSubview(staticLabel)
+        staticTextLayer.isHidden = true
+        staticTextLayer.isWrapped = false
+        staticTextLayer.truncationMode = .end
+        staticTextLayer.alignmentMode = .left
+        layer?.addSublayer(staticTextLayer)
         clipLayer.masksToBounds = true
         layer?.addSublayer(clipLayer)
     }
@@ -793,12 +790,15 @@ final class MarqueeOverlayView: NSView {
     override func layout() {
         super.layout()
         clipLayer.frame = bounds
-        layoutStaticLabel()
+        guard !staticTextLayer.isHidden else { return }
+        staticTextLayer.frame = NSRect(x: 0, y: (bounds.height - staticLineHeight) / 2, width: bounds.width, height: staticLineHeight)
+        staticTextLayer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
     }
 
     func clear() {
         signature = ""
-        staticLabel.isHidden = true
+        staticTextLayer.isHidden = true
+        staticTextLayer.string = nil
         clipLayer.isHidden = true
         removeTextLayers()
     }
@@ -818,24 +818,17 @@ final class MarqueeOverlayView: NSView {
         if newSignature == signature { return }
         signature = newSignature
         if needsScroll {
-            staticLabel.isHidden = true
+            staticTextLayer.isHidden = true
             buildScrolling(text: text, font: font, color: displayColor, width: measured)
         } else {
             clipLayer.isHidden = true
             removeTextLayers()
-            staticLabel.isHidden = false
-            staticLabel.stringValue = text
-            staticLabel.font = font
-            staticLabel.textColor = displayColor
-            layoutStaticLabel()
+            staticLineHeight = ceil(font.ascender - font.descender + 2)
+            staticTextLayer.isHidden = false
+            staticTextLayer.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: displayColor])
+            staticTextLayer.frame = NSRect(x: 0, y: (bounds.height - staticLineHeight) / 2, width: bounds.width, height: staticLineHeight)
+            staticTextLayer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         }
-    }
-
-    private func layoutStaticLabel() {
-        guard !staticLabel.isHidden else { return }
-        let font = staticLabel.font ?? .systemFont(ofSize: 13)
-        let lineHeight = ceil(font.ascender - font.descender + 2)
-        staticLabel.frame = NSRect(x: 0, y: (bounds.height - lineHeight) / 2, width: bounds.width, height: lineHeight)
     }
 
     private func removeTextLayers() {

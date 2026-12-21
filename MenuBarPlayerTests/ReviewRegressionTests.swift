@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import Testing
@@ -59,6 +60,17 @@ struct ReviewRegressionTests {
         controller.updateVisualizerArtworkTint()
 
         #expect(changes == 0)
+    }
+
+    @Test func marqueeOverlayDrawsWithLayersOnly() {
+        let view = MarqueeOverlayView(frame: NSRect(x: 0, y: 0, width: 120, height: 18))
+        view.update(text: "A long title", font: .systemFont(ofSize: 12), color: .black, dimmed: false, reduceMotion: true)
+        let textLayers = view.layer?.sublayers?.compactMap { $0 as? CATextLayer } ?? []
+        #expect(view.subviews.isEmpty)
+        #expect(!textLayers.isEmpty)
+        #expect(!textLayers[0].isHidden)
+        #expect(textLayers[0].truncationMode == .end)
+        #expect((textLayers[0].string as? NSAttributedString)?.string == "A long title")
     }
 
     @Test func kodiRemoteArtworkPathIsNotReturnedAsLocalFile() {
