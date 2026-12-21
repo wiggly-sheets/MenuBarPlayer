@@ -4,6 +4,8 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-21
+
 ### Changed
 
 - Popover visualizer controls now sit in a matching Visualizer section with Style, Color and Custom color.
