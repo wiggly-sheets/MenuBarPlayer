@@ -4,6 +4,10 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Popover visualizer now keeps its paused frame when the popover is closed and reopened.
+
 ## [2.2.0] - 2026-12-21
 
 ### Changed

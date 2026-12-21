@@ -52,7 +52,7 @@ struct VisualizerTickView<Content: View>: View {
     }
 }
 
-private final class PopoverVisualizerCache {
+final class PopoverVisualizerCache {
     struct Key: Equatable {
         var style: VisualizerStyle
         var barCount: Int
@@ -83,12 +83,12 @@ struct PopoverVisualizerView: View {
     var height: CGFloat = 14
     var tint: Color = .primary
     var framesPerSecond: Double = 30
+    var cache: PopoverVisualizerCache
 
     @EnvironmentObject private var spectrum: SpectrumDisplay
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var painter = MenuBarVisualizerPainter()
-    @State private var cache = PopoverVisualizerCache()
 
     private var canvasWidth: CGFloat { VisualizerGeometry.canvasWidth(style: style, barCount: barCount, height: height) }
 

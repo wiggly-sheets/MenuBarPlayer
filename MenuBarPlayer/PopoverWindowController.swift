@@ -9,6 +9,7 @@ final class PopoverWindowController {
     private let coordinator: Coordinator
     private let settings: AppSettings
     private let analyzer: SpectrumAnalyzer
+    private let visualizerCache = PopoverVisualizerCache()
     private let dragState = PopoverDragState()
     private var cancellables: Set<AnyCancellable> = []
     weak var statusItem: NSStatusItem?
@@ -192,6 +193,7 @@ final class PopoverWindowController {
     /// AppKit hit-tests frames reported via PreferenceKey.
     private func makePopoverContent() -> NSViewController {
         let view = PopoverView(
+            visualizerCache: visualizerCache,
             onOpenSettings: { [weak self] in
                 guard let self else { return }
                 Task { @MainActor in

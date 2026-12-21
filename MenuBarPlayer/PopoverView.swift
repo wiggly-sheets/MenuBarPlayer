@@ -104,6 +104,7 @@ struct PopoverView: View {
     @State private var queueRequest = 0
     @State private var queueLoading = false
     @State private var hoveredQueuePosition: Int?
+    var visualizerCache: PopoverVisualizerCache
     var onOpenSettings: (() -> Void)?
     var onQuit: (() -> Void)?
     var onToggleMute: (() -> Void)?
@@ -142,7 +143,7 @@ struct PopoverView: View {
                 .padding(.top, 14)
 
                 if settings.popoverVisualizer {
-                    PopoverVisualizerView(style: settings.popoverVisualizerStyle, playing: coordinator.state.isPlaying, barCount: 24, height: 30, tint: settings.popoverTintColor, framesPerSecond: 60)
+                    PopoverVisualizerView(style: settings.popoverVisualizerStyle, playing: coordinator.state.isPlaying, barCount: 24, height: 30, tint: settings.popoverTintColor, framesPerSecond: 60, cache: visualizerCache)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
                 }
