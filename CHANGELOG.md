@@ -4,6 +4,10 @@ All notable changes to MenuBarPlayer are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Popover visualizer now adapts its tint and label colors to the popover's light or dark appearance, so the default tint is dark in a light glass popover while the menu bar keeps its correct color.
+
 ## [2.2.1] - 2026-12-22
 
 ### Fixed
