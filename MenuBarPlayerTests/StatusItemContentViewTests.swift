@@ -56,6 +56,18 @@ struct VisualizerSamplingTests {
     }
 }
 
+@Suite("visualizer palette")
+struct VisualizerPaletteTests {
+    @Test func primaryTintResolvesPerAppearance() {
+        let light = VisualizerPalette.resolving(.primary, appearance: NSAppearance(named: .aqua)!)
+        let dark = VisualizerPalette.resolving(.primary, appearance: NSAppearance(named: .darkAqua)!)
+        let lightRGB = light.tint.usingColorSpace(.sRGB)!
+        let darkRGB = dark.tint.usingColorSpace(.sRGB)!
+        #expect(lightRGB.redComponent < 0.2)
+        #expect(darkRGB.redComponent > 0.8)
+    }
+}
+
 @Suite("menu bar artwork")
 struct MenuBarViewTests {
     @Test func dimmedArtworkGrayscalesAndDims() {

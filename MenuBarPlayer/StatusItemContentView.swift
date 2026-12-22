@@ -52,12 +52,24 @@ struct VisualizerTickView<Content: View>: View {
     }
 }
 
+extension VisualizerPalette {
+    static func resolving(_ tint: Color, appearance: NSAppearance, dimmed: Bool = false) -> VisualizerPalette {
+        var palette = VisualizerPalette(dimmed: dimmed)
+        appearance.performAsCurrentDrawingAppearance {
+            palette.tint = NSColor(tint).usingColorSpace(.sRGB) ?? .labelColor
+            palette.labelColor = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor
+        }
+        return palette
+    }
+}
+
 final class PopoverVisualizerCache {
     struct Key: Equatable {
         var style: VisualizerStyle
         var barCount: Int
         var height: CGFloat
         var tint: NSColor
+        var labelColor: NSColor
         var scale: CGFloat
     }
     var image: CGImage?
@@ -88,6 +100,7 @@ struct PopoverVisualizerView: View {
     @EnvironmentObject private var spectrum: SpectrumDisplay
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
     @State private var painter = MenuBarVisualizerPainter()
 
     private var canvasWidth: CGFloat { VisualizerGeometry.canvasWidth(style: style, barCount: barCount, height: height) }
@@ -117,15 +130,18 @@ struct PopoverVisualizerView: View {
     }
 
     private func snapshot(date rawDate: Date) -> CGImage? {
+        let appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua) ?? NSApp.effectiveAppearance
+        let palette = VisualizerPalette.resolving(tint, appearance: appearance)
         painter.style = style
         painter.barCount = barCount
         painter.height = height
-        painter.palette = VisualizerPalette(tint: NSColor(tint), labelColor: .labelColor, dimmed: false)
+        painter.palette = palette
         let key = PopoverVisualizerCache.Key(
             style: style,
             barCount: barCount,
             height: height,
-            tint: NSColor(tint),
+            tint: palette.tint,
+            labelColor: palette.labelColor,
             scale: displayScale
         )
         let now = Date()
